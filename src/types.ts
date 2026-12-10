@@ -165,6 +165,8 @@ export interface RVLocatorSettings {
 	appendMetDateToFilename: boolean;
 	/** Set once when the filename stamp was migrated on. A later off stays off. */
 	filenameStampMigrated: boolean;
+	/** Set after the one-time trash of the configured hub note. A later note with that name stays. */
+	hubNoteTrashed: boolean;
 	/** Dashboard callout runs edge to edge. Off by default. */
 	fullWidthCallout: boolean;
 	/** Standalone base hides Obsidian's status bar. Off by default. */
@@ -377,6 +379,7 @@ export const DEFAULT_SETTINGS: RVLocatorSettings = {
 	newRvFolder: '',
 	appendMetDateToFilename: true,
 	filenameStampMigrated: false,
+	hubNoteTrashed: false,
 	fullWidthCallout: false,
 	hideStatusBar: false,
 	returnScope: 'active',
@@ -562,6 +565,7 @@ export function mergeSettings(partial: SettingsInput | null | undefined): RVLoca
 			? input.appendMetDateToFilename === true
 			: true,
 		filenameStampMigrated: true,
+		hubNoteTrashed: input.hubNoteTrashed === true,
 		fullWidthCallout: input.fullWidthCallout === true,
 		hideStatusBar: input.hideStatusBar === true,
 		returnScope: sanitizeReturnScope(input.returnScope),

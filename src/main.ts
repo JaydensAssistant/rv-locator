@@ -21,11 +21,11 @@ import { applyVisitChangeFrontmatter, describeVisit, editVisit, hintFor, insertV
 import { ConfirmActionModal, LiteraturePromptModal, VisitEditModal, VisitPickModal } from './visit-modals';
 import { LESSONS, MEDIA_TITLES, PUBLICATION_TITLES, emptyShare, formatStudyFraction, rememberCustom, renameCustom, renameLabelInMarkdown, shareFromNewRvDraft, shareTitles, studyPrefill, type VisitShare } from './catalog';
 import type { ShareFieldOptions } from './catalog-fields';
-import { newestLessonProgress } from './visit-share';
+import { newestLessonProgress, visitExtraMarkup } from './visit-share';
 import { decorateArchiveButton, decorateMapLink, decorateVisitControls, ensureIconAlias, VisitButtonLongPress, type VisitTarget } from './visit-controls';
 import { applyLiveUrgency, decorateNoteChrome, jumpToDayInRoot, revealAttemptLogWhenReady, type NoteChromeHost } from './note-chrome';
 import { dismissOpenMenus, keepMenuOnScreen, type BarSurface } from './app-bar';
-import { barTabId, createBarShell, dispatchBarTab, paintBarEarth, paintBarLead, paintSurfaceAccent, pinBarToScreen, type BarTabHost } from './bar-shell';
+import { barTabId, createBarShell, dispatchBarTab, paintBarEarth, paintBarLead, paintSurfaceAccent, pinBarToScreen, pinBarUnderHeader, type BarTabHost } from './bar-shell';
 import { clearNoteHubBar, mountNoteHubBar, openNoteFind } from './note-hub-bar';
 import { campaignIsActive, isCovered, localDay, sanitizeCampaign, withCovered, withoutCovered, type CampaignRecord } from './campaign';
 import { askCampaignCovered, CampaignModal } from './campaign-modal';
@@ -36,7 +36,8 @@ import { activeLeafElement, HubOpenerList } from './hub-openers';
 import { shownHubStage } from './map-handoff';
 import { copyShellBand, createMapShell, destroyMapShell, ensureMapSpacer, holdShellSize, markShellSide, placeShellOver, removeMapSpacers, shellBandPx, showMapShell, sizeMapSpacer, visibleMapSpacer, writeShellBand } from './map-shell';
 import { hubReturnChoice, paintedHubLeaf } from './hub-open';
-import { householdLinkNames, hubLabel, hubRefs, mergeHouseholdHubs, moveHubLeft, resolveReturnHub } from './hub-row';
+import { householdLinkNames, hubLabel, hubNavigationTarget, hubRefs, mergeHouseholdHubs, moveHubLeft, resolveReturnHub, RETURN_VISITS_BASE } from './hub-row';
+import { retireHubNoteFiles } from './hub-retire';
 import { HubFileSuggestModal } from './hub-suggester';
 import { SlotOverrideModal } from './override-modal';
 import { formatSlotOverride, parseSlotOverrides, SLOT_OVERRIDE_PROPERTY, type SlotOverride } from './slot-override';
@@ -81,7 +82,7 @@ import { META_BIND_PLUGIN_ID, requiredSetupGaps, shouldPersistSetupWizardComplet
 import { SetupWizardModal, readSetupSnapshot, shouldAutoOpenSetupWizard } from './setup-wizard';
 import { latLonFromUnknown, validLatLon } from './distance';
 import { idealityScore, insidePriorityFloor, urgencyAccentColor } from './scoring';
-import { displayedUrgency } from './row-score';
+import { urgencyFromSpoke } from './row-score';
 import { ageYears, registerRestroomIcons, replacePersonName } from './person-meta';
 import { generalModalAccent } from './modal-chrome';
 import { closeUrgencyPopovers, openUrgencyPopover } from './urgency-popover';
@@ -217,6 +218,7 @@ export default class RVLocatorPlugin extends Plugin {
 	async onload(): Promise<void> {
 		registerRestroomIcons();
 		await this.loadPluginData();
+		void this.retireHubNote();
 		this.installReadingModeOpen();
 		this.bindViewportBand();
 		this.scheduleSnoozeDayRoll();
@@ -671,13 +673,38 @@ export default class RVLocatorPlugin extends Plugin {
 		}
 	}
 
-	/** Hub tab. Opens the note's hub file even when this leaf has no history. */
+	/** Hub tab. Opens the base. The note's hub file is not opened. */
 	private openNoteHub(path: string): void {
-		const data = this.noteFrontmatter(path);
-		const hubs = hubRefs(readProperty(data, 'Hub')).map((hub) => resolveReturnHub(hub, this.settings.returnHubNote));
-		const target = hubs[0]?.target || this.settings.returnHubNote;
-		if (!target) return;
-		this.openHubLink(path, target);
+		this.openHubLink(path, RETURN_VISITS_BASE);
+	}
+
+	/**
+	 * Once, trash only the configured hub note. A later note with that name stays.
+	 * Uses Obsidian's trash so the vault's own deleted-files setting applies.
+	 */
+	private async retireHubNote(): Promise<void> {
+		if (this.settings.hubNoteTrashed || this.unloaded) return;
+		const files = this.app.vault.getMarkdownFiles();
+		try {
+			const result = await retireHubNoteFiles({
+				already: false,
+				configuredHub: this.settings.returnHubNote,
+				files: files.map((file) => ({ path: file.path, basename: file.basename })),
+				isHubNote: (path) => isRvHubNote(this.noteFrontmatter(path)),
+				trash: async (path) => {
+					const file = this.app.vault.getFileByPath(path);
+					if (!(file instanceof TFile)) return;
+					const manager = this.app.fileManager as { trashFile?: (target: TFile) => Promise<void> };
+					if (typeof manager.trashFile === 'function') await manager.trashFile(file);
+					else await this.app.vault.trash(file, false);
+				},
+			});
+			if (!result.done || this.unloaded) return;
+			this.settings.hubNoteTrashed = true;
+			await this.saveSettings();
+		} catch (error) {
+			console.error('RV Locator: could not retire the hub note.', error instanceof Error ? error.message : '');
+		}
 	}
 
 	registerHubSearch(root: HTMLElement, open: () => boolean): () => void {
@@ -885,7 +912,6 @@ export default class RVLocatorPlugin extends Plugin {
 		this.applyLayoutClasses();
 		this.scheduleAgeRefresh();
 		this.scheduleNotesFit();
-		this.maybeSessionLocationNotice();
 		this.maskFilenameStamps();
 		if (this.noteMapOpen && file && file.path !== this.mapFocusPath) {
 			if (this.coversHubOpen(file)) {
@@ -1136,7 +1162,6 @@ export default class RVLocatorPlugin extends Plugin {
 	}
 
 	private locationNoticeClaimed = false;
-	private locationNoticePending = false;
 
 	/** One no-location or desktop-testing notice per app launch. */
 	notifyLocationOnce(text: string): void {
@@ -1144,33 +1169,6 @@ export default class RVLocatorPlugin extends Plugin {
 		if (!message || this.locationNoticeClaimed) return;
 		this.locationNoticeClaimed = true;
 		new Notice(message, 4500);
-	}
-
-	private maybeSessionLocationNotice(): void {
-		if (this.locationNoticeClaimed || this.locationNoticePending) return;
-		if (this.settings.distanceTest) {
-			const lat = this.settings.testLatitude;
-			const lon = this.settings.testLongitude;
-			this.notifyLocationOnce(`Desktop distance testing is on, using ${lat}, ${lon} instead of this device. Distance is not written into notes.`);
-			return;
-		}
-		const geo = typeof navigator === 'undefined' ? undefined : navigator.geolocation;
-		if (!geo) {
-			this.notifyLocationOnce('This desktop has no position, so distance shows a dash. Obsidian Mobile can use GPS. Distance is not written into notes.');
-			return;
-		}
-		this.locationNoticePending = true;
-		geo.getCurrentPosition(
-			() => {
-				this.locationNoticeClaimed = true;
-				this.locationNoticePending = false;
-			},
-			() => {
-				this.locationNoticePending = false;
-				this.notifyLocationOnce('This desktop has no position, so distance shows a dash. Obsidian Mobile can use GPS. Distance is not written into notes.');
-			},
-			{ enableHighAccuracy: false, maximumAge: 60_000, timeout: 4_000 },
-		);
 	}
 
 	/**
@@ -1597,7 +1595,11 @@ export default class RVLocatorPlugin extends Plugin {
 		await this.app.vault.process(file, (data) => {
 			const info = getFrontMatterInfo(data);
 			const head = data.slice(0, info.contentStart);
-			const stamped = appendShareToFirstStamp(data.slice(info.contentStart), share);
+			let stamped = appendShareToFirstStamp(data.slice(info.contentStart), share);
+			const extra = visitExtraMarkup(share).trim();
+			if (extra && share.lesson.trim() && !stamped.includes('«lesson»')) {
+				stamped = `${stamped.replace(/\s*$/, '')}\n${extra}\n`;
+			}
 			return head + refreshHomeStampAges(stamped, now);
 		});
 		await this.rememberShare(share);
@@ -2077,9 +2079,10 @@ export default class RVLocatorPlugin extends Plugin {
 	 * link again would mount a new embed and flash the Bases toolbar.
 	 */
 	private openHubLink(sourcePath: string, target: string): void {
+		const opened = hubNavigationTarget(target, this.settings.returnHubNote);
 		this.hubArrivalPath = sourcePath;
-		const dest = this.app.metadataCache.getFirstLinkpathDest(target, sourcePath);
-		const leaf = paintedHubLeaf(this.workspaceLeaves(), dest?.path ?? null, target);
+		const dest = this.app.metadataCache.getFirstLinkpathDest(opened, sourcePath);
+		const leaf = paintedHubLeaf(this.workspaceLeaves(), dest?.path ?? null, opened);
 		if (leaf) {
 			void this.app.workspace.revealLeaf(leaf);
 			this.notifyHubArrival();
@@ -2090,9 +2093,9 @@ export default class RVLocatorPlugin extends Plugin {
 		this.hubListAtTop = false;
 		this.retainMapForHub();
 		const leafEl = (active?.view as { containerEl?: HTMLElement } | undefined)?.containerEl;
-		holdLeafForHubPaint(leafEl, this.hubCoverOptions(dest?.basename ?? target, dest?.path ?? ''));
+		holdLeafForHubPaint(leafEl, this.hubCoverOptions(dest?.basename ?? opened, dest?.path ?? ''));
 		this.paintEarthStates();
-		void this.app.workspace.openLinkText(target, sourcePath);
+		void this.app.workspace.openLinkText(opened, sourcePath);
 	}
 
 	/** Drop a queued card fill and pin scan before the next view is created. */
@@ -3419,7 +3422,7 @@ export default class RVLocatorPlugin extends Plugin {
 	}
 
 	private openBarSort(): void {
-		if (this.barSurfaceNow !== 'hub') return;
+		if (this.barSurfaceNow === 'note') return;
 		if (this.hubSortOpeners.ask(activeLeafElement(this.app.workspace, document))) return;
 		for (const paint of this.barPainters) {
 			try { paint(); } catch { /* same */ }
@@ -3483,7 +3486,20 @@ export default class RVLocatorPlugin extends Plugin {
 	private placeBarNow(): void {
 		const bar = this.appBar;
 		if (!bar?.isConnected || bar.classList.contains('is-away') || bar.ownerDocument == null) return;
-		pinBarToScreen(bar);
+		if (Platform.isMobile) {
+			pinBarToScreen(bar);
+			return;
+		}
+		pinBarUnderHeader(bar, this.desktopBarPane());
+	}
+
+	/** The open note or base pane. The bar uses this width on desktop. */
+	private desktopBarPane(): HTMLElement | null {
+		const leaf = this.app.workspace.getMostRecentLeaf();
+		const root = (leaf?.view as { containerEl?: HTMLElement } | undefined)?.containerEl;
+		if (!(root instanceof HTMLElement)) return null;
+		const content = root.querySelector('.workspace-leaf-content');
+		return content instanceof HTMLElement ? content : root;
 	}
 
 	private watchBarSpacer(spacer: HTMLElement): void {
@@ -4673,14 +4689,9 @@ export default class RVLocatorPlugin extends Plugin {
 			const raw = dateTextFromUnknown(readProperty(data, key));
 			return raw ? calendarDaysSince(raw, new Date()) : null;
 		};
-		const known = [daysOf('Last Spoke'), daysOf('Last Attempted')].filter((day): day is number => day != null);
-		const days = known.length === 0 ? null : Math.min(...known);
-		const urgency = displayedUrgency(days, priority, this.settings, this.snoozeUntilFor(path), new Date());
-		return urgencyAccentColor(
-			urgency,
-			priority,
-			urgencyColorsFor(this.settings.urgencyPalette, this.settings.urgencyCustomColors),
-		);
+		const colors = urgencyColorsFor(this.settings.urgencyPalette, this.settings.urgencyCustomColors);
+		const spoken = urgencyFromSpoke(daysOf('Last Spoke'), priority, this.settings, this.snoozeUntilFor(path), new Date(), colors);
+		return spoken.color;
 	}
 
 	snoozeLabelFor(path: string): string {

@@ -1,6 +1,27 @@
 /** The hub every new note stores until a setting points the chip somewhere else. */
 export const DEFAULT_RETURN_HUB = 'Return Visits Hub';
 
+/** The base every hub link, chip, and Hub tab opens. */
+export const RETURN_VISITS_BASE = 'Return Visits.base';
+
+function hubFileBase(value: string): string {
+	const text = value.trim().replace(/^\[\[|\]\]$/g, '');
+	return (text.split('/').pop() ?? text).replace(/\.md$/i, '');
+}
+
+/**
+ * A link that names the hub note (or the base itself) opens Return Visits.base.
+ * Any other chip keeps its stored target.
+ */
+export function hubNavigationTarget(target: string, configuredHub: string): string {
+	const raw = target.trim();
+	const file = hubFileBase(raw);
+	if (file === RETURN_VISITS_BASE || file.toLowerCase() === RETURN_VISITS_BASE.toLowerCase()) return RETURN_VISITS_BASE;
+	const configured = hubFileBase(configuredHub.trim() || DEFAULT_RETURN_HUB);
+	if (file === DEFAULT_RETURN_HUB || (configured !== '' && file === configured)) return RETURN_VISITS_BASE;
+	return raw;
+}
+
 /**
  * The return-visit chip follows the setting. Any other hub keeps its stored target.
  * A note that still says Return Visits Hub opens the configured note.

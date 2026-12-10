@@ -511,7 +511,7 @@ describe('the hub, bases, and note bars share one geometry', () => {
 		const noteLabels = [...bar.querySelectorAll('.rv-app-label')].map((node) => node.textContent);
 		assert.deepEqual(noteLabels, ['Hub', 'Search', 'Campaign', 'Map', 'New']);
 		paintBarLead(bar, 'base');
-		assert.equal(bar.querySelector('.rv-bar-tab-hub')?.getAttribute('aria-label'), 'Hub');
+		assert.equal(bar.querySelector('.rv-bar-tab-hub')?.getAttribute('aria-label'), 'Sort');
 		paintBarLead(bar, 'hub');
 		assert.equal(leadTab('hub').label, 'Sort');
 		assert.equal(leadTab('hub').icon, 'arrow-up-down');
@@ -1001,12 +1001,12 @@ describe('phone smoke of f78cc45', () => {
 		assert.equal(bar.closest('.workspace-leaf'), null);
 		const box = () => ({ top: 740, bottom: 792, left: 0, right: 390, width: 390, height: BAR_MIN_PX, x: 0, y: 740, toJSON() { return {}; } });
 		const hops: { from: 'hub' | 'base' | 'note'; to: 'hub' | 'base' | 'note'; label: string }[] = [
-			{ from: 'hub', to: 'base', label: 'Hub' },
+			{ from: 'hub', to: 'base', label: 'Sort' },
 			{ from: 'base', to: 'hub', label: 'Sort' },
 			{ from: 'hub', to: 'note', label: 'Hub' },
 			{ from: 'note', to: 'hub', label: 'Sort' },
 			{ from: 'base', to: 'note', label: 'Hub' },
-			{ from: 'note', to: 'base', label: 'Hub' },
+			{ from: 'note', to: 'base', label: 'Sort' },
 		];
 		for (const hop of hops) {
 			paintBarLead(bar, hop.from);
@@ -1055,7 +1055,7 @@ describe('phone smoke of f78cc45', () => {
 		dispatchBarTab('hub', 'hub', '', host);
 		dispatchBarTab('hub', 'base', 'People/Ada.md', host);
 		dispatchBarTab('hub', 'note', 'People/Ada.md', host);
-		assert.deepEqual(calls, ['sort', 'hub', 'hub']);
+		assert.deepEqual(calls, ['sort', 'sort', 'hub']);
 		const main = source('src/main.ts');
 		const hook = main.slice(main.indexOf('proto.openFile = function'), main.indexOf('proto.setViewState = function'));
 		assert.ok(hook.indexOf('beginBarNav(file)') < hook.indexOf('openFile.call'));

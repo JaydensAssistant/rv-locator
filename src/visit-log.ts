@@ -144,7 +144,9 @@ export function applyVisitBody(
 	let next = ensureAttemptLog(body);
 	if (outcome === 'home') next = insertHomeHeading(next, stamp, undefined, share);
 	const covered = coveredName.trim() ? ` — covered ${coveredName.trim()}` : '';
-	next = appendLogLine(next, `> - ${stamp} — ${visitPhrase(outcome === 'home', companion)}${covered}`);
+	const missExtra = outcome === 'miss' ? visitExtraMarkup(share).trim() : '';
+	const tail = missExtra ? ` ${missExtra}` : '';
+	next = appendLogLine(next, `> - ${stamp} — ${visitPhrase(outcome === 'home', companion)}${covered}${tail}`);
 	next = refreshHomeStampAges(next, now);
 	next = ensureVisitNotesHeading(next);
 	return ensureDashboardLeadBlank(unfoldDashboard(next));

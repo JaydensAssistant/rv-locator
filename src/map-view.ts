@@ -10,6 +10,7 @@ import { dropPath, groupPinStacks, latToTileY, layoutIdenticalPins, lonToTileX, 
 import { urgencyMark } from './scoring';
 import { homeBoxFromPoints, loadTileIndex, noteViewedTile, saveTileIndex, tileIsHome, tileKey, type TileRecord } from './tile-index';
 import { autoInk, paintUrgencyInk, parseCssColor, resolvePaintedColor } from './color-math';
+import { readLocationFix, requestLocationFix } from './location-fix';
 import type { RVLocatorSettings } from './types';
 
 export const MAP_VIEW_TYPE = 'rv-locator-map';
@@ -173,6 +174,7 @@ export class RvMapView extends ItemView {
 		this.contentEl.empty();
 		this.contentEl.addClass('rv-map');
 		this.stage = this.contentEl.createDiv('rv-map-stage');
+		this.stage.dataset.ignoreSwipe = 'true';
 		const bar = this.stage.createDiv('rv-map-bar');
 		const fullscreen = bar.createEl('button', {
 			cls: 'rv-map-fullscreen',
@@ -423,16 +425,26 @@ export class RvMapView extends ItemView {
 
 	private watchLocation(): void {
 		if (this.host.settings.distanceTest) return;
+		const fresh = readLocationFix();
+		if (fresh) {
+			this.applyUserFix(fresh);
+			return;
+		}
 		if (typeof navigator === 'undefined' || !navigator.geolocation) return;
-		this.watchId = navigator.geolocation.watchPosition((position) => {
-			this.user = { lat: position.coords.latitude, lon: position.coords.longitude };
-			this.host.rememberLiveFix?.(this.user);
-			if (!this.host.mapFocusPath) {
-				this.centerLat = this.user.lat;
-				this.centerLon = this.user.lon;
-			}
-			this.paint();
+		void requestLocationFix(navigator.geolocation).then((fix) => {
+			if (!fix) return;
+			this.applyUserFix(fix);
 		});
+	}
+
+	private applyUserFix(fix: { lat: number; lon: number }): void {
+		this.user = fix;
+		this.host.rememberLiveFix?.(this.user);
+		if (!this.host.mapFocusPath) {
+			this.centerLat = this.user.lat;
+			this.centerLon = this.user.lon;
+		}
+		this.paint();
 	}
 
 	private bindStage(): void {
@@ -1243,12 +1255,22 @@ export class RvMapView extends ItemView {
 			this.paint();
 			return;
 		}
+		const fresh = readLocationFix();
+		if (fresh) {
+			this.user = fresh;
+			this.centerLat = fresh.lat;
+			this.centerLon = fresh.lon;
+			this.zoom = 15;
+			this.paint();
+			return;
+		}
 		const geo = typeof navigator === 'undefined' ? undefined : navigator.geolocation;
 		if (!geo || this.host.settings.distanceTest) return;
-		geo.getCurrentPosition((position) => {
-			this.user = { lat: position.coords.latitude, lon: position.coords.longitude };
-			this.centerLat = this.user.lat;
-			this.centerLon = this.user.lon;
+		void requestLocationFix(geo).then((fix) => {
+			if (!fix) return;
+			this.user = fix;
+			this.centerLat = fix.lat;
+			this.centerLon = fix.lon;
 			this.zoom = 15;
 			this.paint();
 		});

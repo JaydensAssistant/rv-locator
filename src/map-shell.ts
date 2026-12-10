@@ -40,7 +40,10 @@ export function createMapShell(container: HTMLElement): MapShell {
 	if (found instanceof HTMLElement) {
 		const map = found.querySelector(':scope > .rv-hub-map');
 		const grip = found.querySelector(':scope > .rv-hub-map-handle');
-		if (map instanceof HTMLElement && grip instanceof HTMLElement) return { root: found, map, grip };
+		if (map instanceof HTMLElement && grip instanceof HTMLElement) {
+			armMapSwipeGuard([found, map, grip]);
+			return { root: found, map, grip };
+		}
 	}
 	const root = doc.createElement('div');
 	root.className = MAP_SHELL_CLASS;
@@ -53,7 +56,16 @@ export function createMapShell(container: HTMLElement): MapShell {
 	map.className = 'rv-hub-map';
 	root.append(grip, map);
 	host.appendChild(root);
+	armMapSwipeGuard([root, map, grip]);
 	return { root, map, grip };
+}
+
+/** Phone sidebars ignore a one-finger drag that starts on the map. */
+export function armMapSwipeGuard(nodes: readonly (HTMLElement | null | undefined)[]): void {
+	for (const node of nodes) {
+		if (!node || typeof node.setAttribute !== 'function') continue;
+		node.dataset.ignoreSwipe = 'true';
+	}
 }
 
 /** The one pixel band. Both custom properties stay equal. */

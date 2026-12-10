@@ -337,7 +337,7 @@ describe('clear pack', () => {
 		assert.match(css, /:is\(h3, h5\)\.rv-visit-stamp :is\(\.heading-collapse-indicator, \.collapse-indicator\)/);
 		assert.match(css, /\.rv-suggest-host > button\.rv-suggest-chevron \{\s*border:\s*1px solid var\(--interactive-accent\)/);
 		assert.match(css, /\.modal\.rv-locator-modal button\.rv-age-symbol \{\s*border:\s*1px solid var\(--interactive-accent\) !important;\s*border-radius:\s*0 6px 6px 0 !important;\s*box-shadow:\s*none !important;/);
-		assert.match(css, /\.modal\.rv-locator-modal \{\s*width:\s*min\(640px, calc\(100vw - 16px\)\);\s*height:\s*calc\(100dvh - 16px\)/);
+		assert.match(css, /\.modal\.rv-locator-modal \{\s*width:\s*min\(640px, calc\(100vw - 16px\)\);\s*height:\s*calc\(var\(--rv-vvh, 100dvh\) - 16px\)/);
 		assert.match(css, /\.theme-dark \.modal\.rv-locator-modal,\s*\.theme-dark \.rv-study-change-modal \{\s*background:\s*#1e1e1e;\s*border-color:\s*#2f2f2f;/);
 		assert.match(css, /background:\s*#262626/);
 		assert.match(css, /background:\s*#222222/);

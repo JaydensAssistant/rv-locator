@@ -7,8 +7,8 @@ import { parseLogBullet, stampDateTime } from './schedule';
 import { readProperty } from './frontmatter';
 import { pinnedText } from './visit-paint-guard';
 import { hubRefs, resolveReturnHub, type HubRef } from './hub-row';
-import { displayedUrgency } from './row-score';
-import { urgencyAccentColor, urgencyMark } from './scoring';
+import { urgencyFromSpoke, type SpokeUrgency } from './row-score';
+import { urgencyColorsFor } from './urgency-palette';
 import { appendBadge, concealRawBaseEmbed, pinBadgeStroke } from './glancable-view';
 import { isRvDashboardNote } from './rv-note-view';
 import { resolveStatus, sanitizeGender, statusIcon, type RvStatus } from './status';
@@ -20,7 +20,6 @@ import { SNOOZE_SLATE } from './snooze';
 import { armHoverTooltip, displayTitle, fitEndEllipsis, overlayOnChip, plainTitleTruncated, showTitlePopover } from './title-fit';
 import { cardPersonTitle } from './note-name';
 import { ageCaption, appendPersonMeta } from './person-meta';
-import { urgencyColorsFor } from './urgency-palette';
 
 export interface NoteChromeHost {
 	frontmatter(path: string): Record<string, unknown> | null;
@@ -309,10 +308,9 @@ export function applyLiveUrgency(start: HTMLElement, path: string, host: NoteChr
 		return;
 	}
 	const priority = finiteNumber(readProperty(data, 'Priority'));
-	const urgency = noteUrgency(path, data, priority, host);
-	const colors = urgencyColorsFor(host.settings.urgencyPalette, host.settings.urgencyCustomColors);
+	const spoken = noteUrgency(path, data, priority, host);
 	const snoozed = host.ghostIcon(path) === 'moon';
-	const accent = snoozed ? SNOOZE_SLATE : urgencyAccentColor(urgency, priority, colors);
+	const accent = snoozed ? SNOOZE_SLATE : spoken.color;
 	markSnoozedDashboard(start, hosts, snoozed);
 	const inkHost = hosts[0];
 	if (inkHost) paintUrgencyInk(inkHost, accent);
@@ -489,10 +487,9 @@ function paintQuickFactsCallout(callout: HTMLElement, path: string, data: Record
 	const key = factsPaintKey(data);
 	const priority = finiteNumber(readProperty(data, 'Priority'));
 	const status = resolveStatus(readProperty(data, 'Status'), priority);
-	const urgency = noteUrgency(path, data, priority, host);
-	const colors = urgencyColorsFor(host.settings.urgencyPalette, host.settings.urgencyCustomColors);
+	const spoken = noteUrgency(path, data, priority, host);
 	const snoozed = host.ghostIcon(path) === 'moon';
-	const accent = snoozed ? SNOOZE_SLATE : urgencyAccentColor(urgency, priority, colors);
+	const accent = snoozed ? SNOOZE_SLATE : spoken.color;
 	callout.style.setProperty('--rv-urgency-accent', accent);
 	paintUrgencyInk(callout, accent);
 	const dashboard = callout.closest('.rv-dashboard');
@@ -503,7 +500,7 @@ function paintQuickFactsCallout(callout: HTMLElement, path: string, data: Record
 	}
 	const rowsLive = content.querySelector(':scope > .rv-qf-row') != null;
 	if (content.dataset.rvFactsPaint === key && content.classList.contains('rv-qf-body') && rowsLive) return;
-	paintFactsTitle(title, path, data, status, priority, urgency, host);
+	paintFactsTitle(title, path, data, status, priority, spoken, host);
 	paintFactsBody(content, path, data, status, priority, host);
 	content.dataset.rvFactsPaint = key;
 }
@@ -589,7 +586,7 @@ function paintFactsTitle(
 	data: Record<string, unknown>,
 	status: RvStatus,
 	priority: number | null,
-	urgency: number | null,
+	spoken: SpokeUrgency,
 	host: NoteChromeHost,
 ): void {
 	const inner = title.querySelector('.callout-title-inner');
@@ -605,7 +602,7 @@ function paintFactsTitle(
 	if (!(badges instanceof HTMLElement)) return;
 	const snoozed = host.ghostIcon(path) === 'moon';
 	const signature = [
-		host.settings.showUrgencyBadge ? `u:${urgency ?? ''}:${priority ?? ''}:${snoozed ? 'moon' : ''}` : '',
+		host.settings.showUrgencyBadge ? `u:${spoken.score ?? ''}:${spoken.glyphs}:${priority ?? ''}:${snoozed ? 'moon' : ''}` : '',
 		host.settings.showPriorityBadge && priority != null ? `p:${priority}` : '',
 		host.settings.showRouteBadge ? 'r:1' : '',
 	].join('|');
@@ -618,10 +615,9 @@ function paintFactsTitle(
 	badges.empty();
 	const name = path.split('/').pop()?.replace(/\.md$/i, '') ?? path;
 	if (host.settings.showUrgencyBadge) {
-		const marks = urgencyMark(urgency, priority);
 		const button = snoozed
-			? appendBadge(badges, { kind: 'icon', icon: 'moon', band: marks.band, label: 'Urgency' })
-			: appendBadge(badges, { kind: 'urgency', glyphs: marks.glyphs, band: marks.band, label: 'Urgency' });
+			? appendBadge(badges, { kind: 'icon', icon: 'moon', band: spoken.band, label: 'Urgency' })
+			: appendBadge(badges, { kind: 'urgency', glyphs: spoken.glyphs, band: spoken.band, label: 'Urgency' });
 		button.addEventListener('click', (event) => {
 			event.preventDefault();
 			event.stopPropagation();
@@ -1684,9 +1680,8 @@ function decorateSlotOverride(root: HTMLElement, path: string, data: Record<stri
 		const label = (inner?.textContent ?? title.textContent ?? '');
 		if (!isLogCalloutTitle(label)) continue;
 		const priority = finiteNumber(readProperty(data, 'Priority'));
-		const urgency = noteUrgency(path, data, priority, host);
-		const colors = urgencyColorsFor(host.settings.urgencyPalette, host.settings.urgencyCustomColors);
-		const accent = host.ghostIcon(path) === 'moon' ? SNOOZE_SLATE : urgencyAccentColor(urgency, priority, colors);
+		const spoken = noteUrgency(path, data, priority, host);
+		const accent = host.ghostIcon(path) === 'moon' ? SNOOZE_SLATE : spoken.color;
 		callout.style.setProperty('--rv-urgency-accent', accent);
 		let badges = title.querySelector(':scope > .rv-qf-badges');
 		if (!(badges instanceof HTMLElement)) badges = title.createSpan('rv-qf-badges');
@@ -1712,12 +1707,10 @@ function propertyDays(value: unknown): number | null {
 	return raw ? calendarDaysSince(raw, new Date()) : null;
 }
 
-function noteUrgency(path: string, data: Record<string, unknown>, priority: number | null, host: NoteChromeHost): number | null {
+function noteUrgency(path: string, data: Record<string, unknown>, priority: number | null, host: NoteChromeHost): SpokeUrgency {
 	const spoke = propertyDays(readProperty(data, 'Last Spoke'));
-	const attempted = propertyDays(readProperty(data, 'Last Attempted'));
-	const known = [spoke, attempted].filter((day): day is number => day != null);
-	const days = known.length === 0 ? null : Math.min(...known);
-	return displayedUrgency(days, priority, host.settings, host.snoozeUntil(path), new Date());
+	const colors = urgencyColorsFor(host.settings.urgencyPalette, host.settings.urgencyCustomColors);
+	return urgencyFromSpoke(spoke, priority, host.settings, host.snoozeUntil(path), new Date(), colors);
 }
 
 function textList(value: unknown): string[] {
