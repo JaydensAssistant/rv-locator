@@ -1,5 +1,5 @@
 import { IDEALITY_COLUMN_ID, URGENCY_COLUMN_ID } from './constants';
-import { idealityScore, likelihoodMultiplier, urgencyScore } from './scoring';
+import { idealityScore, likelihoodMultiplier, urgencyAccentColor, urgencyBand, urgencyMark, urgencyScore } from './scoring';
 import { snoozeActive } from './snooze';
 import { availabilityKey, daypartAt, type AttemptBuckets } from './schedule';
 import type { RowModel } from './model';
@@ -19,6 +19,36 @@ export function rowUrgency(
 	snoozeUntil: Date | null = null,
 ): number | null {
 	return displayedUrgency(rowSpokeDays(row), rowPriority(row), settings, snoozeUntil, now);
+}
+
+export interface SpokeUrgency {
+	score: number | null;
+	band: 0 | 1 | 2 | 3;
+	glyphs: string;
+	color: string;
+}
+
+/**
+ * RV-19 / RV-B110. One band from Last Spoke days and the priority threshold.
+ * Last Attempted is not an input. Priority 0 is a dash. An active snooze holds the score at 0.
+ */
+export function urgencyFromSpoke(
+	spokeDays: number | null,
+	priority: number | null,
+	settings: Pick<RVLocatorSettings, 'urgencyThresholdDays'>,
+	snoozeUntil: Date | null,
+	now: Date,
+	colors?: readonly string[],
+): SpokeUrgency {
+	const score = displayedUrgency(spokeDays, priority, settings, snoozeUntil, now);
+	const mark = urgencyMark(score, priority);
+	const band = priority != null && priority > 0 ? urgencyBand(score) : 0;
+	return {
+		score,
+		band,
+		glyphs: mark.glyphs,
+		color: urgencyAccentColor(score, priority, colors),
+	};
 }
 
 /** Priority 0 has no urgency. An active snooze holds every other priority at 0. */

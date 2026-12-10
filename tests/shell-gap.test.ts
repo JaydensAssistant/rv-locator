@@ -122,7 +122,7 @@ describe('map band stays in the flow', () => {
 		assert.match(source('src/map-view.ts'), /this\.host\.openMapNote\(path\)/);
 		const css = source('styles.css');
 		assert.match(css, /\.callout\.rv-locator-attempt-log > \.callout-content,\s*\n\.callout\.rv-locator-attempt-log > \.callout-title \{[^}]*padding-left:\s*12px !important/);
-		assert.match(css, /\.modal\.rv-locator-modal \{[^}]*padding-bottom:\s*calc\(52px \+ env\(safe-area-inset-bottom, 0px\)\)/);
+		assert.match(css, /\.modal\.rv-locator-modal \{[^}]*padding-bottom:\s*var\(--rv-sheet-safe\)/);
 	});
 });
 
@@ -334,13 +334,12 @@ describe('dark phone layout', () => {
 		const barH = usedPx(styleOf, bar, 'min-height');
 		const pad = usedPx(styleOf, modal, 'padding-bottom');
 		assert.equal(barH, 52);
-		assert.equal(pad, 52);
+		assert.equal(pad, 0);
 		const footer = doc.getElementById('footer');
 		assert.ok(footer);
-		assert.equal(usedPx(styleOf, footer, 'padding-bottom'), 6);
-		const barBox = box(798 - 52, 0, 381, 52);
+		assert.equal(usedPx(styleOf, footer, 'padding-bottom'), 0);
 		const footerBottom = 798 - (pad ?? 0);
-		assert.equal(footerBottom > barBox.top + 1, false);
+		assert.equal(footerBottom, 798);
 		assert.equal(styleOf(layer).zIndex, '80');
 		assert.match(styleOf(bar).zIndex, /calc\(var\(--layer-cover,\s*5\) \+ 1\)/);
 		assert.ok(Number(styleOf(layer).zIndex) > 6);

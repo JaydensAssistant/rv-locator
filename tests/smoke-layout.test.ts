@@ -1380,7 +1380,7 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		}
 	});
 
-	it('recolors the note from a fresh Last Attempted while Last Spoke is still old', () => {
+	it('keeps a stale Last Spoke urgent after a fresh Last Attempted', () => {
 		const root = window.document.createElement('div');
 		root.className = 'rv-dashboard';
 		const stale = {
@@ -1398,7 +1398,7 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		applyLiveUrgency(root, 'RVs/Ada.md', chromeHost(fresh, { count: 0 }));
 		const after = root.style.getPropertyValue('--rv-urgency-accent').toLowerCase();
 		assert.equal(before, '#d63c3c');
-		assert.equal(after, '#1f8a4c');
+		assert.equal(after, '#d63c3c');
 	});
 
 	it('RV-166A repaints a nested dashboard and Visit Facts callout without chrome', () => {

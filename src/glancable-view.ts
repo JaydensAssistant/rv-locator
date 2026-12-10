@@ -16,9 +16,9 @@ import { hostIsHidden, isHubSwapFile, markHubFill } from './hub-cover';
 import { copyShellBand, ensureMapSpacer, markShellSide, sizeMapSpacer } from './map-shell';
 import { cardPaintKey } from './hub-cache';
 import { NearbyBasesView } from './nearby-view';
-import { displayedUrgency, rowPriority, rowSpokeDays } from './row-score';
+import { rowPriority, rowSpokeDays, urgencyFromSpoke } from './row-score';
 import { badgeLineOpticalKey, urgencyOpticalKey } from './badge-glyph';
-import { urgencyAccentColor, urgencyBand, urgencyBangShapes, urgencyMark } from './scoring';
+import { urgencyBangShapes } from './scoring';
 import { paintUrgencyInk } from './color-math';
 import { urgencyColorsFor } from './urgency-palette';
 import { cardPersonTitle } from './note-name';
@@ -483,10 +483,10 @@ export class NearbyGlancableView extends NearbyBasesView {
 		card.setAttr('data-rv-path', row.path);
 		const live = this.liveRank(row);
 		const priority = live.priority;
-		const band = priority != null && priority > 0 ? urgencyBand(live.urgency) : 0;
+		const band = live.band;
 		card.setAttr('data-urgency-band', String(band));
 		if (priority === 0) card.addClass('is-priority-zero');
-		const urgencyColor = urgencyAccentColor(live.urgency, priority, urgencyColorsFor(this.plugin.settings.urgencyPalette, this.plugin.settings.urgencyCustomColors));
+		const urgencyColor = live.color;
 		card.style.setProperty('--rv-urgency-accent', urgencyColor);
 		const name = card.createDiv('rv-locator-card-name');
 		const link = name.createEl('a', {
@@ -986,10 +986,10 @@ export class NearbyGlancableView extends NearbyBasesView {
 		const rank = live.priority != null && live.priority > 0 ? String(live.priority) : null;
 		const priority = live.priority;
 		const urgency = live.urgency;
-		const band = priority != null && priority > 0 ? urgencyBand(urgency) : 0;
+		const band = live.band;
 		card.setAttr('data-urgency-band', String(band));
 		if (priority === 0) card.addClass('is-priority-zero');
-		const urgencyColor = urgencyAccentColor(urgency, priority, urgencyColorsFor(this.plugin.settings.urgencyPalette, this.plugin.settings.urgencyCustomColors));
+		const urgencyColor = live.color;
 		card.style.setProperty('--rv-urgency-accent', urgencyColor);
 		paintUrgencyInk(card, urgencyColor);
 		if (rank) card.setAttr('data-priority', rank);
@@ -1130,7 +1130,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 		if (splitCity) lines.push('place');
 		if (compactDates && (showSpoke || showAttempted || showMet || showStudied)) lines.push('dates');
 		if (this.lineOn('met-with') || this.lineOn('visits')) lines.push('foot');
-		this.paintActions(card, rank, row, urgency, priority, compactDates ? lines : null);
+		this.paintActions(card, rank, row, urgency, priority, live.glyphs, live.band, compactDates ? lines : null);
 		card.dataset.rvPaint = this.paintSignature(row);
 	}
 
@@ -1150,7 +1150,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 	}
 
 	/** Priority, status, and urgency from the pinned note, so a hub card repaints before Bases does. */
-	private liveRank(row: RowModel): { priority: number | null; urgency: number | null; status: ReturnType<typeof resolveStatus> } {
+	private liveRank(row: RowModel): { priority: number | null; urgency: number | null; band: 0 | 1 | 2 | 3; glyphs: string; color: string; status: ReturnType<typeof resolveStatus> } {
 		const facts = this.noteFrontmatter(row.path);
 		const rawPriority = readProperty(facts, 'Priority');
 		const parsed = typeof rawPriority === 'number' ? rawPriority : Number(rawPriority);
@@ -1160,8 +1160,9 @@ export class NearbyGlancableView extends NearbyBasesView {
 		const spoke = spokeRaw instanceof Date ? spokeRaw.toISOString() : typeof spokeRaw === 'string' ? spokeRaw : '';
 		const days = spoke ? calendarDaysSince(spoke) : rowSpokeDays(row);
 		const status = resolveStatus(readProperty(facts, 'Status') ?? row.status, priority);
-		const urgency = displayedUrgency(days, priority, this.plugin.settings, this.plugin.snoozeUntilFor(row.path), new Date());
-		return { priority, urgency, status };
+		const colors = urgencyColorsFor(this.plugin.settings.urgencyPalette, this.plugin.settings.urgencyCustomColors);
+		const spoken = urgencyFromSpoke(days, priority, this.plugin.settings, this.plugin.snoozeUntilFor(row.path), new Date(), colors);
+		return { priority, urgency: spoken.score, band: spoken.band, glyphs: spoken.glyphs, color: spoken.color, status };
 	}
 
 	private glanceCards(): HTMLElement[] {
@@ -1288,6 +1289,8 @@ export class NearbyGlancableView extends NearbyBasesView {
 		row: RowModel,
 		urgency: number | null,
 		priority: number | null,
+		glyphs: string,
+		band: 0 | 1 | 2 | 3,
 		compactLines: readonly CompactLineKind[] | null,
 	): void {
 		const showRank = rank != null;
@@ -1295,7 +1298,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 		const location = this.cellNamed(row, locationName);
 		const hasLocation = Boolean(location && location.kind !== 'empty' && location.text && location.text !== '—');
 		const showMap = Boolean(row.addressText) || hasLocation;
-		const marks = urgencyMark(urgency, priority);
+		const marks = { glyphs, band };
 		let badges = 1;
 		if (showRank && rank) badges += 1;
 		if (showMap) badges += 1;

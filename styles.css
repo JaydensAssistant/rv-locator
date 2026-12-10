@@ -3695,6 +3695,15 @@ a.rv-address-link.is-empty {
 	font-weight: 700;
 }
 
+.rv-study-line > .rv-inline-lesson {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.rv-study-line > .rv-inline-lesson .rv-suggest-host {
+	width: 100%;
+}
+
 .rv-study-line {
 	display: flex;
 	flex-wrap: wrap;
@@ -5858,7 +5867,7 @@ body.rv-wide-hubs .rv-dashboard a.internal-link.rv-hub-chip {
 }
 
 .modal.rv-locator-modal {
-	max-height: calc(100dvh - 16px);
+	max-height: calc(var(--rv-vvh, 100dvh) - 16px);
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
@@ -6763,6 +6772,7 @@ body.rv-center-visit-notes .rv-older-heading {
    sets it; otherwise the safe area is. */
 html {
 	--rv-bar-band: calc(52px + env(safe-area-inset-bottom, 0px));
+	--rv-sheet-safe: env(safe-area-inset-bottom, 0px);
 	--rv-top-band: calc(var(--view-header-top-offset, env(safe-area-inset-top, 0px)) + max(0px, (var(--header-height, 40px) - (var(--font-ui-medium, 16px) * 1.4)) / 2));
 	--rv-hub-top: calc(env(safe-area-inset-top, 0px) + 6px);
 }
@@ -6773,13 +6783,6 @@ html {
 .rv-bar-shell {
 	position: fixed;
 	z-index: calc(var(--layer-cover, 5) + 1);
-	top: auto !important;
-	right: 0 !important;
-	bottom: 0 !important;
-	left: 0 !important;
-	width: auto !important;
-	height: var(--rv-bar-band) !important;
-	max-height: var(--rv-bar-band) !important;
 	display: flex;
 	flex-direction: column;
 	box-sizing: border-box;
@@ -6788,6 +6791,25 @@ html {
 	padding: 2px 0 env(safe-area-inset-bottom, 0px);
 	background: var(--background-primary);
 	pointer-events: auto;
+}
+
+/* Phone keeps the bar on the bottom of the screen. Desktop pins it under the view header. */
+body.is-mobile .rv-bar-shell,
+.rv-bar-shell.is-mobile {
+	top: auto !important;
+	right: 0 !important;
+	bottom: 0 !important;
+	left: 0 !important;
+	width: auto !important;
+	height: var(--rv-bar-band) !important;
+	max-height: var(--rv-bar-band) !important;
+}
+
+.rv-bar-shell.is-desktop {
+	bottom: auto !important;
+	right: auto !important;
+	height: var(--rv-bar-band) !important;
+	max-height: var(--rv-bar-band) !important;
 }
 
 /* Obsidian overlays stay above the bar. These are the app's own layers. */
@@ -6810,20 +6832,20 @@ html {
 	z-index: var(--layer-menu, 65);
 }
 
-/* The bar stays under a locator modal. The footer also clears the 52px bar. */
+/* The bar stays under a locator modal. The footer keeps only the safe-area inset. */
 .modal-container:has(.modal.rv-locator-modal) {
 	z-index: 80;
 }
 
 .modal.rv-locator-modal {
-	padding-bottom: calc(52px + env(safe-area-inset-bottom, 0px));
+	padding-bottom: var(--rv-sheet-safe);
 	box-sizing: border-box;
 }
 
-/* Log visit and Create sit in this row. 6px is the 2px they crossed the bar plus a 4px gap. */
+/* Log visit and Create sit in this row, flush with the sheet. */
 .modal.rv-locator-modal .rv-modal-actions,
 .modal.rv-locator-modal .modal-button-container {
-	padding-bottom: 6px;
+	padding-bottom: 0;
 	box-sizing: border-box;
 }
 
@@ -11230,6 +11252,26 @@ body.rv-hide-mobile-nav.is-mobile .workspace-leaf-content .rv-locator-glancable.
 	padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* The spacer already is --rv-bar-band, which includes the safe area. Count it once. */
+body.is-mobile .workspace-leaf-content .rv-locator-glancable.is-stacked .rv-locator-sortbar:has(> .rv-bar-spacer),
+body.is-mobile .rv-locator-glancable.is-stacked .rv-locator-sortbar:has(> .rv-bar-spacer) {
+	padding-bottom: 0;
+}
+
+/* Phone app leaves use the shared top band. No extra view-top-spacing forehead. */
+html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app {
+	--view-top-spacing: 0px;
+}
+
+html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-header {
+	position: relative !important;
+	top: auto !important;
+}
+
+html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-content {
+	margin-top: 0 !important;
+}
+
 /* RV-162. Phone reading view only. The first dashboard quote drops Obsidian's
    1em callout top margin, and its section pulls up 5px. That lands the quote
    about 10px under the header buttons. Desktop and live preview keep the default. */
@@ -11453,8 +11495,8 @@ body.is-phone .workspace-leaf-content:has(.rv-locator-full-base) > .view-header 
 
 .modal.rv-locator-modal {
 	width: min(640px, calc(100vw - 16px));
-	height: calc(100dvh - 16px);
-	max-height: calc(100dvh - 16px);
+	height: calc(var(--rv-vvh, 100dvh) - 16px);
+	max-height: calc(var(--rv-vvh, 100dvh) - 16px);
 	display: flex !important;
 	flex-direction: column !important;
 }

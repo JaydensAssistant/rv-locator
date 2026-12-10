@@ -1,14 +1,16 @@
 import { setIcon } from 'obsidian';
-import { iconizeModal } from './modal-chrome';
 import {
-	lessonBounds,
 	lessonByTitle,
 	lessonPartOptions,
+	lessonSectionBands,
 	rankSuggestions,
+	recentCatalogTitles,
 	type LessonSpec,
 	type VisitShare,
 } from './catalog';
 import { formatLessonLine, partwayCopy } from './lesson-stops';
+import { mountAlwaysChevron } from './suggest-field';
+import { displayTitle } from './title-fit';
 
 export interface StudyPanelOptions {
 	customLessons: readonly string[];
@@ -76,31 +78,41 @@ export function mountStudyPanel(
 	let skipped = !share.lesson.trim();
 	let mode: StudyMode = initialMode(share, options);
 	let stopIndex = stopIndexFor(share, options, mode);
+	let picking = false;
+	let openList = false;
 	const host = parent.createDiv('rv-study-panel');
 	applyMenuInk(host, host);
 
 	const paint = (): void => {
 		host.empty();
+		if (picking) {
+			mountInlineLesson(host, names, share, openList, () => {
+				skipped = false;
+				mode = 'finished';
+				stopIndex = stopIndexFor(share, options, mode);
+				openList = false;
+				commit();
+				paint();
+			});
+		}
 		const line = host.createDiv('rv-study-line');
-		const label = line.createSpan({ cls: 'rv-study-label', text: skipped ? 'No study' : studyLine(share, options, mode, stopIndex) });
-		label.setAttribute('aria-label', label.textContent ?? '');
-		const change = line.createEl('button', { cls: 'rv-study-change', text: 'Change', attr: { type: 'button' } });
+		if (!picking) {
+			const label = line.createSpan({ cls: 'rv-study-label', text: skipped ? 'No study' : studyLine(share, options, mode, stopIndex) });
+			label.setAttribute('aria-label', label.textContent ?? '');
+			const change = line.createEl('button', { cls: 'rv-study-change', text: 'Change', attr: { type: 'button' } });
+			change.addEventListener('click', (event) => {
+				event?.preventDefault?.();
+				picking = true;
+				openList = true;
+				paint();
+			});
+		}
 		const skip = line.createEl('button', {
 			cls: 'rv-study-skip',
 			text: skipped ? 'Did study' : "Didn't study",
 			attr: { type: 'button' },
 		});
 		skip.classList.toggle('is-on', skipped);
-		change.addEventListener('click', (event) => {
-			event?.preventDefault?.();
-			openChange(host, names, options, share, () => {
-				skipped = false;
-				mode = 'finished';
-				stopIndex = stopIndexFor(share, options, mode);
-				commit();
-				paint();
-			});
-		});
 		skip.addEventListener('click', (event) => {
 			event?.preventDefault?.();
 			skipped = !skipped;
@@ -120,6 +132,7 @@ export function mountStudyPanel(
 			commit();
 			paint();
 		});
+		if (picking) mountStartAt(host, names, share, () => { commit(); });
 		if (skipped) return;
 		const modes = host.createDiv('rv-study-modes');
 		for (const item of [
@@ -319,43 +332,56 @@ function nextLessonTitle(current: string, lessons: readonly LessonSpec[]): strin
 	return lessons[at + 1]?.title ?? current;
 }
 
-function openChange(
+function mountInlineLesson(
 	host: HTMLElement,
 	names: readonly string[],
-	options: StudyPanelOptions,
 	share: VisitShare,
-	onDone: () => void,
+	openList: boolean,
+	onPick: () => void,
 ): void {
-	host.ownerDocument.querySelectorAll('.rv-study-change-modal').forEach((node) => node.remove());
-	const panel = host.ownerDocument.createElement('div');
-	panel.className = 'rv-study-change-modal';
-	const modal = host.closest('.modal');
-	if (modal instanceof HTMLElement) {
-		for (const name of ['--rv-modal-accent', '--rv-modal-ink'] as const) {
-			const value = modal.style.getPropertyValue(name);
-			if (value) panel.style.setProperty(name, value);
-		}
-	}
-	applyMenuInk(panel, host);
-	host.ownerDocument.body.appendChild(panel);
-	panel.createEl('p', { cls: 'rv-study-change-title', text: 'Change study' });
-	const closer = panel.createEl('button', { cls: 'modal-close-button', attr: { type: 'button', 'aria-label': 'Close' } });
-	closer.textContent = '×';
-	closer.addEventListener('click', (event) => {
-		event?.preventDefault?.();
-		panel.remove();
-	});
-	const input = panel.createEl('input', { attr: { type: 'search', placeholder: 'Optional (e.g. lesson 3)' } });
-	const list = panel.createDiv('rv-study-change-list');
-	let picked = share.lesson;
+	const field = host.createDiv('rv-inline-lesson');
+	const input = field.createEl('input', { attr: { type: 'text', placeholder: 'Optional (e.g. lesson 3)' } });
+	const box = input as HTMLInputElement;
+	if ('value' in box) box.value = share.lesson;
+	mountAlwaysChevron(
+		input,
+		() => rankSuggestions(box.value ?? '', names),
+		(picked) => {
+			const title = picked.trim();
+			if (!title) return;
+			share.lesson = title;
+			const parts = lessonPartOptions(lessonByTitle(title, names));
+			share.lessonFrom = parts[0] ?? '';
+			share.lessonTo = parts[parts.length - 1] ?? '';
+			onPick();
+		},
+		(value) => {
+			const parts = displayTitle(value, 'lesson');
+			return { text: parts.text, suffix: parts.suffix };
+		},
+		(rows) => lessonSectionBands(rows, [...recentCatalogTitles()]),
+		{ picked: () => (share.lesson.trim() ? [share.lesson] : []) },
+	);
+	if (!openList) return;
+	const chevron = field.querySelector('button.rv-suggest-chevron');
+	if (chevron instanceof HTMLElement) chevron.click();
+}
+
+function mountStartAt(
+	host: HTMLElement,
+	names: readonly string[],
+	share: VisitShare,
+	onChange: () => void,
+): void {
+	const block = host.createDiv('rv-study-start');
+	const startLabel = block.createEl('p', { cls: 'rv-study-start-label', text: 'Start at' });
+	const slider = block.createEl('input', { attr: { type: 'range', min: '0', max: '0', value: '0' } });
+	slider.classList.add('rv-study-slider', 'rv-study-start-slider');
+	const ticks = block.createDiv('rv-study-ticks');
+	const partsNow = (): readonly string[] => lessonPartOptions(lessonByTitle(share.lesson, names));
 	let startIndex = 0;
-	const startLabel = panel.createEl('p', { cls: 'rv-study-start-label', text: 'Start at' });
-	const slider = panel.createEl('input', { attr: { type: 'range', min: '0', max: '0', value: '0' } });
-	slider.classList.add('rv-study-slider');
-	const ticks = panel.createDiv('rv-study-ticks');
-	const partsNow = (): readonly string[] => lessonPartOptions(lessonByTitle(picked, names));
-	const paintSlider = (): void => {
-		const show = picked.trim().length > 0;
+	const paint = (): void => {
+		const show = share.lesson.trim().length > 0;
 		slider.hidden = !show;
 		ticks.hidden = !show;
 		if (!show) {
@@ -366,35 +392,14 @@ function openChange(
 			return;
 		}
 		const live = partsNow();
-		const max = Math.max(0, live.length - 1);
-		if (startIndex > max) startIndex = 0;
-		assignStudySlider(slider, startIndex, max);
+		const wanted = (share.lessonFrom || live[0] || '').trim().toLowerCase();
+		const found = live.findIndex((part) => part.toLowerCase() === wanted);
+		startIndex = found >= 0 ? found : 0;
+		assignStudySlider(slider, startIndex, Math.max(0, live.length - 1));
 		paintStopTicks(ticks, live, startIndex);
 		const current = live[startIndex] ?? '';
 		startLabel.textContent = current ? `Start at ${current}` : 'Start at';
 	};
-	const paintList = (query: string): void => {
-		list.replaceChildren();
-		for (const title of rankSuggestions(query, names)) {
-			const row = list.createEl('button', { attr: { type: 'button' } });
-			row.createSpan({ cls: 'rv-study-change-label', text: title });
-			if (title === picked) row.classList.add('is-selected');
-			row.addEventListener('click', (event) => {
-				event?.preventDefault?.();
-				picked = title;
-				startIndex = 0;
-				const bounds = lessonBounds(picked, options.lessons, options.customLessons);
-				share.lesson = picked;
-				share.lessonFrom = bounds.from;
-				paintList(query);
-				paintSlider();
-			});
-		}
-	};
-	input.addEventListener('input', () => {
-		const value = (input as HTMLInputElement).value ?? '';
-		paintList(value);
-	});
 	slider.addEventListener('input', () => {
 		startIndex = Number((slider as HTMLInputElement).value) || 0;
 		const live = partsNow();
@@ -403,26 +408,7 @@ function openChange(
 		ticks.querySelectorAll('.rv-study-tick').forEach((node, index) => {
 			node.classList.toggle('is-current', index === startIndex);
 		});
+		onChange();
 	});
-	paintList('');
-	paintSlider();
-	const actions = panel.createDiv('rv-modal-actions is-footer');
-	const cancel = actions.createEl('button', { text: 'Cancel', cls: 'rv-modal-cancel', attr: { type: 'button' } });
-	const done = actions.createEl('button', { text: 'Done', attr: { type: 'button' } });
-	done.classList.add('mod-cta');
-	done.textContent = 'Done';
-	cancel.addEventListener('click', (event) => {
-		event?.preventDefault?.();
-		panel.remove();
-	});
-	done.addEventListener('click', (event) => {
-		event?.preventDefault?.();
-		const live = partsNow();
-		share.lesson = picked;
-		share.lessonFrom = live[startIndex] ?? live[0] ?? '';
-		share.lessonTo = live[live.length - 1] ?? '';
-		panel.remove();
-		onDone();
-	});
-	iconizeModal(panel);
+	paint();
 }

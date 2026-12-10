@@ -15,9 +15,9 @@ export const SORT_ICON: IconName = 'arrow-up-down';
 
 export type BarSurface = 'hub' | 'base' | 'note';
 
-/** RV-260. The hub's first tab is Sort. A base or a note still says Hub. */
+/** RV-260. The base (and a leftover hub note) shows Sort. A note still says Hub. */
 export function leadTab(surface: BarSurface): { id: string; label: string; icon: IconName } {
-	if (surface === 'hub') return { id: 'hub', label: 'Sort', icon: SORT_ICON };
+	if (surface === 'hub' || surface === 'base') return { id: 'hub', label: 'Sort', icon: SORT_ICON };
 	return APP_TABS[0] ?? { id: 'hub', label: 'Hub', icon: 'house' };
 }
 

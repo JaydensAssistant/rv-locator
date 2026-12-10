@@ -125,7 +125,7 @@ export function paintBarSlot(slot: HTMLElement, label: string, icon: IconName | 
 /** Same click on hub, base, and note. Only the first tab's meaning changes. */
 export function dispatchBarTab(id: string, surface: BarSurface, path: string, host: BarTabHost): void {
 	if (id === 'hub') {
-		if (surface === 'hub') host.openSort();
+		if (surface === 'hub' || surface === 'base') host.openSort();
 		else host.openHub(path);
 		return;
 	}
@@ -194,15 +194,39 @@ export function visibleBarSpacer(doc: Document): HTMLElement | null {
 	return null;
 }
 
-/** Keep the bar on the screen bottom. A spacer rect must not move it. */
+/** Keep the bar on the screen bottom. Phone only. A spacer rect must not move it. */
 export function pinBarToScreen(bar: HTMLElement): void {
 	if (!bar?.style) return;
+	bar.classList.add('is-mobile');
+	bar.classList.remove('is-desktop');
 	bar.style.top = 'auto';
 	bar.style.bottom = '0';
 	bar.style.left = '0';
 	bar.style.right = '0';
 	bar.style.width = 'auto';
 	bar.style.removeProperty('height');
+}
+
+/**
+ * Desktop: the same bar sits under the view header, the pane's width only.
+ * A missing pane leaves the last position alone.
+ */
+export function pinBarUnderHeader(bar: HTMLElement, pane: HTMLElement | null): void {
+	if (!bar?.style) return;
+	bar.classList.add('is-desktop');
+	bar.classList.remove('is-mobile');
+	bar.style.bottom = 'auto';
+	bar.style.right = 'auto';
+	if (!(pane instanceof HTMLElement) || typeof pane.getBoundingClientRect !== 'function') return;
+	const header = typeof pane.querySelector === 'function' ? pane.querySelector(':scope > .view-header') : null;
+	const paneBox = pane.getBoundingClientRect();
+	const headerBox = header instanceof HTMLElement && typeof header.getBoundingClientRect === 'function'
+		? header.getBoundingClientRect()
+		: null;
+	const top = headerBox && headerBox.height > 0 ? headerBox.bottom : paneBox.top;
+	bar.style.top = `${Math.round(top)}px`;
+	bar.style.left = `${Math.round(paneBox.left)}px`;
+	bar.style.width = paneBox.width > 0 ? `${Math.round(paneBox.width)}px` : 'auto';
 }
 
 /**
