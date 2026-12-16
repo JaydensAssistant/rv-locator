@@ -35,6 +35,10 @@ export interface HubRetirement {
  * Trash the configured hub note once. `already` skips the work so a note the
  * user recreates later is left alone. The caller supplies the trash (Obsidian's
  * trash API in the plugin).
+ *
+ * `filesReady` is false while the vault has not listed files yet. An empty list
+ * then is not "the hub is gone". `settled` is true only after the metadata cache
+ * has resolved, which is when a missing hub is confirmed absent.
  */
 export async function retireHubNoteFiles(args: {
 	already: boolean;
@@ -42,9 +46,14 @@ export async function retireHubNoteFiles(args: {
 	files: readonly HubFileRef[];
 	isHubNote: (path: string) => boolean;
 	trash: (path: string) => Promise<void>;
+	filesReady?: boolean;
+	settled?: boolean;
 }): Promise<HubRetirement> {
 	if (args.already) return { trashed: null, done: true };
+	const ready = args.filesReady ?? args.files.length > 0;
+	if (!ready) return { trashed: null, done: false };
 	const choice = selectHubNoteToTrash(args.files, args.configuredHub, args.isHubNote);
 	if (choice) await args.trash(choice);
+	if (!choice && !args.settled) return { trashed: null, done: false };
 	return { trashed: choice, done: true };
 }

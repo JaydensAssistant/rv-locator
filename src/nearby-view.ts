@@ -734,7 +734,8 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 			this.plugin.followAppBar();
 		}
 		const surface = this.plugin.barSurface();
-		if (this.sortMenuOpen && surface === 'hub') {
+		const sortHere = surface === 'hub' || surface === 'base';
+		if (this.sortMenuOpen && sortHere) {
 			const bar = this.plugin.sortBarHost();
 			bar.replaceChildren();
 			this.sortButtonsEl = bar;
@@ -771,7 +772,7 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 			}, settings.campaignListFilter !== 'all', 'is-filter');
 			return;
 		}
-		if (this.sortMenuOpen && surface !== 'hub') this.sortMenuOpen = false;
+		if (this.sortMenuOpen && !sortHere) this.sortMenuOpen = false;
 		this.plugin.closeBarSort();
 	}
 

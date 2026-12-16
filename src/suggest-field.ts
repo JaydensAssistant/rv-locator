@@ -221,6 +221,10 @@ export interface SuggestBand {
 export interface SuggestListOptions {
 	/** Titles already chosen. They paint as checked rows at the top and a tap removes one. */
 	picked?: () => readonly string[];
+	/** Keep a chosen row in its band, with the check, instead of lifting it above the headers. */
+	checkInBand?: boolean;
+	/** How many rows to paint. Defaults to the shared cap. */
+	matchLimit?: number;
 	/** Leave the list open after a tap so several picks can change without a second open. */
 	keepOpen?: boolean;
 }
@@ -298,7 +302,8 @@ export function mountAlwaysChevron(
 	};
 	const paint = (): void => {
 		panel.replaceChildren();
-		const items = suggestions().map((item) => item.trim()).filter(Boolean).slice(0, SUGGEST_MATCH_LIMIT);
+		const cap = list?.matchLimit && list.matchLimit > 0 ? list.matchLimit : SUGGEST_MATCH_LIMIT;
+		const items = suggestions().map((item) => item.trim()).filter(Boolean).slice(0, cap);
 		if (items.length === 0) {
 			showPanel(false);
 			return;
@@ -372,9 +377,12 @@ export function mountAlwaysChevron(
 		const pending = items.filter((item) => item === SUGGEST_PENDING);
 		const picked = (list?.picked?.() ?? []).map((item) => item.trim()).filter(Boolean);
 		const pickedKeys = new Set(picked.map((item) => item.toLowerCase()));
-		const choices = items.filter((item) => item !== SUGGEST_PENDING && !pickedKeys.has(item.trim().toLowerCase()));
+		const keepInBand = list?.checkInBand === true;
+		const choices = items.filter((item) => item !== SUGGEST_PENDING && (keepInBand || !pickedKeys.has(item.trim().toLowerCase())));
 		for (const item of pending) paintRow(item);
-		for (const item of picked) paintRow(item, false, true);
+		if (!keepInBand) {
+			for (const item of picked) paintRow(item, false, true);
+		}
 		const grouped = bands?.(choices) ?? null;
 		if (grouped && grouped.some((band) => band.items.length > 0)) {
 			const banded = new Set<string>();
@@ -385,15 +393,23 @@ export function mountAlwaysChevron(
 				head.textContent = band.label;
 				panel.appendChild(head);
 				for (const item of band.items) {
-					banded.add(item.trim().toLowerCase());
-					paintRow(item, true);
+					const key = item.trim().toLowerCase();
+					banded.add(key);
+					const checkedHere = keepInBand && pickedKeys.has(key);
+					paintRow(item, !checkedHere, checkedHere);
 				}
 			}
 			for (const item of choices) {
-				if (!banded.has(item.trim().toLowerCase())) paintRow(item);
+				const key = item.trim().toLowerCase();
+				if (banded.has(key)) continue;
+				const checkedHere = keepInBand && pickedKeys.has(key);
+				paintRow(item, !checkedHere, checkedHere);
 			}
 		} else {
-			for (const item of choices) paintRow(item);
+			for (const item of choices) {
+				const checkedHere = keepInBand && pickedKeys.has(item.trim().toLowerCase());
+				paintRow(item, !checkedHere, checkedHere);
+			}
 		}
 		place();
 	};

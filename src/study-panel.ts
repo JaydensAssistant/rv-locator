@@ -343,9 +343,11 @@ function mountInlineLesson(
 	const input = field.createEl('input', { attr: { type: 'text', placeholder: 'Optional (e.g. lesson 3)' } });
 	const box = input as HTMLInputElement;
 	if ('value' in box) box.value = share.lesson;
+	let typed = false;
+	box.addEventListener('input', () => { typed = true; });
 	mountAlwaysChevron(
 		input,
-		() => rankSuggestions(box.value ?? '', names),
+		() => rankSuggestions(typed ? (box.value ?? '') : '', names),
 		(picked) => {
 			const title = picked.trim();
 			if (!title) return;
@@ -359,8 +361,17 @@ function mountInlineLesson(
 			const parts = displayTitle(value, 'lesson');
 			return { text: parts.text, suffix: parts.suffix };
 		},
-		(rows) => lessonSectionBands(rows, [...recentCatalogTitles()]),
-		{ picked: () => (share.lesson.trim() ? [share.lesson] : []) },
+		(rows) => {
+			const recent = [...recentCatalogTitles()];
+			const current = share.lesson.trim();
+			if (current && !recent.some((item) => item.toLowerCase() === current.toLowerCase())) recent.unshift(current);
+			return lessonSectionBands(rows, recent);
+		},
+		{
+			picked: () => (share.lesson.trim() ? [share.lesson] : []),
+			checkInBand: true,
+			matchLimit: Math.max(names.length, 1),
+		},
 	);
 	if (!openList) return;
 	const chevron = field.querySelector('button.rv-suggest-chevron');

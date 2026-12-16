@@ -10,7 +10,7 @@ import { describe, it } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { passesHubGuard } from '../src/active-layout';
 import { leadTab } from '../src/app-bar';
-import { dispatchBarTab, pinBarToScreen, pinBarUnderHeader, type BarTabHost } from '../src/bar-shell';
+import { desktopBarBottom, desktopContentTop, dispatchBarTab, pinBarToScreen, pinBarUnderHeader, type BarTabHost } from '../src/bar-shell';
 import { LESSONS, emptyShare, studyPrefill, type VisitShare } from '../src/catalog';
 import { mountShareFields, type ShareFieldOptions } from '../src/catalog-fields';
 import { calendarDaysSince } from '../src/dates';
@@ -301,6 +301,109 @@ describe('RV-279A trash the hub note once', () => {
 		), 'Return Visits Hub.md');
 		assert.equal(DEFAULT_SETTINGS.hubNoteTrashed, false);
 	});
+
+	it('does not save the flag on an empty cold start, then trashes the hub once files exist', async () => {
+		const dir = '/tmp/rv-locator-batch1-cold';
+		rmSync(dir, { recursive: true, force: true });
+		mkdirSync(join(dir, 'RVs'), { recursive: true });
+		const hub = '---\ncssclasses: rv-locator-full-base\n---\n\nHub\n';
+		const ada = '---\nPriority: 4\n---\n\nAda\n';
+		const base = 'filters:\n  {}\n';
+		writeFileSync(join(dir, 'Return Visits Hub.md'), hub);
+		writeFileSync(join(dir, 'RVs', 'Ada.md'), ada);
+		writeFileSync(join(dir, 'Return Visits.base'), base);
+		const before = new Map<string, string>([
+			['Return Visits Hub.md', sha256(hub)],
+			['RVs/Ada.md', sha256(ada)],
+			['Return Visits.base', sha256(base)],
+		]);
+		const files = [
+			{ path: 'Return Visits Hub.md', basename: 'Return Visits Hub' },
+			{ path: 'RVs/Ada.md', basename: 'Ada' },
+		];
+		let hubNoteTrashed = false;
+		let calls = 0;
+		const trash = async (path: string): Promise<void> => {
+			calls += 1;
+			mkdirSync(join(dir, '.trash'), { recursive: true });
+			renameSync(join(dir, path), join(dir, '.trash', path.split('/').pop() ?? path));
+		};
+		const early = await retireHubNoteFiles({
+			already: hubNoteTrashed,
+			configuredHub: 'Return Visits Hub',
+			files: [],
+			filesReady: false,
+			settled: false,
+			isHubNote: () => false,
+			trash,
+		});
+		if (early.done) hubNoteTrashed = true;
+		assert.equal(early.done, false);
+		assert.equal(early.trashed, null);
+		assert.equal(hubNoteTrashed, false);
+		assert.equal(calls, 0);
+		for (const [path, hash] of before) {
+			assert.equal(sha256(readFileSync(join(dir, path), 'utf8')), hash, path);
+		}
+		const notReady = await retireHubNoteFiles({
+			already: false,
+			configuredHub: 'Return Visits Hub',
+			files,
+			filesReady: false,
+			isHubNote: () => true,
+			trash,
+		});
+		assert.equal(notReady.done, false);
+		assert.equal(calls, 0);
+		const listed = await retireHubNoteFiles({
+			already: hubNoteTrashed,
+			configuredHub: 'Return Visits Hub',
+			files,
+			filesReady: true,
+			settled: true,
+			isHubNote: (path) => path === 'Return Visits Hub.md',
+			trash,
+		});
+		if (listed.done) hubNoteTrashed = true;
+		assert.equal(listed.trashed, 'Return Visits Hub.md');
+		assert.equal(listed.done, true);
+		assert.equal(hubNoteTrashed, true);
+		assert.equal(calls, 1);
+		assert.equal(sha256(readFileSync(join(dir, '.trash', 'Return Visits Hub.md'), 'utf8')), before.get('Return Visits Hub.md'));
+		assert.equal(sha256(readFileSync(join(dir, 'RVs', 'Ada.md'), 'utf8')), before.get('RVs/Ada.md'));
+		assert.equal(sha256(readFileSync(join(dir, 'Return Visits.base'), 'utf8')), before.get('Return Visits.base'));
+		const absentEarly = await retireHubNoteFiles({
+			already: false,
+			configuredHub: 'Return Visits Hub',
+			files: [{ path: 'RVs/Ada.md', basename: 'Ada' }],
+			filesReady: true,
+			settled: false,
+			isHubNote: () => false,
+			trash: async () => { calls += 1; },
+		});
+		assert.equal(absentEarly.done, false);
+		assert.equal(absentEarly.trashed, null);
+		const absentSettled = await retireHubNoteFiles({
+			already: false,
+			configuredHub: 'Return Visits Hub',
+			files: [{ path: 'RVs/Ada.md', basename: 'Ada' }],
+			filesReady: true,
+			settled: true,
+			isHubNote: () => false,
+			trash: async () => { calls += 1; },
+		});
+		assert.equal(absentSettled.done, true);
+		assert.equal(absentSettled.trashed, null);
+		assert.equal(calls, 1);
+		const main = source('src/main.ts');
+		const onload = main.slice(main.indexOf('async onload()'), main.indexOf('this.app.workspace.onLayoutReady'));
+		assert.doesNotMatch(onload, /retireHubNote|scheduleHubRetirement/);
+		const ready = main.slice(main.indexOf('this.app.workspace.onLayoutReady'), main.indexOf("this.registerEvent(this.app.workspace.on('file-open'"));
+		assert.match(ready, /scheduleHubRetirement\(\)/);
+		assert.match(main, /cache\.on\('resolved'/);
+		assert.match(main, /filesReady: listingReady/);
+		rmSync(dir, { recursive: true, force: true });
+	});
 });
 
 describe('RV-278B / RV-B109 inline lesson field', () => {
@@ -346,6 +449,34 @@ describe('RV-278B / RV-B109 inline lesson field', () => {
 		assert.doesNotMatch(source('src/study-panel.ts'), /rv-study-change-modal/);
 		root.remove();
 	});
+
+	it('opens Change on the full grouped list and filters only after typing', () => {
+		installDom();
+		const root = window.document.createElement('div');
+		window.document.body.append(root);
+		const initial = { ...emptyShare(), lesson: '02 The Bible Gives Hope', lessonFrom: 'Intro', lessonTo: 'Outro' };
+		mountShareFields(root, shareOptions({ initial }), () => {});
+		clickText(root, 'Study');
+		clickText(root, 'Change');
+		const field = root.querySelector('.rv-inline-lesson input');
+		assert.ok(field instanceof window.HTMLInputElement);
+		assert.equal(field.value, '02 The Bible Gives Hope');
+		const bands = [...root.querySelectorAll('.rv-suggest-band')].map((el) => el.textContent);
+		assert.equal(bands[0], 'RECENT');
+		assert.ok(bands.includes('SECTION 1'));
+		const values = [...root.querySelectorAll('.rv-suggest-option')].map((el) => (el as HTMLElement).dataset.value);
+		assert.ok(values.length > 20);
+		assert.ok(values.includes('60 Continue Making Progress'));
+		const checked = [...root.querySelectorAll('.rv-suggest-option.is-checked')].map((el) => (el as HTMLElement).dataset.value);
+		assert.ok(checked.includes('02 The Bible Gives Hope'));
+		field.value = 'Persecution';
+		field.dispatchEvent(new window.Event('input', { bubbles: true }));
+		const filtered = [...root.querySelectorAll('.rv-suggest-option')].map((el) => (el as HTMLElement).dataset.value);
+		assert.ok(filtered.some((value) => value?.includes('Persecution')));
+		assert.equal(filtered.includes('60 Continue Making Progress'), false);
+		assert.ok(filtered.length < values.length);
+		root.remove();
+	});
 });
 
 describe('RV-B105 desktop bar under the header', () => {
@@ -379,6 +510,26 @@ describe('RV-B105 desktop bar under the header', () => {
 		assert.match(place, /Platform\.isMobile/);
 		assert.match(place, /pinBarToScreen\(bar\)/);
 		assert.match(place, /pinBarUnderHeader\(bar, this\.desktopBarPane\(\)\)/);
+	});
+
+	it('puts the first card and the dashboard at or below the bar at scroll top', () => {
+		const headerBottom = 49;
+		const band = 52;
+		const barBottom = desktopBarBottom(headerBottom, band);
+		const cardTop = desktopContentTop(headerBottom, band, 0);
+		const dashboardTop = desktopContentTop(headerBottom, band, 0);
+		assert.equal(barBottom, 101);
+		assert.equal(cardTop, 101);
+		assert.ok(cardTop >= barBottom);
+		assert.ok(dashboardTop >= barBottom);
+		const css = source('styles.css');
+		assert.match(css, /body:not\(\.is-mobile\) \.workspace-leaf-content\.is-rv-app > \.view-content \{\s*padding-top:\s*var\(--rv-bar-band\);/);
+		const phone = css.slice(
+			css.indexOf('html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-content {'),
+			css.indexOf('/* RV-162. Phone reading view only.'),
+		);
+		assert.match(phone, /margin-top:\s*0 !important/);
+		assert.doesNotMatch(phone, /padding-top:\s*var\(--rv-bar-band\)/);
 	});
 });
 
@@ -506,5 +657,7 @@ describe('RV-B113 the modal footer sits on the sheet', () => {
 		assert.match(css, /\.modal\.rv-locator-modal \.rv-modal-actions,\s*\n\.modal\.rv-locator-modal \.modal-button-container \{\s*padding-bottom:\s*0;/);
 		assert.match(css, /height:\s*calc\(var\(--rv-vvh, 100dvh\) - 16px\)/);
 		assert.doesNotMatch(css, /padding-bottom:\s*calc\(52px \+ env\(safe-area-inset-bottom, 0px\)\)/);
+		assert.match(css, /body\.is-mobile \.modal\.rv-locator-modal \.modal-content,\s*\nbody\.is-phone \.rv-locator-modal \.modal-content \{\s*padding-bottom:\s*0;/);
+		assert.match(css, /\.rv-locator-modal \.modal-content \{[^}]*padding-bottom:\s*max\(12px, env\(safe-area-inset-bottom\)\)/);
 	});
 });

@@ -230,9 +230,18 @@ export function pinBarUnderHeader(bar: HTMLElement, pane: HTMLElement | null): v
 }
 
 /**
- * Move the bar onto the spacer. A spacer without a box leaves the bar
- * where it was, including its height.
+ * Desktop content starts at the header bottom plus the bar band.
+ * Scroll moves that top up. The bar bottom is the same sum at scroll 0.
  */
+export function desktopBarBottom(headerBottom: number, barBandPx: number): number {
+	return headerBottom + barBandPx;
+}
+
+export function desktopContentTop(headerBottom: number, barBandPx: number, scrollTop = 0): number {
+	return headerBottom + barBandPx - scrollTop;
+}
+
+/** Move the bar onto the spacer. A spacer without a box leaves the bar where it was. */
 export function placeBarOver(bar: HTMLElement, spacer: HTMLElement | null): boolean {
 	if (!(spacer instanceof HTMLElement) || !spacer.isConnected) return false;
 	const rect = spacer.getBoundingClientRect();

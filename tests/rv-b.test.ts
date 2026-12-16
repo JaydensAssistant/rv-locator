@@ -2515,6 +2515,58 @@ describe('RV-273 filter buttons cycle', () => {
 	});
 });
 
+describe('RV-279 Sort on the base', () => {
+	it('opens the sort presets when Sort is tapped on the base', () => {
+		const doc = window.document;
+		const shell = doc.createElement('div');
+		shell.className = 'rv-bar-shell';
+		let openSort: (() => boolean) | null = null;
+		const plugin = glancePlugin({ refresh: null }, {
+			settings: { ...DEFAULT_SETTINGS, distanceTest: true },
+			barSurface: () => 'base',
+			followAppBar: () => {},
+			registerHubSortOpener: (_root: HTMLElement, open: () => boolean) => {
+				openSort = open;
+				return () => {};
+			},
+			sortBarHost: () => {
+				const found = shell.querySelector(':scope > .rv-bar-sort');
+				if (found instanceof window.HTMLElement) {
+					shell.classList.add('is-sort-open');
+					return found;
+				}
+				const sort = doc.createElement('div');
+				sort.className = 'rv-bar-sort';
+				shell.append(sort);
+				shell.classList.add('is-sort-open');
+				return sort;
+			},
+			closeBarSort: () => {
+				shell.classList.remove('is-sort-open');
+				shell.querySelector(':scope > .rv-bar-sort')?.remove();
+			},
+		});
+		const host = doc.createElement('div');
+		doc.body.append(host, shell);
+		new NearbyGlancableView({} as QueryController, host, plugin);
+		const viewRoot = host.querySelector('.rv-locator-view');
+		assert.ok(viewRoot instanceof window.HTMLElement);
+		viewRoot.getBoundingClientRect = () => ({ top: 80, left: 0, width: 390, height: 700, bottom: 780, right: 390, x: 0, y: 80, toJSON() { return {}; } });
+		assert.equal(typeof openSort, 'function');
+		assert.equal(openSort?.(), true);
+		assert.equal(shell.classList.contains('is-sort-open'), true);
+		const sort = shell.querySelector(':scope > .rv-bar-sort');
+		assert.ok(sort instanceof window.HTMLElement);
+		const labels = [...sort.querySelectorAll('.rv-app-label')].map((el) => el.textContent);
+		assert.deepEqual(labels.slice(0, 8), ['Close', 'Urgent', 'Near', 'Tries', 'Oldest', 'Priority', 'Met', 'City']);
+		assert.match(source('src/nearby-view.ts'), /surface === 'hub' \|\| surface === 'base'/);
+		assert.match(source('src/main.ts'), /surface !== 'hub' && surface !== 'base'/);
+		host.remove();
+		shell.remove();
+		clearGlanceHold();
+	});
+});
+
 describe('RV-274 filter labels name the current value', () => {
 	it('uses the menu labels and lets a long one size to its text', () => {
 		const css = source('styles.css');
