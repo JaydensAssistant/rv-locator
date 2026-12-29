@@ -241,6 +241,78 @@ for (const mode of ['denied', 'unavailable']) {
 	});
 }
 
+for (const phone of [false, true]) {
+	const size = phone ? 'phone' : 'desktop';
+	await session(`map-${size}`, { kind: 'jayden', phone }, async ({ driver, page, check, changes }) => {
+		const one = async (selector) => (await boxes(page, selector))[0];
+		const flush = async (label) => {
+			const stage = await one('.rv-map-stage');
+			const bar = await one('.rv-bar-shell');
+			if (phone) check(`${label}: the map ends where the bar starts`, Math.abs(stage.bottom - bar.top) <= 1, { map: [stage.top, stage.bottom], bar: bar.top });
+			else check(`${label}: the bar does not cover the map`, stage.top >= bar.bottom - 0.5, { map: stage.top, bar: bar.bottom });
+			await shot(driver, `map-${size}-${label.replace(/\W+/g, '-')}`);
+		};
+		await driver.open('Return Visits.base');
+		await tab(page, 3).click();
+		await wait(1500);
+		check('opening the map reuses the position the base asked for', await driver.geo() === 1, await driver.geo());
+		await flush('base');
+		if (phone) {
+			const touch = await page.context().newCDPSession(page);
+			const swipe = async (y, from, to) => {
+				await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y }] });
+				for (let i = 1; i <= 12; i += 1) {
+					await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from + ((to - from) * i) / 12, y }] });
+					await wait(16);
+				}
+				await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+				await wait(700);
+			};
+			const pin = () => page.evaluate(() => document.querySelector('.rv-map-pin')?.getBoundingClientRect().left ?? null);
+			const closed = () => page.evaluate(() => app.workspace.leftSplit.collapsed && app.workspace.rightSplit.collapsed);
+			const start = await pin();
+			await swipe(800, 60, 200);
+			const right = await pin();
+			check('a drag right pans the map and opens no sidebar', right - start > 80 && await closed(), { start, right });
+			await swipe(800, 340, 60);
+			const left = await pin();
+			check('a drag left pans the map and opens no sidebar', left - right < -80 && await closed(), { right, left });
+			await swipe(300, 60, 340);
+			check('the same swipe on the cards still opens the sidebar', !await closed());
+			await page.evaluate(() => { app.workspace.leftSplit.collapse(); });
+			await wait(600);
+		}
+		await page.locator('.rv-map-stage [aria-label*="ocat"], .rv-map-stage [aria-label*="osition"]').first().click();
+		await wait(600);
+		check('the locate button gets a new position', await driver.geo() === 2, await driver.geo());
+		await tab(page, 3).click();
+		await wait(700);
+		await driver.open(BRAM);
+		await tab(page, 3).click();
+		await wait(1500);
+		await flush('note');
+		await tab(page, 3).click();
+		await wait(700);
+		for (const mode of ['source', 'preview']) {
+			await driver.open('Full page hub.md');
+			await page.evaluate(async (next) => {
+				const leaf = app.workspace.getLeaf(false);
+				const state = leaf.getViewState();
+				state.state.mode = next;
+				await leaf.setViewState(state);
+			}, mode);
+			await wait(1200);
+			await tab(page, 3).click();
+			await wait(1500);
+			await flush(`hub note ${mode}`);
+			check(`hub note ${mode}: cards stay above the map`, (await boxes(page, '.workspace-leaf.mod-active .rv-locator-scroll'))[0].height > 150);
+			await tab(page, 3).click();
+			await wait(700);
+		}
+		check('using the map wrote nothing', untouched(changes()), changes());
+	});
+}
+
 await session('crowded', { kind: 'jayden', crowded: 60 }, async ({ driver, page, check, changes }) => {
 	await driver.open('Return Visits.base');
 	await wait(1500);
