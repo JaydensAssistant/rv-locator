@@ -12122,3 +12122,63 @@ body.is-mobile .markdown-preview-view .rv-item-strip:not(.is-ghost) .rv-type {
 	content: none !important;
 	display: none !important;
 }
+
+/* RV-B120: keep plugin modals below the status bar / Dynamic Island and
+   inside the visible viewport when the keyboard is up. --rv-vvh is set on
+   documentElement (hub-layout writeViewportHeight), so the container sees
+   it. The modal's own padding-bottom (var(--rv-sheet-safe)) is the single
+   home-indicator inset; content/footer add none on mobile. */
+.is-mobile .modal-container:has(> .modal.rv-locator-modal) {
+	--rv-modal-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+	box-sizing: border-box;
+	top: 0;
+	bottom: auto;
+	height: var(--rv-vvh, 100dvh);
+	padding-top: var(--rv-modal-top);
+	padding-bottom: 0;
+}
+.is-mobile .modal.rv-locator-modal {
+	margin-block: 0;
+	max-height: calc(var(--rv-vvh, 100dvh) - var(--rv-modal-top, 0px));
+}
+.is-mobile .modal.rv-locator-modal .modal-content {
+	padding-bottom: 12px;
+}
+.is-mobile .modal.rv-locator-modal .modal-content:has(.rv-modal-actions) {
+	padding-bottom: 0;
+}
+
+/* Phone portrait: fill the width. */
+@media (max-width: 600px) {
+	.is-phone .modal-container:has(> .modal.rv-locator-modal) {
+		padding-inline: 0;
+	}
+	.is-phone .modal.rv-locator-modal {
+		width: 100%;
+		max-width: 100%;
+		margin-inline: 0;
+	}
+}
+
+/* RV-B120 sibling: the study-change sheet is appended to body, outside
+   .modal-container, with the same top collision. Full-bleed phone sheet;
+   its actions footer alone owns the bottom inset. */
+@media (max-width: 600px) {
+	.is-phone .rv-study-change-modal {
+		top: 0;
+		right: 0;
+		bottom: auto;
+		left: 0;
+		transform: none;
+		margin: 0;
+		width: 100%;
+		max-width: none;
+		height: var(--rv-vvh, 100dvh);
+		max-height: none;
+		padding: calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px) 16px 0;
+		border-radius: 0;
+	}
+	.is-phone .rv-study-change-modal .rv-modal-actions {
+		padding-bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) - (100dvh - var(--rv-vvh, 100dvh))));
+	}
+}
