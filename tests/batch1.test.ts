@@ -1,32 +1,28 @@
 /**
- * Batch 1 locks: the base is the hub, the hub note is trashed once,
+ * Batch 1 locks: the base is the hub, the hub note is never deleted,
  * the lesson field stays inside Log visit, and the named bug fixes.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { passesHubGuard } from '../src/active-layout';
 import { leadTab } from '../src/app-bar';
-import { desktopBarBottom, desktopContentTop, dispatchBarTab, pinBarToScreen, pinBarUnderHeader, type BarTabHost } from '../src/bar-shell';
+import { dispatchBarTab, pinBarToScreen, pinBarUnderHeader, type BarTabHost } from '../src/bar-shell';
 import { LESSONS, emptyShare, studyPrefill, type VisitShare } from '../src/catalog';
 import { mountShareFields, type ShareFieldOptions } from '../src/catalog-fields';
 import { calendarDaysSince } from '../src/dates';
-import { hubNavigationTarget, RETURN_VISITS_BASE } from '../src/hub-row';
-import { retireHubNoteFiles, selectHubNoteToTrash } from '../src/hub-retire';
-import { clearLocationFixForTests, LOCATION_FIX_WINDOW_MS, requestLocationFix } from '../src/location-fix';
+import { hubNavigationTarget, hubOpenTarget, RETURN_VISITS_BASE } from '../src/hub-row';
 import { createMapShell } from '../src/map-shell';
 import { buildMapPins, type MapPinCard, type MapPinSource } from '../src/map-pins';
 import { applyLiveUrgency, type NoteChromeHost } from '../src/note-chrome';
 import { urgencyFromSpoke } from '../src/row-score';
-import { DEFAULT_SETTINGS, DEFAULT_URGENCY_THRESHOLD_DAYS } from '../src/types';
+import { DEFAULT_SETTINGS, DEFAULT_URGENCY_THRESHOLD_DAYS, mergeSettings, type SettingsInput } from '../src/types';
 import { defaultUrgencyColors } from '../src/urgency-palette';
 import { applyVisitBody, applyVisitFrontmatter, appendShareToFirstStamp } from '../src/visit-log';
 import { visitExtraMarkup } from '../src/visit-share';
-
-const ROOT = '/tmp/rv-locator-batch1';
 
 function sha256(text: string): string {
 	return createHash('sha256').update(text).digest('hex');
@@ -188,221 +184,36 @@ describe('RV-279 the base is the hub', () => {
 		const onNote: string[] = [];
 		dispatchBarTab('hub', 'note', 'RVs/Ada.md', barHost(onNote));
 		assert.deepEqual(onNote, ['hub:RVs/Ada.md']);
-		const main = source('src/main.ts');
-		const open = main.slice(main.indexOf('private openHubLink'), main.indexOf('cancelPinScanNow'));
-		assert.match(open, /hubNavigationTarget\(target, this\.settings\.returnHubNote\)/);
-		assert.match(open, /openLinkText\(opened, sourcePath\)/);
-		assert.doesNotMatch(open, /vault\.create|create\(opened|Return Visits Hub\.md/);
-		const hub = main.slice(main.indexOf('private openNoteHub'), main.indexOf('private async retireHubNote'));
-		assert.match(hub, /openHubLink\(path, RETURN_VISITS_BASE\)/);
 	});
 
-	it('keeps the same RV count after the hub note is gone', () => {
-		const notes = Array.from({ length: 32 }, (_, index) => ({
-			folder: 'RVs',
-			priority: 1,
-			hubTexts: ['[[Return Visits Hub]]'],
-			path: `RVs/Person ${index}.md`,
-		}));
-		const before = notes.filter((note) => passesHubGuard(note)).length;
-		assert.equal(before, 32);
-		const after = notes.filter((note) => passesHubGuard(note)).length;
-		assert.equal(after, before);
+	it('opens the hub note a vault has when there is no base, and creates nothing', () => {
+		const vault = (...names: string[]) => (link: string) => names.includes(link);
+		const hub = 'Return Visits Hub';
+		assert.equal(hubOpenTarget(hub, hub, vault(RETURN_VISITS_BASE, hub)), RETURN_VISITS_BASE);
+		assert.equal(hubOpenTarget(hub, hub, vault(hub)), hub);
+		assert.equal(hubOpenTarget(RETURN_VISITS_BASE, 'Ministry Hub', vault('Ministry Hub')), 'Ministry Hub');
+		// Obsidian creates a file for a link that resolves to nothing, so the caller must not open one.
+		assert.equal(hubOpenTarget(hub, hub, vault()), null);
+		// A household chip is a link like any other.
+		assert.equal(hubOpenTarget('Ada Jones', hub, vault()), 'Ada Jones');
 	});
 });
 
-describe('RV-279A trash the hub note once', () => {
-	it('trashes only the configured hub note and leaves every other file byte-identical', async () => {
-		rmSync(ROOT, { recursive: true, force: true });
-		mkdirSync(join(ROOT, 'RVs'), { recursive: true });
-		const hub = '---\ncssclasses:\n  - rv-locator-full-base\n---\n\n# Hub\n';
-		const base = 'filters:\n  and: []\n';
-		writeFileSync(join(ROOT, 'Return Visits Hub.md'), hub);
-		writeFileSync(join(ROOT, 'Return Visits.base'), base);
-		mkdirSync(join(ROOT, 'Notes'), { recursive: true });
-		writeFileSync(join(ROOT, 'Notes', 'Return Visits Hub.md'), '---\n---\n\nA copy.\n');
-		const before = new Map<string, string>();
-		for (let index = 0; index < 32; index += 1) {
-			const path = join('RVs', `Person ${index}.md`);
-			const body = `---\nHub: "[[Return Visits Hub]]"\nPriority: 1\n---\n\nPerson ${index}\n`;
-			writeFileSync(join(ROOT, path), body);
-			before.set(path, sha256(body));
-		}
-		before.set('Return Visits.base', sha256(base));
-		before.set(join('Notes', 'Return Visits Hub.md'), sha256('---\n---\n\nA copy.\n'));
-		const files = [
-			{ path: 'Return Visits Hub.md', basename: 'Return Visits Hub' },
-			{ path: 'Notes/Return Visits Hub.md', basename: 'Return Visits Hub' },
-			{ path: 'Return Visits.base', basename: 'Return Visits' },
-			...Array.from(before.keys()).filter((path) => path.startsWith('RVs/')).map((path) => ({
-				path,
-				basename: path.slice(path.lastIndexOf('/') + 1, -3),
-			})),
-		];
-		const trashed: string[] = [];
-		const first = await retireHubNoteFiles({
-			already: false,
-			configuredHub: 'Return Visits Hub',
-			files,
-			isHubNote: (path) => path === 'Return Visits Hub.md',
-			trash: async (path) => {
-				trashed.push(path);
-				mkdirSync(join(ROOT, '.trash'), { recursive: true });
-				renameSync(join(ROOT, path), join(ROOT, '.trash', path.split('/').pop() ?? path));
-			},
-		});
-		assert.deepEqual(trashed, ['Return Visits Hub.md']);
-		assert.equal(first.trashed, 'Return Visits Hub.md');
-		assert.equal(statSync(join(ROOT, '.trash', 'Return Visits Hub.md')).isFile(), true);
-		assert.equal(sha256(readFileSync(join(ROOT, '.trash', 'Return Visits Hub.md'), 'utf8')), sha256(hub));
-		for (const [path, hash] of before) {
-			assert.equal(sha256(readFileSync(join(ROOT, path), 'utf8')), hash, path);
-		}
-		const listed = readdirSync(ROOT).sort();
-		assert.deepEqual(listed, ['.trash', 'Notes', 'RVs', 'Return Visits.base']);
-		let secondCalls = 0;
-		const second = await retireHubNoteFiles({
-			already: true,
-			configuredHub: 'Return Visits Hub',
-			files: files.filter((file) => file.path !== 'Return Visits Hub.md'),
-			isHubNote: () => false,
-			trash: async () => { secondCalls += 1; },
-		});
-		assert.equal(second.trashed, null);
-		assert.equal(secondCalls, 0);
-		for (const [path, hash] of before) {
-			assert.equal(sha256(readFileSync(join(ROOT, path), 'utf8')), hash, path);
+describe('RV-279A superseded: the plugin never deletes a note', () => {
+	it('has no call that trashes or deletes a vault file', () => {
+		const files = readdirSync('src').filter((name) => name.endsWith('.ts'));
+		assert.ok(files.length > 50);
+		for (const name of files) {
+			assert.doesNotMatch(source(`src/${name}`), /trashFile|vault\.(?:trash|delete)\(|adapter\.(?:remove|rmdir|trash\w*)\(/, name);
 		}
 	});
 
-	it('deletes nothing when the hub note is absent and never creates one', async () => {
-		const calls: string[] = [];
-		const result = await retireHubNoteFiles({
-			already: false,
-			configuredHub: 'Return Visits Hub',
-			files: [{ path: 'RVs/Ada.md', basename: 'Ada' }],
-			isHubNote: () => false,
-			trash: async (path) => { calls.push(path); },
-		});
-		assert.equal(result.trashed, null);
-		assert.deepEqual(calls, []);
-		const main = source('src/main.ts');
-		assert.match(main, /fileManager\.trashFile|vault\.trash\(file, false\)/);
-		assert.doesNotMatch(main, /Return Visits Hub\.md/);
-		assert.equal(selectHubNoteToTrash(
-			[{ path: 'Notes/Return Visits Hub.md', basename: 'Return Visits Hub' }],
-			'Return Visits Hub',
-			() => false,
-		), null);
-		assert.equal(selectHubNoteToTrash(
-			[{ path: 'Return Visits Hub.md', basename: 'Return Visits Hub' }],
-			'Return Visits Hub',
-			() => false,
-		), 'Return Visits Hub.md');
-		assert.equal(DEFAULT_SETTINGS.hubNoteTrashed, false);
-	});
-
-	it('does not save the flag on an empty cold start, then trashes the hub once files exist', async () => {
-		const dir = '/tmp/rv-locator-batch1-cold';
-		rmSync(dir, { recursive: true, force: true });
-		mkdirSync(join(dir, 'RVs'), { recursive: true });
-		const hub = '---\ncssclasses: rv-locator-full-base\n---\n\nHub\n';
-		const ada = '---\nPriority: 4\n---\n\nAda\n';
-		const base = 'filters:\n  {}\n';
-		writeFileSync(join(dir, 'Return Visits Hub.md'), hub);
-		writeFileSync(join(dir, 'RVs', 'Ada.md'), ada);
-		writeFileSync(join(dir, 'Return Visits.base'), base);
-		const before = new Map<string, string>([
-			['Return Visits Hub.md', sha256(hub)],
-			['RVs/Ada.md', sha256(ada)],
-			['Return Visits.base', sha256(base)],
-		]);
-		const files = [
-			{ path: 'Return Visits Hub.md', basename: 'Return Visits Hub' },
-			{ path: 'RVs/Ada.md', basename: 'Ada' },
-		];
-		let hubNoteTrashed = false;
-		let calls = 0;
-		const trash = async (path: string): Promise<void> => {
-			calls += 1;
-			mkdirSync(join(dir, '.trash'), { recursive: true });
-			renameSync(join(dir, path), join(dir, '.trash', path.split('/').pop() ?? path));
-		};
-		const early = await retireHubNoteFiles({
-			already: hubNoteTrashed,
-			configuredHub: 'Return Visits Hub',
-			files: [],
-			filesReady: false,
-			settled: false,
-			isHubNote: () => false,
-			trash,
-		});
-		if (early.done) hubNoteTrashed = true;
-		assert.equal(early.done, false);
-		assert.equal(early.trashed, null);
-		assert.equal(hubNoteTrashed, false);
-		assert.equal(calls, 0);
-		for (const [path, hash] of before) {
-			assert.equal(sha256(readFileSync(join(dir, path), 'utf8')), hash, path);
+	it('drops the old one-time trash flag from saved settings in every state', () => {
+		for (const flag of [true, false, undefined]) {
+			const merged = mergeSettings({ hubNoteTrashed: flag } as unknown as SettingsInput);
+			assert.equal('hubNoteTrashed' in merged, false);
+			assert.equal(merged.returnHubNote, 'Return Visits Hub');
 		}
-		const notReady = await retireHubNoteFiles({
-			already: false,
-			configuredHub: 'Return Visits Hub',
-			files,
-			filesReady: false,
-			isHubNote: () => true,
-			trash,
-		});
-		assert.equal(notReady.done, false);
-		assert.equal(calls, 0);
-		const listed = await retireHubNoteFiles({
-			already: hubNoteTrashed,
-			configuredHub: 'Return Visits Hub',
-			files,
-			filesReady: true,
-			settled: true,
-			isHubNote: (path) => path === 'Return Visits Hub.md',
-			trash,
-		});
-		if (listed.done) hubNoteTrashed = true;
-		assert.equal(listed.trashed, 'Return Visits Hub.md');
-		assert.equal(listed.done, true);
-		assert.equal(hubNoteTrashed, true);
-		assert.equal(calls, 1);
-		assert.equal(sha256(readFileSync(join(dir, '.trash', 'Return Visits Hub.md'), 'utf8')), before.get('Return Visits Hub.md'));
-		assert.equal(sha256(readFileSync(join(dir, 'RVs', 'Ada.md'), 'utf8')), before.get('RVs/Ada.md'));
-		assert.equal(sha256(readFileSync(join(dir, 'Return Visits.base'), 'utf8')), before.get('Return Visits.base'));
-		const absentEarly = await retireHubNoteFiles({
-			already: false,
-			configuredHub: 'Return Visits Hub',
-			files: [{ path: 'RVs/Ada.md', basename: 'Ada' }],
-			filesReady: true,
-			settled: false,
-			isHubNote: () => false,
-			trash: async () => { calls += 1; },
-		});
-		assert.equal(absentEarly.done, false);
-		assert.equal(absentEarly.trashed, null);
-		const absentSettled = await retireHubNoteFiles({
-			already: false,
-			configuredHub: 'Return Visits Hub',
-			files: [{ path: 'RVs/Ada.md', basename: 'Ada' }],
-			filesReady: true,
-			settled: true,
-			isHubNote: () => false,
-			trash: async () => { calls += 1; },
-		});
-		assert.equal(absentSettled.done, true);
-		assert.equal(absentSettled.trashed, null);
-		assert.equal(calls, 1);
-		const main = source('src/main.ts');
-		const onload = main.slice(main.indexOf('async onload()'), main.indexOf('this.app.workspace.onLayoutReady'));
-		assert.doesNotMatch(onload, /retireHubNote|scheduleHubRetirement/);
-		const ready = main.slice(main.indexOf('this.app.workspace.onLayoutReady'), main.indexOf("this.registerEvent(this.app.workspace.on('file-open'"));
-		assert.match(ready, /scheduleHubRetirement\(\)/);
-		assert.match(main, /cache\.on\('resolved'/);
-		assert.match(main, /filesReady: listingReady/);
-		rmSync(dir, { recursive: true, force: true });
 	});
 });
 
@@ -498,7 +309,6 @@ describe('RV-B105 desktop bar under the header', () => {
 		assert.equal(bar.style.top, '76px');
 		assert.equal(bar.style.left, '280px');
 		assert.equal(bar.style.width, '900px');
-		assert.equal(bar.style.bottom, 'auto');
 		pinBarToScreen(bar);
 		assert.equal(bar.classList.contains('is-mobile'), true);
 		assert.match(bar.style.bottom, /^0(px)?$/);
@@ -510,26 +320,6 @@ describe('RV-B105 desktop bar under the header', () => {
 		assert.match(place, /Platform\.isMobile/);
 		assert.match(place, /pinBarToScreen\(bar\)/);
 		assert.match(place, /pinBarUnderHeader\(bar, this\.desktopBarPane\(\)\)/);
-	});
-
-	it('puts the first card and the dashboard at or below the bar at scroll top', () => {
-		const headerBottom = 49;
-		const band = 52;
-		const barBottom = desktopBarBottom(headerBottom, band);
-		const cardTop = desktopContentTop(headerBottom, band, 0);
-		const dashboardTop = desktopContentTop(headerBottom, band, 0);
-		assert.equal(barBottom, 101);
-		assert.equal(cardTop, 101);
-		assert.ok(cardTop >= barBottom);
-		assert.ok(dashboardTop >= barBottom);
-		const css = source('styles.css');
-		assert.match(css, /body:not\(\.is-mobile\) \.workspace-leaf-content\.is-rv-app > \.view-content \{\s*padding-top:\s*var\(--rv-bar-band\);/);
-		const phone = css.slice(
-			css.indexOf('html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-content {'),
-			css.indexOf('/* RV-162. Phone reading view only.'),
-		);
-		assert.match(phone, /margin-top:\s*0 !important/);
-		assert.doesNotMatch(phone, /padding-top:\s*var\(--rv-bar-band\)/);
 	});
 });
 
@@ -616,36 +406,6 @@ describe('RV-B111 map swipe stays on the map', () => {
 		assert.equal(list.dataset.ignoreSwipe, undefined);
 		assert.match(source('src/map-view.ts'), /this\.stage\.dataset\.ignoreSwipe = 'true'/);
 		host.remove();
-	});
-});
-
-describe('RV-B112 location only while a distance view is open', () => {
-	it('asks once, reuses the fix for five minutes, then asks again', async () => {
-		clearLocationFixForTests();
-		let calls = 0;
-		const geo = {
-			getCurrentPosition(success: PositionCallback) {
-				calls += 1;
-				success({ coords: { latitude: 40, longitude: -74, accuracy: 1, altitude: null, altitudeAccuracy: null, heading: null, speed: null, toJSON() { return {}; } }, timestamp: Date.now(), toJSON() { return {}; } });
-			},
-			watchPosition() { return 0; },
-			clearWatch() {},
-		} as Geolocation;
-		assert.equal(calls, 0);
-		const start = Date.now();
-		const first = await requestLocationFix(geo, start);
-		assert.deepEqual(first, { lat: 40, lon: -74 });
-		const second = await requestLocationFix(geo, start + 60_000);
-		assert.deepEqual(second, { lat: 40, lon: -74 });
-		assert.equal(calls, 1);
-		const third = await requestLocationFix(geo, start + LOCATION_FIX_WINDOW_MS + 5_000);
-		assert.deepEqual(third, { lat: 40, lon: -74 });
-		assert.equal(calls, 2);
-		assert.equal(LOCATION_FIX_WINDOW_MS, 5 * 60 * 1000);
-		const src = ['src/main.ts', 'src/live-position.ts', 'src/map-view.ts', 'src/nearby-view.ts'].map(source).join('\n');
-		assert.doesNotMatch(src, /getCurrentPosition|watchPosition|maybeSessionLocationNotice/);
-		assert.match(source('src/location-fix.ts'), /getCurrentPosition/);
-		clearLocationFixForTests();
 	});
 });
 

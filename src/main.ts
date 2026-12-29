@@ -36,8 +36,7 @@ import { activeLeafElement, HubOpenerList } from './hub-openers';
 import { shownHubStage } from './map-handoff';
 import { copyShellBand, createMapShell, destroyMapShell, ensureMapSpacer, holdShellSize, markShellSide, placeShellOver, removeMapSpacers, shellBandPx, showMapShell, sizeMapSpacer, visibleMapSpacer, writeShellBand } from './map-shell';
 import { hubReturnChoice, paintedHubLeaf } from './hub-open';
-import { householdLinkNames, hubLabel, hubNavigationTarget, hubRefs, mergeHouseholdHubs, moveHubLeft, resolveReturnHub, RETURN_VISITS_BASE } from './hub-row';
-import { retireHubNoteFiles } from './hub-retire';
+import { householdLinkNames, hubLabel, hubOpenTarget, hubRefs, mergeHouseholdHubs, moveHubLeft, resolveReturnHub, RETURN_VISITS_BASE } from './hub-row';
 import { HubFileSuggestModal } from './hub-suggester';
 import { SlotOverrideModal } from './override-modal';
 import { formatSlotOverride, parseSlotOverrides, SLOT_OVERRIDE_PROPERTY, type SlotOverride } from './slot-override';
@@ -210,9 +209,6 @@ export default class RVLocatorPlugin extends Plugin {
 	private addressOverride = new Map<string, string>();
 	/** Value already handed to an in-flight address write. Blocks blur+change doubles. */
 	private addressCommit = new Map<string, string>();
-	/** Hub retirement is in flight. A second call waits and runs after it. */
-	private hubRetireBusy = false;
-	private hubRetireAgain = false;
 	/** One campaign at a time. Null when none is saved. */
 	campaign: CampaignRecord | null = null;
 	/** Coverage answers collected beside the companion prompt, keyed by note path. */
@@ -445,7 +441,6 @@ export default class RVLocatorPlugin extends Plugin {
 			void this.applyDigestPolish();
 			this.checkAccent();
 			this.onNoteOpened(this.app.workspace.getActiveFile());
-			this.scheduleHubRetirement();
 		});
 		this.registerEvent(this.app.workspace.on('file-open', (file) => this.onNoteOpened(file)));
 		this.registerEvent(this.app.workspace.on('active-leaf-change', () => {
@@ -676,66 +671,9 @@ export default class RVLocatorPlugin extends Plugin {
 		}
 	}
 
-	/** Hub tab. Opens the base. The note's hub file is not opened. */
+	/** Hub tab. Opens the base. A vault without one opens the hub note it has. */
 	private openNoteHub(path: string): void {
 		this.openHubLink(path, RETURN_VISITS_BASE);
-	}
-
-	/**
-	 * Trash the hub note after the vault has listed files. The flag is saved when
-	 * the file was trashed, or when the metadata cache has resolved and it is gone.
-	 * An empty list during startup is not that.
-	 */
-	private scheduleHubRetirement(): void {
-		if (this.settings.hubNoteTrashed || this.unloaded) return;
-		if (this.app.vault.getMarkdownFiles().length > 0) void this.retireHubNote(true, false);
-		const cache = this.app.metadataCache;
-		if (!cache || typeof cache.on !== 'function') return;
-		this.registerEvent(cache.on('resolved', () => {
-			void this.retireHubNote(true, true);
-		}));
-	}
-
-	/**
-	 * Once, trash only the configured hub note. A later note with that name stays.
-	 * Uses Obsidian's trash so the vault's own deleted-files setting applies.
-	 */
-	private async retireHubNote(listingReady: boolean, settled: boolean): Promise<void> {
-		if (!listingReady || this.settings.hubNoteTrashed || this.unloaded) return;
-		if (this.hubRetireBusy) {
-			this.hubRetireAgain = true;
-			return;
-		}
-		this.hubRetireBusy = true;
-		try {
-			const files = this.app.vault.getMarkdownFiles();
-			const result = await retireHubNoteFiles({
-				already: false,
-				filesReady: listingReady,
-				settled,
-				configuredHub: this.settings.returnHubNote,
-				files: files.map((file) => ({ path: file.path, basename: file.basename })),
-				isHubNote: (path) => isRvHubNote(this.noteFrontmatter(path)),
-				trash: async (path) => {
-					const file = this.app.vault.getFileByPath(path);
-					if (!(file instanceof TFile)) return;
-					const manager = this.app.fileManager as { trashFile?: (target: TFile) => Promise<void> };
-					if (typeof manager.trashFile === 'function') await manager.trashFile(file);
-					else await this.app.vault.trash(file, false);
-				},
-			});
-			if (!result.done || this.unloaded) return;
-			this.settings.hubNoteTrashed = true;
-			await this.saveSettings();
-		} catch (error) {
-			console.error('RV Locator: could not retire the hub note.', error instanceof Error ? error.message : '');
-		} finally {
-			this.hubRetireBusy = false;
-			if (this.hubRetireAgain && !this.settings.hubNoteTrashed && !this.unloaded) {
-				this.hubRetireAgain = false;
-				void this.retireHubNote(true, true);
-			}
-		}
 	}
 
 	registerHubSearch(root: HTMLElement, open: () => boolean): () => void {
@@ -2110,7 +2048,11 @@ export default class RVLocatorPlugin extends Plugin {
 	 * link again would mount a new embed and flash the Bases toolbar.
 	 */
 	private openHubLink(sourcePath: string, target: string): void {
-		const opened = hubNavigationTarget(target, this.settings.returnHubNote);
+		const opened = hubOpenTarget(target, this.settings.returnHubNote, (link) => this.app.metadataCache.getFirstLinkpathDest(link, sourcePath) != null);
+		if (opened == null) {
+			new Notice(`${RETURN_VISITS_BASE} is not in this vault.`);
+			return;
+		}
 		this.hubArrivalPath = sourcePath;
 		const dest = this.app.metadataCache.getFirstLinkpathDest(opened, sourcePath);
 		const leaf = paintedHubLeaf(this.workspaceLeaves(), dest?.path ?? null, opened);

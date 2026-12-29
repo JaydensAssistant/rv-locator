@@ -23,6 +23,19 @@ export function hubNavigationTarget(target: string, configuredHub: string): stri
 }
 
 /**
+ * What a hub tap opens. The base when the vault has one. Without it, the hub
+ * note the vault does have. Null means neither exists: the caller says so,
+ * because opening a missing link would make Obsidian create a file.
+ * A household chip keeps Obsidian's own link behavior.
+ */
+export function hubOpenTarget(target: string, configuredHub: string, exists: (link: string) => boolean): string | null {
+	const wanted = hubNavigationTarget(target, configuredHub);
+	if (wanted !== RETURN_VISITS_BASE || exists(RETURN_VISITS_BASE)) return wanted;
+	const notes = [hubFileBase(target), hubFileBase(configuredHub.trim() || DEFAULT_RETURN_HUB), DEFAULT_RETURN_HUB];
+	return notes.find((note) => note !== '' && note !== RETURN_VISITS_BASE && exists(note)) ?? null;
+}
+
+/**
  * The return-visit chip follows the setting. Any other hub keeps its stored target.
  * A note that still says Return Visits Hub opens the configured note.
  */
