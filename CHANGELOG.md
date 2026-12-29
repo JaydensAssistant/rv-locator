@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased (draft, proposed 1.4.0)
+
+Not released. The version files still say 1.3.5.
+
+- The base is the hub. Hub links and the Hub tab open Return Visits.base, and its first tab is Sort. A hub note you made is never deleted or changed, and the base still works inside it.
+- New RV, Log Home, Not home, and the note's buttons work without Templater or Meta Bind. Setup no longer asks for them. A vault that uses them works as before.
+- Setup adds Return Visits.base when there is none. There is also a command for it. An existing base is never overwritten.
+- Location is asked for only when a base or map is on screen. Don't Allow is respected for the rest of the session.
+- Urgency counts days since you last spoke, everywhere. A Not home no longer makes a note look fresh.
+- Changing the lesson happens inside Log visit and New RV instead of a second sheet.
+- On desktop the bar sits under the header and no longer covers cards or the map. It appears only on return visit bases and notes.
+- On a phone, swiping the map no longer opens a sidebar, and the buttons in a sheet sit at the bottom.
+- The map keeps its place in a hub note in Live Preview.
+- Notes are no longer rewritten when Obsidian starts.
+- Moving between notes and the hub no longer slows down over time.
+
 ## 1.3.5
 
 `main.js` SHA-256: `0f38317db2ad9af0220eea858712896d42b1b95067d482608406da34772ab530`

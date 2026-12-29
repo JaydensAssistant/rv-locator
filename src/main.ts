@@ -39,7 +39,7 @@ import { activeLeafElement, HubOpenerList } from './hub-openers';
 import { shownHubStage } from './map-handoff';
 import { copyShellBand, createMapShell, destroyMapShell, ensureMapSpacer, holdShellSize, markShellSide, placeShellOver, removeMapSpacers, shellBandPx, showMapShell, sizeMapSpacer, visibleMapSpacer, writeShellBand } from './map-shell';
 import { hubReturnChoice, paintedHubLeaf } from './hub-open';
-import { householdLinkNames, hubLabel, hubOpenTarget, hubRefs, mergeHouseholdHubs, moveHubLeft, resolveReturnHub, RETURN_VISITS_BASE } from './hub-row';
+import { householdLinkNames, hubLabel, hubOpenTarget, mergeHouseholdHubs, moveHubLeft, RETURN_VISITS_BASE } from './hub-row';
 import { HubFileSuggestModal } from './hub-suggester';
 import { SlotOverrideModal } from './override-modal';
 import { formatSlotOverride, parseSlotOverrides, SLOT_OVERRIDE_PROPERTY, type SlotOverride } from './slot-override';
