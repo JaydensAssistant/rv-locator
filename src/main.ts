@@ -1,5 +1,5 @@
 import type { EditorView } from '@codemirror/view';
-import { MarkdownView, Modal, Notice, Platform, Plugin, TFile, WorkspaceLeaf, getFrontMatterInfo, parseYaml, setIcon, type App, type HoverParent, type IconName, type OpenViewState, type QueryController, type ViewState } from 'obsidian';
+import { MarkdownView, Modal, Notice, Platform, Plugin, TFile, WorkspaceLeaf, apiVersion, getFrontMatterInfo, parseYaml, setIcon, type App, type HoverParent, type IconName, type OpenViewState, type QueryController, type ViewState } from 'obsidian';
 import { nextPresetSort, sortPresetChipLabel, visibleSortPresets, type NearbyScope } from './active-layout';
 import { addressesMatchOneForOne, bindAddressDirections, buildAutocompleteUrl, buildCountySuggestUrl, countyPlaceCacheKey, directionsUrl, normalizeAddress, openExternalUrl, parseGeocodeBody, readCountyPlaceId, recentAddresses, refreshBodyMapLink, type GeocodeBias } from './address';
 import { ADDRESS_SUGGEST_HOME_RADIUS_M, type SuggestFetchResult } from './address-suggest';
@@ -47,6 +47,8 @@ import { armVisitNoteFocus, layoutVisitNotes, placeVisitNoteFocus } from './visi
 import { watchVisitSurface } from './visit-surface';
 import { dispatchVisitPreviewRefresh, visitPreviewExtension } from './visit-live-preview';
 import { pagePreviewDecision } from './page-preview';
+import { NavProbe } from './nav-probe';
+import { PlusMenuHook, plusMenuStatusText } from './plus-menu';
 import { shouldHideMobileNav, shouldHideStatusBar } from './status-bar';
 import { paintNoteGlanceCard } from './glance-card';
 import { elementScrollbarGutterPx } from './glancable-density';
@@ -218,6 +220,9 @@ export default class RVLocatorPlugin extends Plugin {
 	campaign: CampaignRecord | null = null;
 	/** Coverage answers collected beside the companion prompt, keyed by note path. */
 	private coverageDecisions = new Map<string, CoverageDecision>();
+	/** Navigation probe. Both exist from layout ready until unload, and do nothing while their setting is off. */
+	private navProbe: NavProbe | null = null;
+	private plusMenu: PlusMenuHook | null = null;
 
 	async onload(): Promise<void> {
 		registerRestroomIcons();
@@ -238,9 +243,13 @@ export default class RVLocatorPlugin extends Plugin {
 
 		this.addCommand({
 			id: 'new-rv',
-			name: 'New RV',
+			name: 'New return visit',
+			icon: 'user-plus',
 			callback: () => { void this.createNewRv(); },
 		});
+		if (Platform.isDesktop) {
+			this.addRibbonIcon('user-plus', 'New return visit', () => { void this.createNewRv(); });
+		}
 
 		this.addCommand({
 			id: 'geocode-current-note',
@@ -457,6 +466,7 @@ export default class RVLocatorPlugin extends Plugin {
 		this.applyLayoutClasses();
 
 		this.app.workspace.onLayoutReady(() => {
+			this.startNavProbe();
 			this.watchBases();
 			// While the vault loads, Obsidian reports every existing file as created.
 			// Listening before now would rewrite the digest of every RV note at launch.
@@ -544,10 +554,33 @@ export default class RVLocatorPlugin extends Plugin {
 		this.digestKeyApplied = this.digestKey();
 	}
 
+	private startNavProbe(): void {
+		if (this.unloaded) return;
+		this.navProbe = new NavProbe({
+			phone: () => Platform.isPhone,
+			enabled: () => this.settings.navProbeCapsule,
+			platform: () => (Platform.isIosApp ? 'ios' : Platform.isAndroidApp ? 'android' : 'other'),
+			version: () => apiVersion,
+		}, document);
+		this.plusMenu = new PlusMenuHook({
+			ios: () => Platform.isIosApp,
+			enabled: () => this.settings.navProbePlusMenu,
+			navbar: () => (this.app as App & { mobileNavbar?: unknown }).mobileNavbar,
+			createNewRv: () => { void this.createNewRv(); },
+		});
+		this.navProbe.sync();
+		this.plusMenu.sync();
+	}
+
+	plusMenuStatus(): string {
+		return plusMenuStatusText(this.plusMenu?.status() ?? { state: 'off', refreshers: [], lastError: '' });
+	}
+
 	/** Body classes for the center-align toggles and the Attempt Log width. */
 	applyLayoutClasses(): void {
 		const on = !this.unloaded;
 		const body = document.body;
+		body.toggleClass('rv-iphone', on && Platform.isIosApp && Platform.isPhone);
 		body.toggleClass('rv-center-dashboard', on && this.settings.centerDashboard);
 		body.toggleClass('rv-center-visit-notes', on && this.settings.centerVisitNotes);
 		body.toggleClass('rv-center-suggestions', on && this.settings.centerSuggestions);
@@ -1666,6 +1699,8 @@ export default class RVLocatorPlugin extends Plugin {
 
 	onunload(): void {
 		this.unloaded = true;
+		this.navProbe?.destroy();
+		this.plusMenu?.destroy();
 		if (this.chromeFrame != null && typeof window.cancelAnimationFrame === 'function') {
 			window.cancelAnimationFrame(this.chromeFrame);
 		}
@@ -2080,6 +2115,10 @@ export default class RVLocatorPlugin extends Plugin {
 		const digestChanged = this.digestKeyApplied !== '' && this.digestKey() !== this.digestKeyApplied;
 		if (digestChanged) this.accentGate.markApplied(this.suggestionCalloutType());
 		await this.persist();
+		if (!this.unloaded) {
+			this.navProbe?.sync();
+			this.plusMenu?.sync();
+		}
 		this.digestKeyApplied = this.digestKey();
 		this.applyLayoutClasses();
 		this.refreshOpenNoteChrome();

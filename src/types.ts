@@ -193,6 +193,10 @@ export interface RVLocatorSettings {
 	studyShowAttempted: boolean;
 	/** Shared hub, base, and note map split. 0.42 is the first-run size. */
 	mapSplitRatio: number;
+	/** Experimental phone capsule and measurement readout. Off by default. */
+	navProbeCapsule: boolean;
+	/** Experimental "Return visit" in Obsidian's own + menu on iOS. Off by default. */
+	navProbePlusMenu: boolean;
 }
 
 export type PriorityBand = 1 | 2 | 3 | 4 | 5;
@@ -392,6 +396,8 @@ export const DEFAULT_SETTINGS: RVLocatorSettings = {
 	studyShowSpoke: false,
 	studyShowAttempted: false,
 	mapSplitRatio: 0.42,
+	navProbeCapsule: false,
+	navProbePlusMenu: false,
 };
 
 export type RouteProvider = 'google' | 'apple' | 'waze';
@@ -577,6 +583,8 @@ export function mergeSettings(partial: SettingsInput | null | undefined): RVLoca
 		studyShowSpoke: input.studyShowSpoke === true,
 		studyShowAttempted: input.studyShowAttempted === true,
 		mapSplitRatio: boundedNumber(input.mapSplitRatio, 0, 0.72, DEFAULT_SETTINGS.mapSplitRatio),
+		navProbeCapsule: input.navProbeCapsule === true,
+		navProbePlusMenu: input.navProbePlusMenu === true,
 	};
 }
 

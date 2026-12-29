@@ -372,9 +372,13 @@ export class Vault {
 
 export type App = object;
 
+export const apiVersion = '0.0.0-test';
+
 export const Platform = {
 	isMobile: false,
 	isMobileApp: false,
+	isIosApp: false,
+	isPhone: false,
 	isDesktop: true,
 	isMacOS: false,
 };

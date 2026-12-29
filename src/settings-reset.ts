@@ -136,4 +136,6 @@ function applyAdvanced(next: RVLocatorSettings): void {
 	next.distanceTest = DEFAULT_SETTINGS.distanceTest;
 	next.testLatitude = DEFAULT_SETTINGS.testLatitude;
 	next.testLongitude = DEFAULT_SETTINGS.testLongitude;
+	next.navProbeCapsule = DEFAULT_SETTINGS.navProbeCapsule;
+	next.navProbePlusMenu = DEFAULT_SETTINGS.navProbePlusMenu;
 }

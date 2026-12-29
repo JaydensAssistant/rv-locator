@@ -10364,8 +10364,8 @@ body.is-mobile.is-floating-nav .rv-study-change-modal .modal-header-button.mod-r
 body.is-mobile.is-floating-nav .modal.rv-locator-modal .modal-close-button.mod-raised,
 body.is-mobile.is-floating-nav .prompt.rv-locator-modal .modal-close-button.mod-raised,
 body.is-mobile.is-floating-nav .rv-study-change-modal .modal-close-button.mod-raised,
-body.is-mobile.is-floating-nav .rv-map-bar button,
-body.is-phone .rv-map-bar button,
+body.is-mobile.is-floating-nav:not(.rv-iphone) .rv-map-bar button,
+body.is-phone:not(.rv-iphone) .rv-map-bar button,
 body.is-mobile:not(.is-phone) .rv-map-bar button {
 	backdrop-filter: none !important;
 	-webkit-backdrop-filter: none !important;
@@ -12233,4 +12233,130 @@ body.is-mobile .markdown-preview-view .rv-item-strip:not(.is-ghost) .rv-type {
 	.is-phone .rv-study-change-modal .rv-modal-actions {
 		padding-bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) - (100dvh - var(--rv-vvh, 100dvh))));
 	}
+}
+
+/* iPhone map buttons: glass circles. applyLayoutClasses sets `rv-iphone`. In a split map
+   they keep the base position and 40px size, inside the map and clear of the cards. */
+body.rv-iphone .rv-map-bar button {
+	border: 0;
+	border-radius: 50%;
+	background: rgba(33, 33, 33, 0.88);
+	box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 8px 24px rgba(0, 0, 0, 0.36);
+	color: rgba(255, 255, 255, 0.88);
+	-webkit-backdrop-filter: blur(24px) saturate(160%);
+	backdrop-filter: blur(24px) saturate(160%);
+}
+
+body.rv-iphone .rv-map-bar button svg {
+	width: 22px;
+	height: 22px;
+}
+
+body.rv-iphone .rv-map-bar .rv-map-hide.is-hidden {
+	display: none !important;
+}
+
+/* A map that reaches the top of the screen: the buttons go under Obsidian's own top-right
+   button. My location and Show all come first, so they stay put when Hide map goes. */
+body.rv-iphone :is(.rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen, .workspace-leaf-content.is-note-map-side, .workspace-leaf-content[data-type="rv-locator-map"]) .rv-map-bar {
+	position: fixed;
+	top: calc(env(safe-area-inset-top, 0px) + 56px);
+	right: calc(env(safe-area-inset-right, 0px) + 20px);
+	gap: 12px;
+}
+
+body.rv-iphone :is(.rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen, .workspace-leaf-content.is-note-map-side, .workspace-leaf-content[data-type="rv-locator-map"]) .rv-map-bar button {
+	width: 44px;
+	height: 44px;
+}
+
+body.rv-iphone :is(.rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen, .workspace-leaf-content.is-note-map-side, .workspace-leaf-content[data-type="rv-locator-map"]) .rv-map-bar .rv-map-fullscreen {
+	order: 1;
+}
+
+body.rv-iphone :is(.rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen, .workspace-leaf-content.is-note-map-side, .workspace-leaf-content[data-type="rv-locator-map"]) .rv-map-bar .rv-map-hide {
+	order: 2;
+}
+
+/* Navigation probe (src/nav-probe.ts). Temporary. The + is 48px wide, 28px from the right,
+   and the gap is 12px, so the capsule's right edge is 88px in. The other 202px of the
+   290px is where the native pill ends at 430px, plus the same gap. */
+.rv-nav-probe-insets {
+	position: fixed;
+	width: 0;
+	height: 0;
+	visibility: hidden;
+	pointer-events: none;
+	padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+
+.rv-nav-probe-readout {
+	position: fixed;
+	z-index: calc(var(--layer-cover, 5) + 1);
+	top: calc(env(safe-area-inset-top, 0px) + 4px);
+	left: calc(env(safe-area-inset-left, 0px) + 8px);
+	max-width: calc(100vw - 96px);
+	padding: 4px 6px;
+	border-radius: 6px;
+	background: rgba(0, 0, 0, 0.55);
+	color: rgba(255, 255, 255, 0.88);
+	font-family: var(--font-monospace, monospace);
+	font-size: 10px;
+	line-height: 1.3;
+	white-space: pre-wrap;
+	pointer-events: none;
+}
+
+body.is-phone .rv-nav-probe .rv-nav-probe-capsule {
+	position: fixed;
+	z-index: calc(var(--layer-cover, 5) + 1);
+	right: 88px;
+	bottom: 28px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	box-sizing: border-box;
+	width: clamp(48px, calc(100vw - 290px), 140px);
+	height: 48px;
+	margin: 0;
+	padding: 0 10px;
+	overflow: hidden;
+	border: 0;
+	border-radius: 24px;
+	background: rgba(33, 33, 33, 0.88);
+	box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 8px 24px rgba(0, 0, 0, 0.36);
+	color: #fff;
+	font-size: 15px;
+	font-weight: 600;
+	white-space: nowrap;
+	-webkit-backdrop-filter: blur(24px) saturate(160%);
+	backdrop-filter: blur(24px) saturate(160%);
+}
+
+/* The RV Locator bar takes the native row's place. No capsule on top of it. */
+body.is-phone:is(.rv-hide-mobile-nav, .rv-hub-swapping) .rv-nav-probe .rv-nav-probe-capsule {
+	display: none;
+}
+
+.rv-nav-probe-icon {
+	display: inline-flex;
+	flex: 0 0 auto;
+}
+
+.rv-nav-probe-icon svg {
+	width: 20px;
+	height: 20px;
+}
+
+/* On a narrow phone the word gives way first. The count never does. */
+.rv-nav-probe-label {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+}
+
+.rv-nav-probe-count {
+	flex: 0 0 auto;
+	font-variant-numeric: tabular-nums;
 }

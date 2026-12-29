@@ -843,6 +843,32 @@ export class RVLocatorSettingTab extends PluginSettingTab {
 			(value) => { this.plugin.settings.testLongitude = value; },
 		);
 
+		new Setting(containerEl).setName('Navigation probe (experimental)').setHeading();
+		new Setting(containerEl)
+			.setName('Show the test capsule')
+			.setDesc('Phone only. Puts a tap counter beside the + button, and screen measurements at the top left. Both show only for testing. The capsule hides while the RV Locator bar is on screen.')
+			.addToggle((toggle) => {
+				toggle.setValue(this.plugin.settings.navProbeCapsule);
+				toggle.onChange(async (value) => {
+					this.plugin.settings.navProbeCapsule = value;
+					await this.plugin.saveSettings();
+				});
+			});
+		new Setting(containerEl)
+			.setName('Add Return visit to the + menu')
+			.setDesc('iPhone and iPad only. This uses a part of Obsidian that is not documented for plugins, so it may stop working after an Obsidian update. If it does, the + menu stays as Obsidian made it.')
+			.addToggle((toggle) => {
+				toggle.setValue(this.plugin.settings.navProbePlusMenu);
+				toggle.onChange(async (value) => {
+					this.plugin.settings.navProbePlusMenu = value;
+					await this.plugin.saveSettings();
+					plusStatus.setDesc(this.plugin.plusMenuStatus());
+				});
+			});
+		const plusStatus = new Setting(containerEl)
+			.setName('+ menu status')
+			.setDesc(this.plugin.plusMenuStatus());
+
 		new Setting(containerEl).setName('About').setHeading();
 
 		const about = containerEl.createDiv('rv-locator-about');

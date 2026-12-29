@@ -15,6 +15,9 @@ Not released. The version files still say 1.3.5.
 - The map keeps its place in a hub note in Live Preview.
 - Notes are no longer rewritten when Obsidian starts.
 - Moving between notes and the hub no longer slows down over time.
+- The New RV command is now called New return visit. Your hotkey for it still works. On desktop it also has a ribbon button.
+- On an iPhone, the map buttons are round. On a full screen map they sit under Obsidian's own top right button. On a split map they stay inside the map.
+- Settings, Advanced has a Navigation probe section for testing on a phone. Both switches are off.
 
 ## 1.3.5
 
