@@ -164,7 +164,7 @@ function installPlugin(vault, id, from) {
  * kind 'fresh': RV Locator alone, nothing hand-made.
  * kind 'jayden': Meta Bind, Templater, the hub note with an embed, the base, RV notes.
  */
-export function buildVault({ root, kind, plugin, deps, crowded = 0, data = null }) {
+export function buildVault({ root, kind, plugin, deps, crowded = 0, data = null, off = [] }) {
 	rmSync(root, { recursive: true, force: true });
 	mkdirSync(path.join(root, '.obsidian'), { recursive: true });
 	const plugins = ['rv-locator'];
@@ -191,7 +191,7 @@ export function buildVault({ root, kind, plugin, deps, crowded = 0, data = null 
 			put(`RVs/Crowd Person ${i}.md`, rvNote([`Crowd Person ${i}`, `${100 + i} Filler St`, i % 40, i % 20, (i % 5) + 1, 28.8 + i / 200, -82.5, [], '']));
 		}
 	}
-	put('.obsidian/community-plugins.json', JSON.stringify(plugins));
+	put('.obsidian/community-plugins.json', JSON.stringify(plugins.filter((id) => !off.includes(id))));
 	put('.obsidian/app.json', JSON.stringify({ trashOption: 'local', promptDelete: false }));
 	put('.obsidian/appearance.json', JSON.stringify({ theme: 'obsidian' }));
 	if (data) put('.obsidian/plugins/rv-locator/data.json', JSON.stringify(data));

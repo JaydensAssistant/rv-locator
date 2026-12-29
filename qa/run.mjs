@@ -249,11 +249,106 @@ await session('crowded', { kind: 'jayden', crowded: 60 }, async ({ driver, page,
 	check('nothing was written', untouched(changes()), changes());
 });
 
-await session('fresh', { kind: 'fresh', data: null }, async ({ driver, page, check, changes }) => {
-	check('only RV Locator is enabled', (await page.evaluate(() => Object.keys(app.plugins.plugins))).join() === 'rv-locator');
-	check('first launch creates no note', changes().added.filter((file) => file.endsWith('.md')).length === 0, changes());
-	check('no location ask at launch', await driver.geo() === 0);
-	await shot(driver, 'fresh-start');
+/** Raw code a person can see on the open note. Meta Bind syntax here means something was not drawn. */
+const rawCode = (page) => page.evaluate(() => [...document.querySelectorAll('.workspace-leaf.mod-active .markdown-reading-view :is(pre, code)')]
+	.filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && /INPUT\[|BUTTON\[|VIEW\[|label: ""/.test(el.textContent); })
+	.map((el) => el.textContent.slice(0, 60)));
+const noteButtons = (page) => page.evaluate(() => [...document.querySelectorAll('.workspace-leaf.mod-active .rv-visit-btn button')].filter((el) => el.getBoundingClientRect().width > 0).map((el) => el.getAttribute('aria-label')));
+
+for (const phone of [false, true]) {
+	const size = phone ? 'phone' : 'desktop';
+	await session(`fresh-${size}`, { kind: 'fresh', data: null, phone }, async ({ driver, page, check, changes, vault }) => {
+		check('only RV Locator is enabled', (await page.evaluate(() => Object.keys(app.plugins.plugins))).join() === 'rv-locator');
+		check('first launch writes no file', untouched(changes()), changes());
+		await shot(driver, `fresh-${size}-wizard`);
+		const press = async (label) => { await page.locator('.modal').getByRole('button', { name: label, exact: true }).click(); await wait(700); };
+		await press('Skip');
+		await press('Skip');
+		const last = await page.locator('.modal').innerText();
+		check('the last setup step asks for no other plugin', !/Enable (Templater|Meta Bind)|Needs attention: (Templ|Meta)/.test(last));
+		await shot(driver, `fresh-${size}-wizard-last`);
+		await press('Done');
+		await wait(1200);
+		check('Done creates the base and nothing else', changes().added.join() === 'Return Visits.base' && changes().changed.length === 0, changes());
+		await page.evaluate(() => { document.querySelectorAll('.notice').forEach((el) => el.remove()); });
+
+		await driver.open('Return Visits.base');
+		await shot(driver, `fresh-${size}-empty-base`);
+		check('the new base opens in the plugin view', (await boxes(page, '.workspace-leaf.mod-active .rv-locator-glancable')).length === 1);
+		await tab(page, 4).click();
+		await page.waitForSelector('.modal.rv-locator-modal', { timeout: 6000 });
+		await wait(600);
+		await page.locator('.modal').getByText('Woman', { exact: true }).click();
+		await page.locator('.modal input[placeholder*="Maria"]').fill('Nora Invented');
+		await page.locator('.modal input[placeholder*="Oak St"]').fill('12 Pretend Elm Ct, Testville FL');
+		await page.keyboard.press('Tab');
+		await page.locator('.modal').getByText('Create', { exact: true }).click();
+		await wait(5000);
+		const file = await driver.active();
+		check('New RV creates and opens the note', /^Nora Invented on Pretend Elm Ct \d{4}-\d\d-\d\d \d{4}\.md$/.test(file ?? ''), file);
+		await shot(driver, `fresh-${size}-note`);
+		check('dashboard callouts render', (await boxes(page, '.workspace-leaf.mod-active .callout')).length >= 2);
+		check('no Meta Bind code shows', (await rawCode(page)).length === 0, await rawCode(page));
+		check('five note buttons are drawn', (await noteButtons(page)).join() === 'Home,Not home,Log past visit,Add a housemate,Archive', await noteButtons(page));
+		const read = () => readFileSync(path.join(vault, file), 'utf8');
+		check('the note carries its address and hub', /Address: .*12 Pretend Elm Ct, Testville FL/.test(read()) && read().includes('[[Return Visits Hub]]'));
+
+		await page.locator('.workspace-leaf.mod-active .markdown-reading-view .rv-visit-btn button[aria-label="Not home"]').click();
+		await wait(2500);
+		check('Not home logs a miss', /\nVisits: 2/.test(read()) && /\nSuccessful Visits: 1/.test(read()) && /not home/i.test(read()));
+		if (await page.locator('.modal').count()) { await page.keyboard.press('Escape'); await wait(500); }
+		await page.locator('.workspace-leaf.mod-active .markdown-reading-view .rv-visit-btn button[aria-label="Home"]').click();
+		await page.waitForSelector('.modal.rv-locator-modal', { timeout: 6000 });
+		await wait(700);
+		await page.locator('.modal .rv-modal-actions button, .modal .modal-button-container button').last().click();
+		await wait(3000);
+		check('Home logs a visit', /\nVisits: 3/.test(read()) && /\nSuccessful Visits: 2/.test(read()) && read().includes('sVisit2Notes'));
+		check('no Meta Bind code shows after logging', (await rawCode(page)).length === 0, await rawCode(page));
+		const box = page.locator('.workspace-leaf.mod-active .markdown-reading-view textarea').first();
+		await box.fill('Typed in the plugin box.');
+		await page.keyboard.press('Tab');
+		await wait(1500);
+		check('a typed visit note is saved', read().includes('Typed in the plugin box.'));
+		await shot(driver, `fresh-${size}-logged`);
+
+		await page.evaluate(() => { document.querySelectorAll('.notice').forEach((el) => el.remove()); });
+		await driver.open('Return Visits.base');
+		check('the new RV is a card in the base', (await names(page)).some((name) => name.startsWith('Nora')), await names(page));
+		await shot(driver, `fresh-${size}-base`);
+		writeFileSync(path.join(vault, 'Return Visits.base'), `${readFileSync(path.join(vault, 'Return Visits.base'), 'utf8')}# mine\n`);
+		await wait(800);
+		await page.evaluate(() => app.commands.executeCommandById('rv-locator:create-base'));
+		await wait(800);
+		check('an existing base is never overwritten', readFileSync(path.join(vault, 'Return Visits.base'), 'utf8').endsWith('# mine\n'));
+		check('no hub note was created', !changes().added.some((name) => /Hub\.md$/.test(name)), changes().added);
+	});
+}
+
+await session('templater', { kind: 'jayden' }, async ({ driver, page, check, changes, vault }) => {
+	await driver.open('Return Visits.base');
+	await tab(page, 4).click();
+	await page.waitForSelector('.modal.rv-locator-modal', { timeout: 6000 });
+	await wait(600);
+	await page.locator('.modal').getByText('Man', { exact: true }).click();
+	await page.locator('.modal input[placeholder*="Maria"]').fill('Otto Invented');
+	await page.locator('.modal input[placeholder*="Oak St"]').fill('9 Pretend Ash Rd, Testville FL');
+	await page.keyboard.press('Tab');
+	await page.locator('.modal').getByText('Create', { exact: true }).click();
+	await wait(6000);
+	const added = changes().added;
+	const text = added[0] ? readFileSync(path.join(vault, added[0]), 'utf8') : '';
+	check('with Templater on, New RV still uses the template', added.length === 1 && text.includes('templateFile: Templates/RV Log Home.md'), changes());
+	check('creating a note changed no other file', changes().changed.length === 0 && changes().removed.length === 0, changes());
+	check('Meta Bind draws the buttons once', (await noteButtons(page)).length === 5, await noteButtons(page));
+	await shot(driver, 'templater-note');
+});
+
+await session('no-meta-bind', { kind: 'jayden', off: ['obsidian-meta-bind-plugin'] }, async ({ driver, page, check, changes }) => {
+	await driver.open(BRAM);
+	check('an existing note shows no raw code without Meta Bind', (await rawCode(page)).length === 0, await rawCode(page));
+	check('its five buttons are drawn', (await noteButtons(page)).length === 5, await noteButtons(page));
+	await shot(driver, 'no-meta-bind');
+	check('nothing was written', untouched(changes()), changes());
 });
 
 const failed = results.filter((item) => !item.ok);
