@@ -6797,6 +6797,16 @@ html {
 	--rv-hub-top: calc(env(safe-area-inset-top, 0px) + 6px);
 }
 
+/* RV-B121. Top pad for the scrolling element only. Tablet: the header band
+   clears the safe area. Phone: no header band, so the pad does. */
+html body.is-mobile {
+	--rv-scroll-top: 6px;
+}
+
+html body.is-phone {
+	--rv-scroll-top: var(--rv-hub-top);
+}
+
 /* One tab bar for the hub, bases, and notes. A view swap never detaches it.
    The leaf, tabs, and split trap a descendant z-index, so the bar uses the
    cover layer plus one: above those panes and the map, under the side drawer. */
@@ -9704,7 +9714,7 @@ body.is-mobile .workspace-leaf-content :is(.markdown-preview-view, .markdown-sou
 .markdown-preview-view.rv-locator-full-base,
 .markdown-reading-view.rv-locator-full-base {
 	--view-top-spacing-markdown: env(safe-area-inset-top, 0px);
-	padding-top: var(--rv-hub-top) !important;
+	padding-top: var(--rv-scroll-top, var(--rv-hub-top)) !important;
 }
 
 .markdown-preview-view.rv-locator-full-base::-webkit-scrollbar,
@@ -11217,6 +11227,26 @@ html body.is-mobile .workspace-leaf > .rv-hub-swap-cover > .view-header {
 	box-sizing: border-box !important;
 }
 
+/* RV-B121. Phone: every header control is hidden, so the band is an empty
+   forehead. Live header and swap cover collapse together, or the cover
+   jumps when it lifts. Content scrolls under the island; the scrim keeps
+   the clock readable. */
+html body.is-phone .workspace-leaf > .workspace-leaf-content.is-rv-app > .view-header,
+html body.is-phone .workspace-leaf > .rv-hub-swap-cover > .view-header {
+	display: none !important;
+}
+
+html body.is-phone .workspace-leaf > .workspace-leaf-content.is-rv-app::before,
+html body.is-phone .workspace-leaf > .rv-hub-swap-cover::before {
+	content: "";
+	position: absolute;
+	inset: 0 0 auto 0;
+	height: env(safe-area-inset-top, 0px);
+	background: linear-gradient(var(--background-primary) 75%, transparent);
+	pointer-events: none;
+	z-index: 2;
+}
+
 .workspace-leaf-content.is-rv-app > .view-header :is(.view-header-title, .view-header-title-container),
 .workspace-leaf > .rv-hub-swap-cover > .view-header :is(.view-header-title, .view-header-title-container) {
 	min-height: 0 !important;
@@ -11273,7 +11303,7 @@ html body.is-mobile .workspace-leaf > .rv-hub-swap-cover > .view-header {
 	flex-direction: column;
 	overflow: hidden;
 	box-sizing: border-box;
-	padding-top: var(--rv-hub-top);
+	padding-top: var(--rv-scroll-top, var(--rv-hub-top));
 	background: var(--background-primary);
 	pointer-events: none;
 }
@@ -11342,10 +11372,10 @@ body.is-phone .workspace-leaf-content:has(.rv-locator-full-base) > .view-content
 	height: 0 !important;
 }
 
-/* The shared band already ends where the title started. A note must not also
-   keep the status-bar pad and the file margin, or the dashboard card sits
-   far below the hub's first card. The preview pad is the hub's, and the
-   first block takes the list's 6px top pad. Side file margins stay. */
+/* RV-B121. One top pad, owned by the scrolling element. The old rule matched
+   both the reading-view wrapper and the nested preview, so the safe area was
+   counted twice under an empty header band: a 198px forehead on iPhone.
+   Wrappers get no pad; the scroller gets --rv-scroll-top. Side margins stay. */
 html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-content {
 	padding-top: 0 !important;
 }
@@ -11353,7 +11383,21 @@ html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-co
 html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app.is-rv-note :is(.markdown-preview-view, .markdown-reading-view, .markdown-source-view):not(.rv-locator-full-base),
 html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app :is(.markdown-preview-view, .markdown-reading-view, .markdown-source-view).rv-dashboard:not(.rv-locator-full-base) {
 	--file-margins-y: 0px;
-	padding-top: var(--rv-hub-top) !important;
+}
+
+html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-content > :is(.markdown-reading-view, .markdown-source-view) {
+	padding-top: 0 !important;
+}
+
+html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-content > .markdown-reading-view > .markdown-preview-view:not(.rv-locator-full-base),
+html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-content > .markdown-source-view.mod-cm6 > .cm-editor > .cm-scroller {
+	padding-top: var(--rv-scroll-top) !important;
+}
+
+/* RV-B121. Direct base: no top pad of its own, so it takes the scroller pad.
+   data-type keeps this off bases embedded in the hub. */
+html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app[data-type="bases"] .bases-view {
+	padding-top: var(--rv-scroll-top) !important;
 }
 
 html body.is-phone .workspace-leaf .workspace-leaf-content.is-rv-app .markdown-preview-view.rv-dashboard .markdown-preview-sizer > .el-div:has(> .callout[data-callout="quote"]:not(.rv-locator-return-suggestions)) {

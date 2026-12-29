@@ -1060,7 +1060,7 @@ describe('RV-B7 hub forehead', () => {
 	it('keeps the safe area and the 6px the direct base sits lower', () => {
 		const css = source('styles.css');
 		assert.equal(css.match(/--rv-hub-top:\s*calc\(env\(safe-area-inset-top, 0px\) \+ 6px\)/g)?.length, 1);
-		assert.match(css, /\.markdown-preview-view\.rv-locator-full-base,\s*\n\.markdown-reading-view\.rv-locator-full-base \{\s*--view-top-spacing-markdown: env\(safe-area-inset-top, 0px\);\s*padding-top: var\(--rv-hub-top\) !important;\s*\}/);
+		assert.match(css, /\.markdown-preview-view\.rv-locator-full-base,\s*\n\.markdown-reading-view\.rv-locator-full-base \{\s*--view-top-spacing-markdown: env\(safe-area-inset-top, 0px\);\s*padding-top: var\(--rv-scroll-top, var\(--rv-hub-top\)\) !important;\s*\}/);
 		assert.match(css, /env\(safe-area-inset-top, 0px\)/);
 		assert.equal(css.includes('--view-top-spacing-markdown: 0'), false);
 		const phoneAt = css.indexOf('/* RV-162.');
@@ -2036,7 +2036,7 @@ describe('RV-B92 map open keeps the hub top', () => {
 		assert.match(open, /\.markdown-preview-view\.rv-locator-full-base \.rv-locator-glancable\.is-hub-map\.is-stacked:not\(\.is-map-fullscreen\)/);
 		assert.match(open, /top:\s*var\(--rv-hub-top\)/);
 		assert.equal(css.match(/--rv-hub-top:\s*calc\(env\(safe-area-inset-top, 0px\) \+ 6px\)/g)?.length, 1);
-		assert.match(css, /padding-top:\s*var\(--rv-hub-top\) !important/);
+		assert.match(css, /padding-top:\s*var\(--rv-scroll-top, var\(--rv-hub-top\)\) !important/);
 		const standalone = open.slice(0, open.indexOf('.markdown-preview-view.rv-locator-full-base'));
 		assert.doesNotMatch(standalone, /top:\s*var\(--rv-hub-top\)/);
 	});
@@ -2108,7 +2108,7 @@ describe('RV-B91 round 2 the bar stays on screen during the cover', () => {
 		assert.match(place, /pinBarToScreen\(bar\)/);
 		assert.doesNotMatch(place, /placeBarOver|visibleBarSpacer/);
 		const snapshot = css.slice(css.indexOf('.rv-hub-snapshot-body {'), css.indexOf('.rv-hub-snapshot-body > .rv-locator-view'));
-		assert.match(snapshot, /padding-top:\s*var\(--rv-hub-top\)/);
+		assert.match(snapshot, /padding-top:\s*var\(--rv-scroll-top, var\(--rv-hub-top\)\)/);
 		assert.doesNotMatch(snapshot, /env\(safe-area-inset-top/);
 		assert.equal(css.match(/--rv-hub-top:/g)?.length, 1);
 		const coverSrc = source('src/hub-cover.ts');
@@ -2184,13 +2184,23 @@ describe('RV-268 the note band matches the hub', () => {
 		const note = css.slice(css.indexOf('html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-content {'));
 		assert.match(note, /html body\.is-mobile \.workspace-leaf \.workspace-leaf-content\.is-rv-app > \.view-content \{[^}]*padding-top:\s*0 !important/);
 		assert.match(note, /--file-margins-y:\s*0px;/);
-		assert.match(note, /padding-top:\s*var\(--rv-hub-top\) !important/);
+		assert.match(note, /padding-top:\s*var\(--rv-scroll-top\) !important/);
 		assert.doesNotMatch(note.slice(0, note.indexOf('margin-top: 6px')), /calc\(\s*var\(--file-margins\)[^)]*var\(--rv-hub-top\)/);
 		assert.match(note, /margin-top:\s*6px !important/);
 		assert.match(css, /margin-top:\s*-5px !important/);
 		assert.equal(glanceSnapToken(0, '1', '28px'), glanceSnapToken(0, '1', '28px'));
 		assert.notEqual(glanceSnapToken(0, '1', '28px'), glanceSnapToken(12, '1', '28px'));
 		assert.notEqual(glanceSnapToken(0, '1', '28px'), glanceSnapToken(0, '0.86', '24px'));
+	});
+});
+
+describe('RV-B121 phone forehead', () => {
+	it('collapses the empty header band and pads only the scroller', () => {
+		const css = source('styles.css');
+		assert.match(css, /html body\.is-phone \{\s*--rv-scroll-top: var\(--rv-hub-top\);/);
+		assert.match(css, /html body\.is-phone \.workspace-leaf > \.workspace-leaf-content\.is-rv-app > \.view-header,[\s\S]*?display: none !important;/);
+		assert.match(css, /> :is\(\.markdown-reading-view, \.markdown-source-view\) \{\s*padding-top: 0 !important;/);
+		assert.match(css, /> \.markdown-reading-view > \.markdown-preview-view:not\(\.rv-locator-full-base\),[\s\S]*?padding-top: var\(--rv-scroll-top\) !important;/);
 	});
 });
 

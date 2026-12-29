@@ -591,7 +591,7 @@ describe('phone smoke after 0db3626', () => {
 		const cover = css.slice(css.indexOf('.workspace-leaf > .rv-hub-swap-cover {'), css.indexOf('.workspace-leaf > .rv-hub-swap-cover > .view-header'));
 		assert.match(cover, /pointer-events:\s*none !important/);
 		const snapshot = css.slice(css.indexOf('.rv-hub-snapshot-body {'), css.indexOf('.rv-hub-snapshot-body > .rv-locator-view'));
-		assert.match(snapshot, /padding-top:\s*var\(--rv-hub-top\)/);
+		assert.match(snapshot, /padding-top:\s*var\(--rv-scroll-top, var\(--rv-hub-top\)\)/);
 		assert.doesNotMatch(snapshot, /padding-top:\s*env\(safe-area-inset-top/);
 		assert.match(source('src/glancable-view.ts'), /dropDuplicateCards/);
 		assert.match(css, /\.rv-closed-title \{[^}]*color:\s*var\(--text-faint\)/);
