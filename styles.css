@@ -9763,6 +9763,14 @@ body.is-mobile .workspace-leaf-content :is(.markdown-preview-view, .markdown-sou
 	display: none;
 }
 
+/* Core's Live Preview rule (.is-live-preview.show-properties, 5 classes)
+   outranks the display:none above; it reads this variable. Without it the
+   Properties block shows on the hub and its negative margin gives the
+   note 12px of horizontal scroll. */
+.markdown-source-view.rv-locator-full-base {
+	--metadata-display-editing: none;
+}
+
 .rv-county-chips {
 	display: flex;
 	flex-wrap: wrap;
