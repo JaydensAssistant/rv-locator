@@ -78,7 +78,7 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 			this.geoState = state;
 			this.plugin.noteLiveFix(state.fix);
 			this.onGeoChanged();
-		});
+		}, () => this.root?.isConnected === true && !hostIsHidden(this.root) && this.root.ownerDocument?.hidden !== true);
 		this.syncPositionSource();
 		this.register(() => this.stopLiveUpdates());
 		this.unsubSettings = this.plugin.subscribeViewRefresh(() => {

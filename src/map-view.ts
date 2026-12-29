@@ -10,7 +10,9 @@ import { dropPath, groupPinStacks, latToTileY, layoutIdenticalPins, lonToTileX, 
 import { urgencyMark } from './scoring';
 import { homeBoxFromPoints, loadTileIndex, noteViewedTile, saveTileIndex, tileIsHome, tileKey, type TileRecord } from './tile-index';
 import { autoInk, paintUrgencyInk, parseCssColor, resolvePaintedColor } from './color-math';
-import { readLocationFix, requestLocationFix } from './location-fix';
+import { hostIsHidden } from './hub-cover';
+import { LivePosition } from './live-position';
+import { requestLocationFix } from './location-fix';
 import type { RVLocatorSettings } from './types';
 
 export const MAP_VIEW_TYPE = 'rv-locator-map';
@@ -68,7 +70,9 @@ export class RvMapView extends ItemView {
 	private user: { lat: number; lon: number } | null = null;
 	private stage: HTMLElement | null = null;
 	private pinLayer: HTMLElement | null = null;
-	private watchId: number | null = null;
+	private position: LivePosition | null = null;
+	/** The first fix centers the map. A later one only moves the dot. */
+	private userCentered = false;
 	private drag: { x: number; y: number; lat: number; lon: number; moved: boolean } | null = null;
 	private press: { x: number; y: number } | null = null;
 	private detachPress: (() => void) | null = null;
@@ -124,7 +128,9 @@ export class RvMapView extends ItemView {
 		this.user = null;
 		this.stage = null;
 		this.pinLayer = null;
-		this.watchId = null;
+		this.position?.stop();
+		this.position = null;
+		this.userCentered = false;
 		this.drag = null;
 		this.press = null;
 		this.detachPress?.();
@@ -235,10 +241,8 @@ export class RvMapView extends ItemView {
 	}
 
 	async onClose(): Promise<void> {
-		if (this.watchId != null && typeof navigator !== 'undefined' && navigator.geolocation) {
-			navigator.geolocation.clearWatch(this.watchId);
-		}
-		this.watchId = null;
+		this.position?.stop();
+		this.position = null;
 		this.detachPress?.();
 		this.detachPress = null;
 		this.detachMap?.();
@@ -425,25 +429,20 @@ export class RvMapView extends ItemView {
 
 	private watchLocation(): void {
 		if (this.host.settings.distanceTest) return;
-		const fresh = readLocationFix();
-		if (fresh) {
-			this.applyUserFix(fresh);
-			return;
-		}
-		if (typeof navigator === 'undefined' || !navigator.geolocation) return;
-		void requestLocationFix(navigator.geolocation).then((fix) => {
-			if (!fix) return;
-			this.applyUserFix(fix);
-		});
+		this.position ??= new LivePosition(this.stage?.ownerDocument?.defaultView ?? window, (state) => {
+			if (state.fix) this.applyUserFix(state.fix);
+		}, () => this.stage?.isConnected === true && !hostIsHidden(this.stage) && this.stage.ownerDocument?.hidden !== true);
+		this.position.start();
 	}
 
 	private applyUserFix(fix: { lat: number; lon: number }): void {
 		this.user = fix;
 		this.host.rememberLiveFix?.(this.user);
-		if (!this.host.mapFocusPath) {
+		if (!this.host.mapFocusPath && !this.userCentered) {
 			this.centerLat = this.user.lat;
 			this.centerLon = this.user.lon;
 		}
+		this.userCentered = true;
 		this.paint();
 	}
 
@@ -1247,33 +1246,27 @@ export class RvMapView extends ItemView {
 		this.paint();
 	}
 
+	/** A tap centers on the held position at once, then on a new one when it lands. */
 	private locateMe(): void {
-		if (this.user) {
-			this.centerLat = this.user.lat;
-			this.centerLon = this.user.lon;
-			this.zoom = 15;
-			this.paint();
-			return;
-		}
-		const fresh = readLocationFix();
-		if (fresh) {
-			this.user = fresh;
-			this.centerLat = fresh.lat;
-			this.centerLon = fresh.lon;
-			this.zoom = 15;
-			this.paint();
-			return;
-		}
+		const held = this.user;
+		if (held) this.centerOnUser(held);
 		const geo = typeof navigator === 'undefined' ? undefined : navigator.geolocation;
 		if (!geo || this.host.settings.distanceTest) return;
-		void requestLocationFix(geo).then((fix) => {
-			if (!fix) return;
-			this.user = fix;
-			this.centerLat = fix.lat;
-			this.centerLon = fix.lon;
-			this.zoom = 15;
-			this.paint();
+		void requestLocationFix(geo, undefined, true).then((fix) => {
+			if (!fix || !this.stage?.isConnected) return;
+			if (held && held.lat === fix.lat && held.lon === fix.lon) return;
+			this.host.rememberLiveFix?.(fix);
+			this.centerOnUser(fix);
 		});
+	}
+
+	private centerOnUser(fix: { lat: number; lon: number }): void {
+		this.user = fix;
+		this.userCentered = true;
+		this.centerLat = fix.lat;
+		this.centerLon = fix.lon;
+		this.zoom = 15;
+		this.paint();
 	}
 
 	private project(
