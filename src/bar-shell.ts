@@ -215,8 +215,7 @@ export function pinBarUnderHeader(bar: HTMLElement, pane: HTMLElement | null): v
 	if (!bar?.style) return;
 	bar.classList.add('is-desktop');
 	bar.classList.remove('is-mobile');
-	bar.style.bottom = 'auto';
-	bar.style.right = 'auto';
+	// .is-desktop sets bottom and right to auto in the stylesheet.
 	if (!(pane instanceof HTMLElement) || typeof pane.getBoundingClientRect !== 'function') return;
 	const header = typeof pane.querySelector === 'function' ? pane.querySelector(':scope > .view-header') : null;
 	const paneBox = pane.getBoundingClientRect();
@@ -227,18 +226,6 @@ export function pinBarUnderHeader(bar: HTMLElement, pane: HTMLElement | null): v
 	bar.style.top = `${Math.round(top)}px`;
 	bar.style.left = `${Math.round(paneBox.left)}px`;
 	bar.style.width = paneBox.width > 0 ? `${Math.round(paneBox.width)}px` : 'auto';
-}
-
-/**
- * Desktop content starts at the header bottom plus the bar band.
- * Scroll moves that top up. The bar bottom is the same sum at scroll 0.
- */
-export function desktopBarBottom(headerBottom: number, barBandPx: number): number {
-	return headerBottom + barBandPx;
-}
-
-export function desktopContentTop(headerBottom: number, barBandPx: number, scrollTop = 0): number {
-	return headerBottom + barBandPx - scrollTop;
 }
 
 /** Move the bar onto the spacer. A spacer without a box leaves the bar where it was. */

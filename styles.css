@@ -6812,9 +6812,10 @@ body.is-mobile .rv-bar-shell,
 	max-height: var(--rv-bar-band) !important;
 }
 
-/* Desktop bar is fixed under the view header. The leaf content starts below that band. */
+/* Desktop bar is fixed under the view header. The leaf content starts below that band.
+   The base fill zeroes padding with !important, so this has to as well. */
 body:not(.is-mobile) .workspace-leaf-content.is-rv-app > .view-content {
-	padding-top: var(--rv-bar-band);
+	padding-top: var(--rv-bar-band) !important;
 }
 
 /* Obsidian overlays stay above the bar. These are the app's own layers. */
