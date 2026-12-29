@@ -4635,6 +4635,13 @@ body.rv-wide-hubs .rv-dashboard .callout[data-callout="quote"]:not(.rv-locator-r
 	max-width: none;
 }
 
+/* In a plain note on a phone, Obsidian widens a base embed past the note padding and
+   shifts it left by that padding. Take its width too, or the cards stop short on the right. */
+body.is-phone :is(.markdown-source-view.mod-cm6, .markdown-reading-view) .bases-embed.rv-glancable-host:not(.rv-hub-fill, .is-embed-capped) {
+	width: var(--bases-embed-width, 100%);
+	max-width: var(--bases-embed-width, 100%);
+}
+
 .rv-locator-list-disclaimer {
 	margin: 10px 4px 14px;
 	color: var(--text-muted);
