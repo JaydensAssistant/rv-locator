@@ -4187,6 +4187,14 @@ body.rv-wide-hubs .rv-dashboard .callout[data-callout="quote"]:not(.rv-locator-r
 	overflow: hidden !important;
 }
 
+/* RV-B114. In Live Preview a 100% height has nothing to fill, so the embed shrank and the
+   map sat mid-screen. Keep the one-screen height the embed has while the map is closed. */
+.workspace-leaf-content:has(.rv-locator-glancable.is-hub-map.is-stacked:not(.is-map-fullscreen)) > .view-content .markdown-source-view .bases-embed.is-embed-capped {
+	position: relative !important;
+	height: var(--rv-embed-cap, 100%);
+	max-height: var(--rv-embed-cap, none);
+}
+
 .rv-locator-glancable.is-hub-map.is-stacked:not(.is-map-fullscreen) {
 	position: absolute;
 	inset: 0;
