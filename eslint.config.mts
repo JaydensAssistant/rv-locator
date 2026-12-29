@@ -17,6 +17,7 @@ export default defineConfig(
 		'tests',
 		'tests-dist',
 		'scripts',
+		'qa',
 	]),
 	{
 		languageOptions: {
