@@ -440,8 +440,18 @@ export function getFrontMatterInfo(_text?: string): { contentStart: number } { r
 export function parseYaml(_text?: string): Record<string, unknown> { return {}; }
 export class ItemView {}
 export class BasesView {
-	register(_cb: () => void): void {}
+	private loaded = false;
+	private cleanups: Array<() => void> = [];
+	load(): void { this.loaded = true; }
+	register(cb: () => void): void { this.cleanups.push(cb); }
 	onunload(): void {}
+	/** Obsidian runs registered cleanups here, and only for a view that was loaded. */
+	unload(): void {
+		if (!this.loaded) return;
+		this.loaded = false;
+		for (const cleanup of this.cleanups.splice(0).reverse()) cleanup();
+		this.onunload();
+	}
 }
 export class HoverPopover {}
 export const Keymap = { isModEvent: () => false };

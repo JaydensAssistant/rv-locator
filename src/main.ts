@@ -2415,7 +2415,9 @@ export default class RVLocatorPlugin extends Plugin {
 	/** Cached hub drawn into the swap cover. The same painter the real view uses. */
 	private mountHubSnapshot(host: HTMLElement): () => void {
 		const view = new NearbyGlancableView({ app: this.app } as unknown as QueryController, host, this);
-		return () => { view.onunload(); };
+		// Only a loaded view runs its registered cleanups when it is unloaded.
+		view.load();
+		return () => { view.unload(); };
 	}
 
 	/** Frontmatter lands first so a later body `changed` event cannot revive the old head. */
