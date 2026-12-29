@@ -431,12 +431,13 @@ export default class RVLocatorPlugin extends Plugin {
 		this.registerDomEvent(document, 'mouseover', (evt) => this.suppressPagePreview(evt), { capture: true });
 		this.applyLayoutClasses();
 
-		this.registerEvent(this.app.vault.on('create', (file) => {
-			if (!(file instanceof TFile) || file.extension !== 'md') return;
-			void this.watchCreatedDigest(file);
-		}));
-
 		this.app.workspace.onLayoutReady(() => {
+			// While the vault loads, Obsidian reports every existing file as created.
+			// Listening before now would rewrite the digest of every RV note at launch.
+			this.registerEvent(this.app.vault.on('create', (file) => {
+				if (!(file instanceof TFile) || file.extension !== 'md') return;
+				void this.watchCreatedDigest(file);
+			}));
 			void this.syncSetupCompletion();
 			void this.applyDigestPolish();
 			this.checkAccent();
