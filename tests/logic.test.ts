@@ -2141,13 +2141,11 @@ describe('household hubs and card return status', () => {
 describe('setup wizard', () => {
 	it('reports missing plugins and folders without treating the suggestion row as a failure', () => {
 		const missing = setupChecklist(sampleSetup({
+			templaterEnabled: true,
 			files: [{ path: 'Templates/99 New RV.md', exists: false }],
 		}));
-		assert.equal(missing.find((check) => check.id === 'templater')?.ok, false);
-		assert.equal(missing.find((check) => check.id === 'templater')?.detail.includes('does not install'), true);
-		assert.equal(missing.find((check) => check.id === 'templater')?.detail.includes('system commands'), true);
-		assert.equal(missing.find((check) => check.id === 'meta-bind')?.detail.includes('JS Engine'), true);
-		assert.equal(missing.find((check) => check.id === 'meta-bind')?.ok, false);
+		assert.equal(missing.find((check) => check.id === 'templater')?.ok, true);
+		assert.equal(missing.find((check) => check.id === 'meta-bind')?.ok, true);
 		assert.equal(missing.find((check) => check.id === 'templates-folder')?.ok, false);
 		assert.equal(missing.find((check) => check.id === 'templates-folder')?.detail.includes('templates_folder'), true);
 		assert.equal(missing.find((check) => check.id === 'scripts-folder')?.detail.includes('user_scripts_folder'), true);
@@ -2278,6 +2276,7 @@ describe('setup wizard', () => {
 		}), true);
 
 		const missing = sampleSetup({
+			templaterEnabled: true,
 			files: [{ path: 'Templates/99 New RV.md', exists: false }],
 			homeCounties: [],
 		});
@@ -2285,8 +2284,8 @@ describe('setup wizard', () => {
 		assert.equal(gaps.includes('home-counties'), false);
 		assert.equal(gaps.includes('suggested'), false);
 		assert.equal(gaps.includes('geoapify'), true);
-		assert.equal(gaps.includes('templater'), true);
-		assert.equal(gaps.includes('meta-bind'), true);
+		assert.equal(gaps.includes('templater'), false);
+		assert.equal(gaps.includes('meta-bind'), false);
 		assert.equal(gaps.includes('templates-folder'), true);
 		assert.equal(gaps.includes('scripts-folder'), true);
 		assert.equal(gaps.includes('extras'), true);
@@ -2353,7 +2352,7 @@ describe('setup wizard', () => {
 	});
 
 	it('page 3 lists the Geoapify gap and every action button', async () => {
-		const blocked = new SetupWizardModal({} as never, async () => sampleSetup({ geoapifyConfigured: false }), wizardActions({}));
+		const blocked = new SetupWizardModal({} as never, async () => sampleSetup({ templaterEnabled: true, geoapifyConfigured: false }), wizardActions({}));
 		blocked.open();
 		await waitTurn();
 		clickLabeled(blocked.contentEl as unknown as Clickable, 'Skip');
@@ -2384,7 +2383,9 @@ describe('setup wizard', () => {
 		assert.equal(readyText.includes('Ready: Geoapify API key is set'), true);
 		assert.equal(readyText.includes('Needs attention'), false);
 		let dismissed = 0;
+		let finished = 0;
 		const done = new SetupWizardModal({} as never, async () => sampleSetup({}), wizardActions({
+			onDone: () => { finished += 1; },
 			onDismiss: () => { dismissed += 1; },
 		}));
 		done.open();
@@ -2393,8 +2394,14 @@ describe('setup wizard', () => {
 		await waitTurn();
 		clickLabeled(done.contentEl as unknown as Clickable, 'Skip');
 		await waitTurn();
+		const aloneText = collectText(done.contentEl as unknown as Clickable);
+		for (const label of ['Templater settings', 'Meta Bind settings', 'Update from GitHub', 'Needs attention: T', 'Needs attention: M']) {
+			assert.equal(aloneText.includes(label), false, label);
+		}
+		assert.equal(finished, 0);
 		clickLabeled(done.contentEl as unknown as Clickable, 'Done');
 		assert.equal(dismissed, 1);
+		assert.equal(finished, 1);
 	});
 });
 

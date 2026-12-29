@@ -43,31 +43,8 @@ export function setupChecklist(snapshot: SetupSnapshot): SetupCheck[] {
 	const scriptsRaw = snapshot.scriptsFolder.trim();
 	const templatesReady = templaterFolderReady(templatesRaw, snapshot.resolvedTemplatesFolder, snapshot.files);
 	const scriptsReady = templaterFolderReady(scriptsRaw, snapshot.resolvedScriptsFolder, snapshot.files);
-	return [
-		{
-			id: 'geoapify',
-			ok: snapshot.geoapifyConfigured,
-			title: snapshot.geoapifyConfigured ? 'Geoapify API key is set' : 'Geoapify API key is missing',
-			detail: snapshot.geoapifyConfigured
-				? 'Nearby and geocode use the key saved in RV Locator settings.'
-				: 'Add a Geoapify API key in RV Locator settings. The setup notice stays up until that key is saved.',
-		},
-		{
-			id: 'templater',
-			ok: snapshot.templaterEnabled,
-			title: snapshot.templaterEnabled ? 'Templater is enabled' : 'Templater is not enabled',
-			detail: snapshot.templaterEnabled
-				? 'Templater runs New RV and the Home and Not home templates.'
-				: 'Enable Templater in Community plugins. RV Locator does not install it or turn on Templater system commands.',
-		},
-		{
-			id: 'meta-bind',
-			ok: snapshot.metaBindEnabled,
-			title: snapshot.metaBindEnabled ? 'Meta Bind is enabled' : 'Meta Bind is not enabled',
-			detail: snapshot.metaBindEnabled
-				? 'Meta Bind runs the Home and Not home buttons on the note.'
-				: 'Enable Meta Bind in Community plugins. RV Locator does not install it or turn on the Meta Bind JS Engine.',
-		},
+	// The template and script files matter only to a vault that runs Templater.
+	const templaterRows: SetupCheck[] = [
 		{
 			id: 'templates-folder',
 			ok: templatesReady,
@@ -104,6 +81,33 @@ export function setupChecklist(snapshot: SetupSnapshot): SetupCheck[] {
 				: 'Templates or scripts are missing',
 			detail: fileDetail,
 		},
+	];
+	return [
+		{
+			id: 'geoapify',
+			ok: snapshot.geoapifyConfigured,
+			title: snapshot.geoapifyConfigured ? 'Geoapify API key is set' : 'Geoapify API key is missing',
+			detail: snapshot.geoapifyConfigured
+				? 'Nearby and geocode use the key saved in RV Locator settings.'
+				: 'Add a Geoapify API key in RV Locator settings. The setup notice stays up until that key is saved.',
+		},
+		{
+			id: 'templater',
+			ok: true,
+			title: snapshot.templaterEnabled ? 'Templater is enabled' : 'Templater is not needed',
+			detail: snapshot.templaterEnabled
+				? 'Templater runs New RV and the Home and Not home templates.'
+				: 'RV Locator creates New RV notes and logs visits itself.',
+		},
+		{
+			id: 'meta-bind',
+			ok: true,
+			title: snapshot.metaBindEnabled ? 'Meta Bind is enabled' : 'Meta Bind is not needed',
+			detail: snapshot.metaBindEnabled
+				? 'Meta Bind runs the Home and Not home buttons on the note.'
+				: 'RV Locator draws the note buttons and fields itself.',
+		},
+		...(snapshot.templaterEnabled ? templaterRows : []),
 		{
 			id: 'home-counties',
 			ok: true,
@@ -118,7 +122,9 @@ export function setupChecklist(snapshot: SetupSnapshot): SetupCheck[] {
 			id: 'suggested',
 			ok: true,
 			title: 'Suggested RV Locator settings',
-			detail: `New RV priority is ${snapshot.defaultNewRvPriority} (0–5). New RV “${snapshot.newRvTemplateFile}”, Home “${snapshot.homeLogTemplateFile}”, Not home “${snapshot.missLogTemplateFile}”.`,
+			detail: snapshot.templaterEnabled
+				? `New RV priority is ${snapshot.defaultNewRvPriority} (0–5). New RV “${snapshot.newRvTemplateFile}”, Home “${snapshot.homeLogTemplateFile}”, Not home “${snapshot.missLogTemplateFile}”.`
+				: `New RV priority is ${snapshot.defaultNewRvPriority} (0–5).`,
 		},
 	];
 }
