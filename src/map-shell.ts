@@ -199,18 +199,21 @@ export function visibleMapSpacer(doc: Document): HTMLElement | null {
 
 /**
  * Move the shell onto the spacer's box. A spacer without a box leaves the
- * shell where it was. The shell's parent does not change.
+ * shell where it was. The shell's parent does not change. `floor` is the
+ * bottom of a bar at the top of the pane. The map starts below it.
  */
-export function placeShellOver(shell: HTMLElement, spacer: HTMLElement | null): boolean {
+export function placeShellOver(shell: HTMLElement, spacer: HTMLElement | null, floor = 0): boolean {
 	if (!(spacer instanceof HTMLElement) || !spacer.isConnected) return false;
 	const rect = spacer.getBoundingClientRect();
-	if (rect.width < MIN_BOX || rect.height < MIN_BOX) return false;
+	const top = Math.max(rect.top, floor);
+	const height = rect.top + rect.height - top;
+	if (rect.width < MIN_BOX || height < MIN_BOX) return false;
 	shell.style.left = `${rect.left}px`;
-	shell.style.top = `${rect.top}px`;
+	shell.style.top = `${top}px`;
 	shell.style.width = `${rect.width}px`;
-	shell.style.height = `${rect.height}px`;
-	shell.style.minHeight = `${rect.height}px`;
-	shell.style.maxHeight = `${rect.height}px`;
+	shell.style.height = `${height}px`;
+	shell.style.minHeight = `${height}px`;
+	shell.style.maxHeight = `${height}px`;
 	return true;
 }
 

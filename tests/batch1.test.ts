@@ -15,7 +15,7 @@ import { LESSONS, emptyShare, studyPrefill, type VisitShare } from '../src/catal
 import { mountShareFields, type ShareFieldOptions } from '../src/catalog-fields';
 import { calendarDaysSince } from '../src/dates';
 import { hubNavigationTarget, hubOpenTarget, RETURN_VISITS_BASE } from '../src/hub-row';
-import { createMapShell } from '../src/map-shell';
+import { createMapShell, placeShellOver } from '../src/map-shell';
 import { buildMapPins, type MapPinCard, type MapPinSource } from '../src/map-pins';
 import { applyLiveUrgency, type NoteChromeHost } from '../src/note-chrome';
 import { urgencyFromSpoke } from '../src/row-score';
@@ -320,6 +320,24 @@ describe('RV-B105 desktop bar under the header', () => {
 		assert.match(place, /Platform\.isMobile/);
 		assert.match(place, /pinBarToScreen\(bar\)/);
 		assert.match(place, /pinBarUnderHeader\(bar, this\.desktopBarPane\(\)\)/);
+	});
+});
+
+describe('RV-B105 the map starts below the desktop bar', () => {
+	it('keeps the spacer\'s bottom edge and moves only the top', () => {
+		installDom();
+		const doc = window.document;
+		const shell = doc.createElement('div');
+		const spacer = doc.createElement('div');
+		doc.body.append(shell, spacer);
+		spacer.getBoundingClientRect = () => ({ top: 49, left: 1072, width: 528, height: 899, bottom: 948, right: 1600, x: 1072, y: 49, toJSON() { return {}; } });
+		assert.equal(placeShellOver(shell, spacer, 101), true);
+		assert.deepEqual([shell.style.top, shell.style.height], ['101px', '847px']);
+		assert.equal(placeShellOver(shell, spacer), true);
+		assert.deepEqual([shell.style.top, shell.style.height], ['49px', '899px']);
+		// Nothing is left under the bar, so the shell stays where it was.
+		assert.equal(placeShellOver(shell, spacer, 948), false);
+		assert.equal(shell.style.top, '49px');
 	});
 });
 

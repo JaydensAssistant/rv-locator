@@ -3352,7 +3352,7 @@ export default class RVLocatorPlugin extends Plugin {
 		const band = shellBandPx(shell);
 		if (band >= 2) holdShellSize(shell, band, shell.classList.contains('is-side'));
 		const spacer = visibleMapSpacer(shell.ownerDocument);
-		const placed = placeShellOver(shell, spacer);
+		const placed = placeShellOver(shell, spacer, this.desktopBarFloor());
 		if (spacer) this.watchShellSpacer(spacer);
 		if (!placed) return;
 		const box = `${shell.style.left}|${shell.style.top}|${shell.style.width}|${shell.style.height}`;
@@ -3572,6 +3572,13 @@ export default class RVLocatorPlugin extends Plugin {
 			return;
 		}
 		pinBarUnderHeader(bar, this.desktopBarPane());
+	}
+
+	/** Bottom of the desktop bar. 0 on a phone, or while the bar is away. */
+	private desktopBarFloor(): number {
+		const bar = this.appBar;
+		if (Platform.isMobile || !bar?.isConnected || bar.classList.contains('is-away')) return 0;
+		return bar.getBoundingClientRect().bottom;
 	}
 
 	/** The open note or base pane. The bar uses this width on desktop. */
