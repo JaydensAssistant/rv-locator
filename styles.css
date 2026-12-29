@@ -1734,6 +1734,11 @@ table.rv-locator-digest-table {
   They also do not require cssclass rv-dashboard. The buttons sit inside
   the RV Dashboard quote callout.
 */
+/* RV-78A. The note's own button blocks, when Meta Bind is not there to hide them. */
+pre.rv-native-hidden {
+	display: none !important;
+}
+
 .mb-button-group.mb-button-group-inline:has(> .mb-button.rv-visit-btn) {
 	display: inline-flex;
 	flex-wrap: nowrap;

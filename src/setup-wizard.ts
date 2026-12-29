@@ -6,6 +6,7 @@ import { mountAlwaysChevron } from './suggest-field';
 import { listedUsCounties } from './us-county-index';
 import { TEMPLATER_PLUGIN_ID } from './new-rv-launch';
 import { explainMayGoOut, paintMayGoOutGrid } from './settings-scoring';
+import { RETURN_VISITS_BASE } from './hub-row';
 import { META_BIND_PLUGIN_ID, setupChecklist, type SetupSnapshot } from './setup-check';
 import type { AvailabilityGrid } from './schedule';
 import type { RVLocatorSettings } from './types';
@@ -64,6 +65,8 @@ export async function readSetupSnapshot(
 
 export interface SetupWizardActions {
 	onDismiss: () => void;
+	/** Done on the last step. Adds Return Visits.base when the vault has none. */
+	onDone?: () => void;
 	onPlaceExtras: () => void;
 	openCommunityPlugins: () => void;
 	openTemplaterSettings: () => void;
@@ -272,9 +275,9 @@ export class SetupWizardModal extends Modal {
 		const generation = ++this.renderGeneration;
 		const { contentEl } = this;
 		contentEl.empty();
-		contentEl.createEl('p', { text: 'Step 3 of 3. Templates and scripts.' });
+		contentEl.createEl('p', { text: 'Step 3 of 3. Finish.' });
 		contentEl.createEl('p', {
-			text: 'Check the Geoapify key, Templater, and Meta Bind, then put the New RV templates and scripts in Templater’s folders. The setup notice uses this same list. RV Locator does not install plugins or turn on the Meta Bind JS Engine or Templater system commands.',
+			text: `Done adds ${RETURN_VISITS_BASE} when this vault has none. An existing one is not changed. The setup notice uses this same list.`,
 		});
 		const snapshot = await this.load();
 		if (this.closed || generation !== this.renderGeneration) return;
@@ -288,12 +291,14 @@ export class SetupWizardModal extends Modal {
 			item.createDiv({ cls: 'rv-locator-check-detail', text: check.detail });
 		}
 		const actions = contentEl.createDiv({ cls: 'rv-locator-setup-actions rv-modal-actions' });
-		this.actionButton(actions, 'Community plugins', () => { this.actions.openCommunityPlugins(); });
-		this.actionButton(actions, 'Templater settings', () => { this.actions.openTemplaterSettings(); });
-		this.actionButton(actions, 'Meta Bind settings', () => { this.actions.openMetaBindSettings(); });
-		this.actionButton(actions, 'Update from GitHub', () => { this.actions.onPlaceExtras(); }, true);
+		if (snapshot.templaterEnabled) {
+			this.actionButton(actions, 'Community plugins', () => { this.actions.openCommunityPlugins(); });
+			this.actionButton(actions, 'Templater settings', () => { this.actions.openTemplaterSettings(); });
+			this.actionButton(actions, 'Meta Bind settings', () => { this.actions.openMetaBindSettings(); });
+			this.actionButton(actions, 'Update from GitHub', () => { this.actions.onPlaceExtras(); }, true);
+		}
 		this.actionButton(actions, 'Check again', () => { void this.render(); });
-		this.actionButton(actions, 'Done', () => { this.close(); });
+		this.actionButton(actions, 'Done', () => { this.actions.onDone?.(); this.close(); }, !snapshot.templaterEnabled);
 		iconizeModal(contentEl);
 	}
 

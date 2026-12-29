@@ -22,6 +22,8 @@ import { ConfirmActionModal, LiteraturePromptModal, VisitEditModal, VisitPickMod
 import { LESSONS, MEDIA_TITLES, PUBLICATION_TITLES, emptyShare, formatStudyFraction, rememberCustom, renameCustom, renameLabelInMarkdown, shareFromNewRvDraft, shareTitles, studyPrefill, type VisitShare } from './catalog';
 import type { ShareFieldOptions } from './catalog-fields';
 import { newestLessonProgress, visitExtraMarkup } from './visit-share';
+import { renderNativeVisitButtons } from './native-buttons';
+import { nativeRvNote, nativeRvTitle, RETURN_VISITS_BASE_BODY } from './native-note';
 import { decorateArchiveButton, decorateMapLink, decorateVisitControls, ensureIconAlias, VisitButtonLongPress, type VisitTarget } from './visit-controls';
 import { applyLiveUrgency, decorateNoteChrome, jumpToDayInRoot, revealAttemptLogWhenReady, type NoteChromeHost } from './note-chrome';
 import { dismissOpenMenus, keepMenuOnScreen, type BarSurface } from './app-bar';
@@ -267,6 +269,25 @@ export default class RVLocatorPlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: 'create-base',
+			name: 'Create Return Visits.base',
+			callback: () => { void this.createBaseByCommand(); },
+		});
+
+		for (const [id, name, outcome] of [['log-home', 'Log Home', 'home'], ['log-not-home', 'Log Not home', 'miss']] as const) {
+			this.addCommand({
+				id,
+				name,
+				checkCallback: (checking) => {
+					const file = this.activeMarkdownFile();
+					if (!file || !isRvDashboardNote(this.noteFrontmatter(file.path))) return false;
+					if (!checking) void this.writeVisit(file, outcome).catch((error: unknown) => { new Notice(this.friendlyError(error)); });
+					return true;
+				},
+			});
+		}
+
+		this.addCommand({
 			id: 'log-past-visit',
 			name: 'Log past visit',
 			checkCallback: (checking) => {
@@ -375,6 +396,7 @@ export default class RVLocatorPlugin extends Plugin {
 			const hasCallout = element.classList.contains('callout') || element.querySelector('.callout') != null;
 			decorateAttemptLog(element, hasCallout ? this.suggestionCalloutType() : undefined);
 			refreshStampAgeLabels(element);
+			if (!this.metaBindRuns()) renderNativeVisitButtons(element, (id) => { this.runVisitButton(id, path); });
 			this.decorateOpenNote(element, path);
 			if (this.pendingNewRvPath === path) {
 				const file = this.app.vault.getFileByPath(path);
@@ -1354,10 +1376,59 @@ export default class RVLocatorPlugin extends Plugin {
 		void this.persist();
 	}
 
+	private metaBindRuns(): boolean {
+		const plugins = (this.app as App & { plugins?: { enabledPlugins?: Set<string> } }).plugins;
+		return plugins?.enabledPlugins?.has(META_BIND_PLUGIN_ID) === true;
+	}
+
+	/** A note button this plugin drew. The note is the one the button sits in. */
+	private runVisitButton(id: string, path: string): void {
+		const file = this.app.vault.getFileByPath(path);
+		if (!file) return;
+		if (id === 'rv-log-home' || id === 'rv-log-miss') {
+			void this.writeVisit(file, id === 'rv-log-home' ? 'home' : 'miss').catch((error: unknown) => {
+				new Notice(this.friendlyError(error));
+			});
+		}
+		else if (id === 'rv-log-past') this.promptPastVisit(file);
+		else if (id === 'rv-log-housemate') void this.addHousemate(file);
+		else if (id === 'rv-archive') this.confirmArchive(file);
+	}
+
+	/**
+	 * Create Return Visits.base when no folder has one. An existing base is never
+	 * written, and no hub note is created. Returns true when it wrote the file.
+	 */
+	async ensureReturnVisitsBase(): Promise<boolean> {
+		if (this.app.metadataCache.getFirstLinkpathDest(RETURN_VISITS_BASE, '')) return false;
+		if (await this.app.vault.adapter.exists(RETURN_VISITS_BASE)) return false;
+		await this.app.vault.create(RETURN_VISITS_BASE, RETURN_VISITS_BASE_BODY);
+		return true;
+	}
+
+	private async createBaseByCommand(): Promise<void> {
+		try {
+			const made = await this.ensureReturnVisitsBase();
+			new Notice(made ? `Created ${RETURN_VISITS_BASE}.` : `${RETURN_VISITS_BASE} is already in this vault. Nothing was changed.`);
+		} catch (error) {
+			new Notice(this.friendlyError(error));
+		}
+	}
+
+	/** Writes the New RV note without Templater. The rest of Create is the shared path. */
+	private async createNativeRvNote(draft: NewRvIdentity): Promise<TFile> {
+		const now = new Date();
+		const title = this.uniqueNewRvTitle(nativeRvTitle(draft, now, this.settings.appendMetDateToFilename));
+		const wanted = this.settings.newRvFolder.replace(/^\/+|\/+$/g, '');
+		if (wanted && !this.app.vault.getFolderByPath(wanted)) await this.app.vault.createFolder(wanted);
+		const folder = wanted || this.app.fileManager.getNewFileParent('').path;
+		const path = !folder || folder === '/' ? `${title}.md` : `${folder}/${title}.md`;
+		return await this.app.vault.create(path, nativeRvNote(draft, title, now));
+	}
+
 	/**
 	 * Same path as Templater’s create-from-template after New RV is chosen.
-	 * The template prompts for the householder and Address, then schedules geocode.
-	 * This plugin does not write the note or Address itself.
+	 * Without Templater or its template, the plugin writes the same note itself.
 	 */
 	async createNewRv(): Promise<void> {
 		if (this.creatingNewRv) return;
@@ -1464,15 +1535,18 @@ export default class RVLocatorPlugin extends Plugin {
 				this.settings.newRvTemplateFile,
 			);
 			const template = pluginPresent ? findTemplateFile(this.app, looked) : null;
-			const message = newRvLaunchError(pluginPresent, template != null, looked);
-			if (message || !template || !create || !templater?.templater) {
-				this.quietCreateGeocode = false;
-				new Notice(message ?? 'Templater could not start New RV.');
-				return;
-			}
 			const sourcePath = this.housemateSourcePath;
 			const draft = this.newRvDraft;
-			const created = await createdNewRvFile(async (file) => await create.call(templater.templater, file), template);
+			// Templater and its template win when both are here, so an existing setup is unchanged.
+			const templated = templater?.templater != null && create != null && template != null;
+			if (!templated && !draft) {
+				this.quietCreateGeocode = false;
+				new Notice(newRvLaunchError(pluginPresent, template != null, looked) ?? 'New RV could not start.');
+				return;
+			}
+			const created = templated
+				? await createdNewRvFile(async (file) => await create.call(templater.templater, file), template)
+				: draft ? await this.createNativeRvNote(draft) : null;
 			if (!created) {
 				this.quietCreateGeocode = false;
 				new Notice('Templater did not create the New RV note.');
@@ -1481,7 +1555,8 @@ export default class RVLocatorPlugin extends Plugin {
 				try {
 					await this.suffixCollidingName(created);
 					if (draft) await this.writeNewRvShare(created, draft);
-					await this.pointNewNoteAtLogTemplates(created);
+					if (templated) await this.pointNewNoteAtLogTemplates(created);
+					else await this.ensureReturnVisitsBase();
 					await this.refreshAttemptDigest(created);
 					await this.linkHousehold(sourcePath, created);
 				} catch (error) {
@@ -1490,10 +1565,13 @@ export default class RVLocatorPlugin extends Plugin {
 				}
 				this.pendingNewRvPath = created.path;
 				await this.activateNewRvNote(created);
+				// The template looks up the address itself.
+				if (!templated && !sourcePath && this.settings.geoapifyApiKey.trim()) await this.geocodeCurrent();
+				else if (!templated) this.quietCreateGeocode = false;
 			}
 		} catch (error) {
 			this.quietCreateGeocode = false;
-			const reason = error instanceof Error && error.message ? error.message : 'Templater could not create the note.';
+			const reason = error instanceof Error && error.message ? error.message : 'New RV could not create the note.';
 			new Notice(reason);
 		} finally {
 			window.setTimeout(() => {
@@ -1628,6 +1706,7 @@ export default class RVLocatorPlugin extends Plugin {
 				this.wizardOpen = false;
 				void this.markSetupWizardSeen();
 			},
+			onDone: () => { void this.ensureReturnVisitsBase().catch((error: unknown) => { new Notice(this.friendlyError(error)); }); },
 			onPlaceExtras: () => { this.syncExtrasFromGitHub(); },
 			openCommunityPlugins: () => { this.openObsidianSettings('community-plugins'); },
 			openTemplaterSettings: () => { this.openObsidianSettings(TEMPLATER_PLUGIN_ID); },
@@ -2051,7 +2130,7 @@ export default class RVLocatorPlugin extends Plugin {
 	private openHubLink(sourcePath: string, target: string): void {
 		const opened = hubOpenTarget(target, this.settings.returnHubNote, (link) => this.app.metadataCache.getFirstLinkpathDest(link, sourcePath) != null);
 		if (opened == null) {
-			new Notice(`${RETURN_VISITS_BASE} is not in this vault.`);
+			new Notice(`${RETURN_VISITS_BASE} is not in this vault. Run “Create Return Visits.base” to add it.`);
 			return;
 		}
 		this.hubArrivalPath = sourcePath;
