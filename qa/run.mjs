@@ -139,6 +139,16 @@ async function readOnlyTour({ driver, page, check, changes, phone, name }) {
 	await tab(page, 0).click();
 	await wait(1500);
 	check('Hub tab opens the base', await driver.active() === 'Return Visits.base', await driver.active());
+	const listeners = () => page.evaluate(() => {
+		const own = app.plugins.plugins['rv-locator'];
+		return [own.hubLanders.size, own.hubScrollers.size, own.viewRefreshers.size, own.embedRefitters.size];
+	});
+	const listening = await listeners();
+	for (let i = 0; i < 4; i += 1) { await driver.open(BRAM); await driver.open('Return Visits.base'); }
+	check('going back and forth leaves no dead hub view behind', (await listeners()).join() === listening.join(), { before: listening, after: await listeners() });
+	await driver.open('Inbox.base');
+	const inboxBar = (await boxes(page, '.rv-bar-shell'))[0];
+	check('a base that is not about return visits gets no RV bar', !inboxBar, inboxBar ?? '');
 	check('reading, sorting, and moving around changed no file', untouched(changes()), changes());
 }
 

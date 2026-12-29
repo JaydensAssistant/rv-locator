@@ -186,6 +186,7 @@ export function buildVault({ root, kind, plugin, deps, crowded = 0, data = null,
 		put('Full page hub.md', '---\ncssclasses:\n  - rv-locator-full-base\n---\n\n![[Return Visits.base]]\n');
 		put('Fictional Cul De Sac Hub.md', 'Household hub.\n');
 		put('Return Visits.base', BASE);
+		put('Inbox.base', 'views:\n  - type: table\n    name: Table\n');
 		for (const person of PEOPLE) put(`RVs/${person[0]}.md`, rvNote(person));
 		for (let i = 0; i < crowded; i += 1) {
 			put(`RVs/Crowd Person ${i}.md`, rvNote([`Crowd Person ${i}`, `${100 + i} Filler St`, i % 40, i % 20, (i % 5) + 1, 28.8 + i / 200, -82.5, [], '']));
