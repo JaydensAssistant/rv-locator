@@ -22,6 +22,7 @@ import { ConfirmActionModal, LiteraturePromptModal, VisitEditModal, VisitPickMod
 import { LESSONS, MEDIA_TITLES, PUBLICATION_TITLES, emptyShare, formatStudyFraction, rememberCustom, renameCustom, renameLabelInMarkdown, shareFromNewRvDraft, shareTitles, studyPrefill, type VisitShare } from './catalog';
 import type { ShareFieldOptions } from './catalog-fields';
 import { newestLessonProgress, visitExtraMarkup } from './visit-share';
+import { RvBaseIndex } from './rv-bases';
 import { renderNativeVisitButtons } from './native-buttons';
 import { nativeRvNote, nativeRvTitle, RETURN_VISITS_BASE_BODY } from './native-note';
 import { decorateArchiveButton, decorateMapLink, decorateVisitControls, ensureIconAlias, VisitButtonLongPress, type VisitTarget } from './visit-controls';
@@ -211,6 +212,8 @@ export default class RVLocatorPlugin extends Plugin {
 	private addressOverride = new Map<string, string>();
 	/** Value already handed to an in-flight address write. Blocks blur+change doubles. */
 	private addressCommit = new Map<string, string>();
+	/** RV-B104. Other people's .base files get no bar and no hub cover. */
+	private readonly rvBases = new RvBaseIndex();
 	/** One campaign at a time. Null when none is saved. */
 	campaign: CampaignRecord | null = null;
 	/** Coverage answers collected beside the companion prompt, keyed by note path. */
@@ -454,6 +457,7 @@ export default class RVLocatorPlugin extends Plugin {
 		this.applyLayoutClasses();
 
 		this.app.workspace.onLayoutReady(() => {
+			this.watchBases();
 			// While the vault loads, Obsidian reports every existing file as created.
 			// Listening before now would rewrite the digest of every RV note at launch.
 			this.registerEvent(this.app.vault.on('create', (file) => {
@@ -2189,6 +2193,7 @@ export default class RVLocatorPlugin extends Plugin {
 	private coversHubOpen(file: TFile): boolean {
 		const cached = this.cachedFrontmatter.get(file.path);
 		const stored = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+		if ((file.extension ?? '').toLowerCase() === 'base' && !this.rvBases.has(file.path)) return false;
 		return isHubSwapFile(file.extension, cached ?? stored ?? null);
 	}
 
@@ -3386,9 +3391,30 @@ export default class RVLocatorPlugin extends Plugin {
 		return this.barSurfaceNow;
 	}
 
+	/** Reads each .base once, then again when it changes. Nothing is written. */
+	private watchBases(): void {
+		const read = async (file: unknown): Promise<void> => {
+			if (!(file instanceof TFile) || file.extension !== 'base') return;
+			try {
+				if (!this.rvBases.note(file.path, await this.app.vault.cachedRead(file)) || this.unloaded) return;
+				if (this.app.workspace.getActiveFile()?.path === file.path) this.syncAppBarForFile(file);
+			} catch {
+				/* A file that cannot be read keeps the answer its name gives. */
+			}
+		};
+		for (const file of this.app.vault.getFiles()) void read(file);
+		this.registerEvent(this.app.vault.on('create', (file) => { void read(file); }));
+		this.registerEvent(this.app.vault.on('modify', (file) => { void read(file); }));
+		this.registerEvent(this.app.vault.on('rename', (file, old) => {
+			this.rvBases.forget(old);
+			void read(file);
+		}));
+		this.registerEvent(this.app.vault.on('delete', (file) => { this.rvBases.forget(file.path); }));
+	}
+
 	/** Hub, base, or note. A `.base` file is a base even when the map treats it as a hub swap. */
 	private surfaceForFile(file: TFile): BarSurface | null {
-		if ((file.extension ?? '').toLowerCase() === 'base') return 'base';
+		if ((file.extension ?? '').toLowerCase() === 'base') return this.rvBases.has(file.path) ? 'base' : null;
 		const data = this.noteFrontmatter(file.path);
 		if (isRvHubNote(data)) return 'hub';
 		if (isRvDashboardNote(data)) return 'note';
