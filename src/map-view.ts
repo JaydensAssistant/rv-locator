@@ -11,6 +11,7 @@ import { urgencyMark } from './scoring';
 import { homeBoxFromPoints, loadTileIndex, noteViewedTile, saveTileIndex, tileIsHome, tileKey, type TileRecord } from './tile-index';
 import { autoInk, paintUrgencyInk, parseCssColor, resolvePaintedColor } from './color-math';
 import { hostIsHidden } from './hub-cover';
+import { shellUnderPx } from './map-shell';
 import { LivePosition } from './live-position';
 import { requestLocationFix } from './location-fix';
 import type { RVLocatorSettings } from './types';
@@ -35,6 +36,7 @@ export interface MapHost {
 	/** Note/map split: open this RV in the note pane, not a new tab. */
 	openSplitNote?(path: string): void;
 	notifyMapCleared?(): void;
+	/** What a finger did to the map: moved it, used a pin or a button, or tapped plain map. */
 	hideSplitMap?(): void;
 	promptUrgencyMenu?(path: string, name: string, event: MouseEvent): void;
 	/** Paint the Glancable list card into the popup. False when that view is not mounted. */
@@ -53,10 +55,14 @@ export interface MapHost {
 	/** Keep the note-map distance in step with this map's GPS fix. */
 	rememberLiveFix?(fix: { lat: number; lon: number } | null): void;
 	tileCacheEpoch?: number;
-	attachMap?(canvas: { refresh(): void; reloadPins?(): void; focus(path: string | null, center: boolean, source?: 'follow' | 'card'): void }): () => void;
+	attachMap?(canvas: { refresh(): void; reloadPins?(): void; fullscreenChanged?(): void; releaseTouches?(): void; focus(path: string | null, center: boolean, source?: 'follow' | 'card'): void }): () => void;
 }
 
 const TILE = 256;
+/** What keeps its own tap on a full screen pin's card: the name, a date, the return line, a badge. The rest opens the visit. */
+const FULL_CARD_CONTROL = 'a, button, [role="link"], .is-action, .rv-locator-card-actions';
+/** Waits before a failed tile is asked for again. */
+const TILE_RETRY_MS = [2_000, 6_000, 15_000] as const;
 
 /**
  * Embedded OpenStreetMap raster map. No API key and no Geoapify basemap.
@@ -75,13 +81,20 @@ export class RvMapView extends ItemView {
 	private userCentered = false;
 	private drag: { x: number; y: number; lat: number; lon: number; moved: boolean } | null = null;
 	private press: { x: number; y: number } | null = null;
+	/** The last press began on the pin's card. */
+	private cardPressed = false;
 	private detachPress: (() => void) | null = null;
+	/** Forget every finger. Set while the stage is bound. */
+	private releaseTouches: (() => void) | null = null;
+	private paintQueued = 0;
+	private layoutQueued = false;
+	private tileRetries = new Map<string, number>();
+	private tileTimers = new Map<string, number>();
 	private selectedPath: string | null = null;
 	private detachMap: (() => void) | null = null;
 	private stageObserver: ResizeObserver | null = null;
 	/** True after a paint that used the stage's real box. A later 0-size paint keeps that frame. */
 	private laidOut = false;
-	private hideMapButton: HTMLElement | null = null;
 	private tileImgs = new Map<string, HTMLImageElement>();
 	private tileBacks = new Map<string, HTMLElement>();
 	private tileSrc = new Map<string, string>();
@@ -90,6 +103,10 @@ export class RvMapView extends ItemView {
 	private settleCx = 0;
 	private settleCy = 0;
 	private settleTile = 256;
+	/** The tiles the settle layer holds, so an unchanged set is moved, not cloned again. */
+	private settleKey = '';
+	private settleW = 0;
+	private settleH = 0;
 	private popupPanned = false;
 	private lastPlaced: { pin: MapPin; point: { x: number; y: number } }[] = [];
 	private tileIndex: TileRecord[] = loadTileIndex();
@@ -135,10 +152,19 @@ export class RvMapView extends ItemView {
 		this.press = null;
 		this.detachPress?.();
 		this.detachPress = null;
+		this.releaseTouches = null;
+		this.paintQueued = 0;
+		this.layoutQueued = false;
+		this.tileRetries = new Map();
+		this.tileTimers = new Map();
+		this.settleKey = '';
+		this.settleW = 0;
+		this.settleH = 0;
+		this.settleQueued = false;
+		this.laidOut = false;
 		this.selectedPath = null;
 		this.detachMap = null;
 		this.stageObserver = null;
-		this.hideMapButton = null;
 		this.tileImgs = new Map();
 		this.tileBacks = new Map();
 		this.tileSrc = new Map();
@@ -182,16 +208,17 @@ export class RvMapView extends ItemView {
 		this.stage = this.contentEl.createDiv('rv-map-stage');
 		this.stage.dataset.ignoreSwipe = 'true';
 		const bar = this.stage.createDiv('rv-map-bar');
+		// The glass classes are a phone comparison (styles.css). They do nothing off the iPhone.
 		const fullscreen = bar.createEl('button', {
-			cls: 'rv-map-fullscreen',
+			cls: 'rv-map-fullscreen rv-glass-a',
 			attr: { type: 'button', 'aria-label': 'Full screen' },
 		});
 		armIconTooltip(fullscreen, 'Full screen');
 		setIcon(fullscreen, 'expand');
-		const locate = bar.createEl('button', { attr: { type: 'button', 'aria-label': 'My location' } });
+		const locate = bar.createEl('button', { cls: 'rv-glass-b', attr: { type: 'button', 'aria-label': 'My location' } });
 		armIconTooltip(locate, 'My location');
 		setIcon(locate, 'locate');
-		const fit = bar.createEl('button', { attr: { type: 'button', 'aria-label': 'Show all' } });
+		const fit = bar.createEl('button', { cls: 'rv-glass-c', attr: { type: 'button', 'aria-label': 'Show all' } });
 		armIconTooltip(fit, 'Show all');
 		setIcon(fit, 'maximize');
 		fullscreen.addEventListener('click', () => {
@@ -200,14 +227,14 @@ export class RvMapView extends ItemView {
 		locate.addEventListener('click', () => this.locateMe());
 		fit.addEventListener('click', () => this.fitAll());
 		const hide = bar.createEl('button', {
-			cls: 'rv-map-hide',
+			cls: 'rv-map-hide rv-glass-b',
 			attr: { type: 'button', 'aria-label': 'Hide map' },
 		});
 		armIconTooltip(hide, 'Hide map');
 		setIcon(hide, 'chevron-down');
 		hide.addEventListener('click', () => this.host.hideSplitMap?.());
-		this.hideMapButton = hide;
 		this.pinLayer = this.stage.createDiv('rv-map-pins');
+		this.stage.createDiv({ cls: 'rv-map-unavailable', text: 'Map unavailable. Check your connection.' });
 		const scale = this.stage.createDiv('rv-map-scale');
 		this.scaleBarEl = scale.createSpan('rv-map-scale-bar');
 		this.scaleEl = scale.createSpan({ cls: 'rv-map-scale-label', text: '' });
@@ -236,6 +263,12 @@ export class RvMapView extends ItemView {
 		this.detachMap = this.host.attachMap?.({
 			refresh: () => { this.recenter(); },
 			reloadPins: () => { this.reloadPins(); },
+			releaseTouches: () => { this.releaseTouches?.(); },
+			fullscreenChanged: () => {
+				this.releaseTouches?.();
+				this.syncFullscreen();
+				this.repaintAfterLayout();
+			},
 			focus: (path, center, source) => { this.focusPath(path, center, source); },
 		}) ?? null;
 	}
@@ -245,6 +278,10 @@ export class RvMapView extends ItemView {
 		this.position = null;
 		this.detachPress?.();
 		this.detachPress = null;
+		this.releaseTouches = null;
+		this.dropQueuedPaint();
+		for (const timer of this.tileTimers.values()) window.clearTimeout(timer);
+		this.tileTimers.clear();
 		this.detachMap?.();
 		this.detachMap = null;
 		this.cancelPinScan?.();
@@ -341,7 +378,10 @@ export class RvMapView extends ItemView {
 
 	/** Layout from the fullscreen class is not settled on the same turn. */
 	private repaintAfterLayout(): void {
+		if (this.layoutQueued) return;
+		this.layoutQueued = true;
 		const paint = (): void => {
+			this.layoutQueued = false;
 			this.keepSplitMapFrame();
 			this.paint();
 		};
@@ -371,12 +411,11 @@ export class RvMapView extends ItemView {
 		this.contentEl.toggleClass('is-fullscreen', on);
 		const button = this.contentEl.querySelector('.rv-map-fullscreen');
 		if (!(button instanceof HTMLElement)) return;
-		const label = on ? 'Back to Hub' : 'Full screen';
+		const label = on ? 'Exit full screen' : 'Full screen';
 		button.setAttr('aria-label', label);
 		armIconTooltip(button, label);
 		button.empty();
-		setIcon(button, on ? 'arrow-left' : 'expand');
-		this.hideMapButton?.toggleClass('is-hidden', on);
+		setIcon(button, on ? 'shrink' : 'expand');
 	}
 
 	/** Snooze and priority change the pin color without moving the camera. */
@@ -404,7 +443,7 @@ export class RvMapView extends ItemView {
 		const win = this.stage?.ownerDocument.defaultView;
 		const run = (): void => {
 			this.settleQueued = false;
-			this.invalidateSize();
+			this.keepSplitMapFrame();
 			this.paint();
 		};
 		if (win?.requestAnimationFrame) win.requestAnimationFrame(() => { win.requestAnimationFrame(run); });
@@ -453,15 +492,41 @@ export class RvMapView extends ItemView {
 		const pointers = new Map<number, { x: number; y: number }>();
 		let pinchZoom: number | null = null;
 		let pinchDistance = 0;
+		/** Two fingers were down since the last first finger. The lift that ends it is not a tap. */
+		let pinched = false;
+		const forget = (): void => {
+			pointers.clear();
+			this.drag = null;
+			this.press = null;
+			pinchZoom = null;
+			pinchDistance = 0;
+			pinched = false;
+			stage.removeClass('is-grabbing');
+		};
+		this.releaseTouches = forget;
+		/** One finger is up. A pinch that keeps a finger goes on as a pan from there. */
+		const lift = (event: PointerEvent): void => {
+			if (!pointers.delete(event.pointerId) || pointers.size >= 2) return;
+			pinchZoom = null;
+			pinchDistance = 0;
+			const left = [...pointers.values()][0];
+			if (left && pinched) this.drag = { x: left.x, y: left.y, lat: this.centerLat, lon: this.centerLon, moved: true };
+		};
 		const onControl = (event: Event): boolean => event.target instanceof Element
 			&& event.target.closest('.rv-map-pin, .rv-map-card, .rv-map-cluster, .rv-map-bar, .rv-map-credit, .rv-map-scale') != null;
 		stage.addEventListener('pointerdown', (event) => {
+			this.cardPressed = event.target instanceof Element && event.target.closest('.rv-map-card') != null;
+		}, true);
+		stage.addEventListener('pointerdown', (event) => {
 			if (event.button > 0) return;
+			// The first finger of a touch. Any finger still listed never told us it left.
+			if (event.isPrimary) forget();
 			this.press = { x: event.clientX, y: event.clientY };
 			if (onControl(event)) return;
 			pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 			if (pointers.size >= 2) {
 				this.drag = null;
+				pinched = true;
 				pinchZoom = this.zoom;
 				pinchDistance = pointerSpan(pointers);
 				return;
@@ -488,13 +553,14 @@ export class RvMapView extends ItemView {
 			const startY = latToTileY(this.drag.lat, this.zoom);
 			const nextY = startY - dy / TILE;
 			this.centerLat = tileYToLat(nextY, this.zoom);
-			this.paint();
+			this.queuePaint();
 		});
 		stage.addEventListener('pointerup', (event) => {
-			pointers.delete(event.pointerId);
-			if (pointers.size < 2) {
-				pinchZoom = null;
-				pinchDistance = 0;
+			lift(event);
+			if (pointers.size > 0) return;
+			if (pinched) {
+				forget();
+				return;
 			}
 			const drag = this.drag;
 			this.drag = null;
@@ -521,18 +587,13 @@ export class RvMapView extends ItemView {
 			this.host.notifyMapCleared?.();
 			this.paint();
 		});
-		stage.addEventListener('pointercancel', () => {
-			this.drag = null;
-			this.press = null;
-			pointers.clear();
-			pinchZoom = null;
-			stage.removeClass('is-grabbing');
-		});
+		stage.addEventListener('pointercancel', forget);
 		const view = stage.ownerDocument.defaultView;
 		const onWindowUp = (event: PointerEvent): void => {
+			lift(event);
 			const press = this.press;
 			this.press = null;
-			if (!press || event.button > 0) return;
+			if (!press || pinched || event.button > 0) return;
 			if (!mapPressIsClick(event.clientX - press.x, event.clientY - press.y, 8)) return;
 			const hit = this.pinHitAt(event.clientX, event.clientY, event.target);
 			if (!hit || !this.pinLayer || !this.pinTapZooms(hit.pin)) return;
@@ -547,8 +608,21 @@ export class RvMapView extends ItemView {
 			const zed = Math.floor(this.zoom);
 			this.setZoom(zoomToRevealPin(zed), true);
 		};
+		/** iOS can end a touch somewhere else, or only cancel it. */
+		const onWindowCancel = (event: PointerEvent): void => { if (pointers.has(event.pointerId)) forget(); };
+		const doc = stage.ownerDocument;
+		const onHide = (): void => { if (doc.hidden) forget(); };
 		view?.addEventListener('pointerup', onWindowUp, true);
-		this.detachPress = () => view?.removeEventListener('pointerup', onWindowUp, true);
+		view?.addEventListener('pointercancel', onWindowCancel, true);
+		const onOnline = (): void => { this.reloadFailedTiles(); };
+		doc.addEventListener('visibilitychange', onHide);
+		view?.addEventListener('online', onOnline);
+		this.detachPress = () => {
+			view?.removeEventListener('pointerup', onWindowUp, true);
+			view?.removeEventListener('pointercancel', onWindowCancel, true);
+			doc.removeEventListener('visibilitychange', onHide);
+			view?.removeEventListener('online', onOnline);
+		};
 		stage.addEventListener('dblclick', (event) => {
 			if (onControl(event)) return;
 			event.preventDefault();
@@ -572,7 +646,7 @@ export class RvMapView extends ItemView {
 				this.centerLon -= (event.deltaX / scale) * 360;
 				const y = latToTileY(this.centerLat, this.zoom) + event.deltaY / TILE;
 				this.centerLat = tileYToLat(y, this.zoom);
-				this.paint();
+				this.queuePaint();
 				return;
 			}
 			if (pinch) this.setZoom(this.zoom - event.deltaY * 0.01, false);
@@ -583,10 +657,33 @@ export class RvMapView extends ItemView {
 	private setZoom(zoom: number, whole = true): void {
 		const next = whole ? Math.round(zoom) : zoom;
 		this.zoom = Math.max(3, Math.min(18, next));
-		this.paint();
+		// Whole steps are single taps and keys. A pinch sends many events a frame.
+		if (whole) this.paint();
+		else this.queuePaint();
+	}
+
+	/** For a drag, a pinch, and a scroll. The frame is painted once, however many events it had. */
+	private queuePaint(): void {
+		if (this.paintQueued) return;
+		const view = this.stage?.ownerDocument.defaultView;
+		if (!view?.requestAnimationFrame) {
+			this.paint();
+			return;
+		}
+		this.paintQueued = view.requestAnimationFrame(() => {
+			this.paintQueued = 0;
+			this.paint();
+		});
+	}
+
+	private dropQueuedPaint(): void {
+		if (!this.paintQueued) return;
+		this.stage?.ownerDocument.defaultView?.cancelAnimationFrame?.(this.paintQueued);
+		this.paintQueued = 0;
 	}
 
 	private paint(): void {
+		this.dropQueuedPaint();
 		const stage = this.stage;
 		const pins = this.pinLayer;
 		if (!stage || !pins) return;
@@ -594,14 +691,16 @@ export class RvMapView extends ItemView {
 		if (!box) return;
 		this.laidOut = stage.clientWidth >= 2 && stage.clientHeight >= 2;
 		const width = box.width;
-		const height = box.height;
+		// A split map runs on behind the iPhone navigation. It centers on the part above that.
+		const below = this.isFullscreen() ? 0 : Math.min(shellUnderPx(stage), Math.max(0, box.height - 2));
+		const height = box.height - below;
 		const z = Math.floor(this.zoom);
 		const frac = 2 ** (this.zoom - z);
 		const scale = 2 ** z;
 		const cx = lonToTileX(this.centerLon, z);
 		const cy = latToTileY(this.centerLat, z);
 		const tilePx = TILE * frac;
-		this.paintTiles(stage, pins, width, height, z, scale, cx, cy, tilePx);
+		this.paintTiles(stage, pins, width, height, below, z, scale, cx, cy, tilePx);
 		pins.empty();
 		const cxF = cx * frac;
 		const cyF = cy * frac;
@@ -658,6 +757,7 @@ export class RvMapView extends ItemView {
 		pins: HTMLElement,
 		width: number,
 		height: number,
+		below: number,
 		z: number,
 		scale: number,
 		cx: number,
@@ -673,14 +773,14 @@ export class RvMapView extends ItemView {
 		const left = Math.floor(cx - width / 2 / tilePx) - buffer;
 		const right = Math.floor(cx + width / 2 / tilePx) + buffer;
 		const top = Math.floor(cy - height / 2 / tilePx) - buffer;
-		const bottom = Math.floor(cy + height / 2 / tilePx) + buffer;
+		const bottom = Math.floor(cy + (height / 2 + below) / tilePx) + buffer;
 		const needed = new Set<string>();
 		const visible = new Set<string>();
 		const box = homeBoxFromPoints(this.pins);
 		const viewLeft = Math.floor(cx - width / 2 / tilePx);
 		const viewRight = Math.floor(cx + width / 2 / tilePx);
 		const viewTop = Math.floor(cy - height / 2 / tilePx);
-		const viewBottom = Math.floor(cy + height / 2 / tilePx);
+		const viewBottom = Math.floor(cy + (height / 2 + below) / tilePx);
 		for (let x = left; x <= right; x += 1) {
 			for (let y = top; y <= bottom; y += 1) {
 				if (y < 0 || y >= scale) continue;
@@ -696,6 +796,8 @@ export class RvMapView extends ItemView {
 					img.alt = '';
 					img.addEventListener('load', () => {
 						if (!img || img.naturalWidth <= 0) return;
+						this.tileRetries.delete(key);
+						delete img.dataset.rvFailed;
 						img.classList.add('is-ready');
 						img.classList.remove('is-holding');
 						this.tileSrc.set(key, img.currentSrc || img.src);
@@ -708,7 +810,9 @@ export class RvMapView extends ItemView {
 						saveTileIndex(this.tileIndex);
 						this.settleFrame();
 					});
-					img.src = `https://tile.openstreetmap.org/${z}/${wrapped}/${y}.png`;
+					const src = `https://tile.openstreetmap.org/${z}/${wrapped}/${y}.png`;
+					img.addEventListener('error', () => { this.retryTile(key, src); });
+					img.src = src;
 					this.tileImgs.set(key, img);
 					stage.insertBefore(img, pins);
 				}
@@ -734,16 +838,55 @@ export class RvMapView extends ItemView {
 			}
 		}
 		const visibleReady = [...visible].every((key) => tileReady(this.tileImgs.get(key)));
-		this.syncTileSettle(stage, pins, z, cx, cy, tilePx, visibleReady);
+		this.syncTileSettle(stage, pins, width, height, z, cx, cy, tilePx, visibleReady);
+		stage.classList.toggle('is-map-unavailable', visible.size > 0 && ![...visible].some((key) => tileReady(this.tileImgs.get(key))) && [...visible].some((key) => this.tileImgs.get(key)?.dataset.rvFailed === '1'));
 		if (!visibleReady) return;
 		for (const [key, img] of this.tileImgs) {
 			if (needed.has(key)) continue;
+			this.dropTileRetry(key);
 			img.remove();
 			this.tileImgs.delete(key);
 			const back = this.tileBacks.get(key);
 			back?.remove();
 			this.tileBacks.delete(key);
 		}
+	}
+
+	/** A tile that failed is asked for again, a few times and further apart. After that it waits for the network. */
+	private retryTile(key: string, src: string): void {
+		const view = this.stage?.ownerDocument.defaultView;
+		const img = this.tileImgs.get(key);
+		if (!view || !img || this.tileTimers.has(key)) return;
+		const tries = this.tileRetries.get(key) ?? 0;
+		const wait = TILE_RETRY_MS[tries];
+		if (wait == null) {
+			img.dataset.rvFailed = '1';
+			this.queuePaint();
+			return;
+		}
+		this.tileRetries.set(key, tries + 1);
+		this.tileTimers.set(key, view.setTimeout(() => {
+			this.tileTimers.delete(key);
+			if (this.tileImgs.get(key) === img && this.stage?.isConnected) img.src = src;
+		}, wait));
+	}
+
+	private dropTileRetry(key: string): void {
+		const timer = this.tileTimers.get(key);
+		if (timer != null) window.clearTimeout(timer);
+		this.tileTimers.delete(key);
+		this.tileRetries.delete(key);
+	}
+
+	/** The network is back. Every tile that gave up starts over. */
+	private reloadFailedTiles(): void {
+		for (const [key, img] of this.tileImgs) {
+			if (tileReady(img) || (this.tileRetries.get(key) ?? 0) === 0) continue;
+			this.dropTileRetry(key);
+			delete img.dataset.rvFailed;
+			img.src = img.getAttribute('src') ?? '';
+		}
+		this.queuePaint();
 	}
 
 	/**
@@ -774,6 +917,8 @@ export class RvMapView extends ItemView {
 	private syncTileSettle(
 		stage: HTMLElement,
 		pins: HTMLElement,
+		width: number,
+		height: number,
 		z: number,
 		cx: number,
 		cy: number,
@@ -788,7 +933,17 @@ export class RvMapView extends ItemView {
 		}
 		const hold = this.settleEl;
 		if (!hold) return;
+		const dw = (width - this.settleW) / 2;
+		const dh = (height - this.settleH) / 2;
 		if (visibleReady) {
+			const key = `${tilePx}|${[...this.tileImgs].filter(([, img]) => tileReady(img)).map(([name]) => name).join()}`;
+			if (key === this.settleKey && this.settleZ === z) {
+				hold.style.transform = `translate(${(this.settleCx - cx) * tilePx + dw}px, ${(this.settleCy - cy) * tilePx + dh}px)`;
+				return;
+			}
+			this.settleKey = key;
+			this.settleW = width;
+			this.settleH = height;
 			hold.replaceChildren();
 			this.settleZ = z;
 			this.settleCx = cx;
@@ -810,8 +965,8 @@ export class RvMapView extends ItemView {
 			return;
 		}
 		if (this.settleZ === z) {
-			const dx = (this.settleCx - cx) * tilePx;
-			const dy = (this.settleCy - cy) * tilePx;
+			const dx = (this.settleCx - cx) * tilePx + dw;
+			const dy = (this.settleCy - cy) * tilePx + dh;
 			hold.style.transform = `translate(${dx}px, ${dy}px)`;
 			return;
 		}
@@ -833,6 +988,9 @@ export class RvMapView extends ItemView {
 			hold.appendChild(clone);
 		}
 		if (hold.childElementCount === 0) return;
+		this.settleKey = '';
+		this.settleW = this.stage?.clientWidth ?? 0;
+		this.settleH = this.stage ? this.stage.clientHeight - (this.isFullscreen() ? 0 : shellUnderPx(this.stage)) : 0;
 		this.settleZ = z;
 		this.settleCx = cx;
 		this.settleCy = cy;
@@ -1096,6 +1254,16 @@ export class RvMapView extends ItemView {
 		shell.style.top = `${Math.round(origin.top)}px`;
 		shell.style.zIndex = String(pinUrgencyZ(pin.urgency, true) + 1);
 		shell.addEventListener('click', (event) => {
+			// The pin's own tap ends in a click where the card has just appeared. It is not a tap on the card.
+			const stray = event.detail > 0 && !this.cardPressed;
+			const control = event.target instanceof Element && event.target.closest(FULL_CARD_CONTROL) != null;
+			if (!stray && control) return;
+			event.preventDefault();
+			event.stopPropagation();
+			// In the list, a blank tap or the address finds the pin. Here that is done, so the card opens its visit.
+			if (!stray) this.host.openMapNote(pin.path);
+		}, true);
+		shell.addEventListener('click', (event) => {
 			event.stopPropagation();
 		});
 		this.host.rememberLiveFix?.(this.user);
@@ -1128,8 +1296,9 @@ export class RvMapView extends ItemView {
 			shell.style.top = `${Math.round(fitted.top)}px`;
 			placeShell();
 		};
+		// Now, from the real height. Waiting a frame showed every repaint of the card in the wrong place first.
+		nudge();
 		if (typeof requestAnimationFrame === 'function') requestAnimationFrame(nudge);
-		else nudge();
 	}
 
 	/**
@@ -1154,7 +1323,6 @@ export class RvMapView extends ItemView {
 		paintUrgencyInk(card, pin.color);
 		card.style.setProperty('--rv-badge-count', '3');
 		card.style.setProperty('--rv-font-scale', '1');
-		card.style.setProperty('--rv-icon-scale', '1.2');
 		const openNote = (): void => { this.host.openMapNote(pin.path); };
 		const name = card.createDiv('rv-locator-card-name');
 		const link = name.createEl('a', {

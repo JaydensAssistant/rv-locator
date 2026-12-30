@@ -7,12 +7,7 @@ import { createCompanionPromptGate } from '../src/companion-prompt';
 import { appendCompanionTaken, companionChoices, companionFrontmatterBlock, companionRecency, formatStoredCompanion, matchingCompanion, recentCompanionNames, RECENT_COMPANION_LIMIT, stabilizeCompanionFrontmatter } from '../src/companions';
 import { CampaignModal } from '../src/campaign-modal';
 import { CompanionSuggestModal } from '../src/modals';
-import { DEFAULT_HOME_LOG_TEMPLATE_FILE, EXTRAS_MAX_FILE_BYTES, EXTRAS_SYNC_FILES, EXTRAS_SYNC_REF, LEGACY_HOME_LOG_TEMPLATE_FILE, NEW_RV_TEMPLATE_REPO, assertExtrasDownloadUrl, downloadExtras, extrasDestinations, extrasFileUrl, extrasRedirectUrl, isAllowlistedExtrasPath, pathInsideFolder, planExtrasWrite, resolveTemplatePath, rewriteNewRvTemplate, safeTemplateFileName, safeVaultFolder, sha256Hex } from '../src/extras-sync';
-import { applyTemplateSettingChange, planTemplateRename, rewriteTemplateFilePaths, type TemplateRenameVault } from '../src/template-rename';
-import { requiredSetupGaps, setupChecklist, shouldPersistSetupWizardCompleted, shouldShowSetupNudge, type SetupSnapshot } from '../src/setup-check';
-import { SetupWizardModal, shouldAutoOpenSetupWizard } from '../src/setup-wizard';
 import { GLANCABLE_CARD_LINES, glancableLineId } from '../src/glancable-lines';
-import { DEFAULT_NEW_RV_TEMPLATE, newRvLaunchError, newRvTemplateCandidates } from '../src/new-rv-launch';
 import { displayCity, parseDisplayAddress } from '../src/address-display';
 import { DISTANCE_COLUMN_ID, GEOCODE_ENDPOINT, GEOAPIFY_ATTRIBUTION, OSM_ATTRIBUTION, PRIVACY_NOTICE } from '../src/constants';
 import { getCached, rememberResults, trimCache } from '../src/cache';
@@ -178,8 +173,6 @@ describe('privacy', () => {
 		};
 		const settings: RVLocatorSettings = {
 			...DEFAULT_SETTINGS,
-			cityProperty: 'City',
-			countyProperty: '',
 		};
 		applyGeocodeHit(frontmatter, hit, settings);
 		assert.equal(frontmatter.Name, 'Travis');
@@ -407,7 +400,6 @@ describe('distance and dates', () => {
 		assert.equal(scrambled[scrambled.indexOf('note.Last Attempted') + 1], 'note.Met');
 		assert.equal(scrambled[scrambled.length - 1], 'note.Taken');
 		assert.deepEqual(SORT_PRESETS.map((preset) => preset.id), [
-			'ideality',
 			'urgency',
 			'distance',
 			'priority',
@@ -418,15 +410,15 @@ describe('distance and dates', () => {
 		]);
 		assert.deepEqual(
 			SORT_PRESETS.map((preset) => sortPresetChipLabel(preset, null)),
-			['Ideality (beta) · high', 'Urgency · high', 'Nearest', 'Priority · high', 'Spoke · oldest', 'Attempted · oldest', 'Met · newest', 'City · nearest'],
+			['Urgency · high', 'Nearest', 'Priority · high', 'Spoke · oldest', 'Attempted · oldest', 'Met · newest', 'City · nearest'],
 		);
 		assert.deepEqual(
 			SORT_PRESETS.map((preset) => sortPresetChipLabel(preset, preset.defaultDirection === 'ASC' ? 'DESC' : 'ASC')),
-			['Ideality (beta) · low', 'Urgency · low', 'Furthest', 'Priority · low', 'Spoke · newest', 'Attempted · newest', 'Met · oldest', 'City · furthest'],
+			['Urgency · low', 'Furthest', 'Priority · low', 'Spoke · newest', 'Attempted · newest', 'Met · oldest', 'City · furthest'],
 		);
 		assert.deepEqual(
 			SORT_PRESETS.map((preset) => sortPresetShortLabel(preset)),
-			['Score', 'Urgent', 'Near', 'Priority', 'Oldest', 'Tries', 'Met', 'City'],
+			['Urgent', 'Near', 'Priority', 'Oldest', 'Tries', 'Met', 'City'],
 		);
 		assert.equal(sortDirectionArrow('ASC'), 'arrow-up');
 		assert.equal(sortDirectionArrow('DESC'), 'arrow-down');
@@ -718,7 +710,7 @@ describe('successful visits', () => {
 			Location: ['28.5', '-81.3'],
 			'Map Link': googleMapsAddressLink('20 Oak St', 'Orlando'),
 		};
-		const countySettings = mergeSettings({ countyProperty: 'County' });
+		const countySettings = mergeSettings({ countyProperty: 'County' } as never);
 		applyGeocodeHit(stale, {
 			lat: 28.69,
 			lon: -81.51,
@@ -727,7 +719,7 @@ describe('successful visits', () => {
 		}, countySettings);
 		assert.equal(stale.Address, '20 Oak St');
 		assert.equal(stale.City, 'Apopka');
-		assert.equal('County' in stale, false);
+		assert.equal(stale.County, 'Orange County', 'only City is written; other place properties are left alone');
 		assert.deepEqual(stale.Location, locationPair({ lat: 28.69, lon: -81.51 }));
 		assert.equal(stale['Map Link'], googleMapsAddressLink('20 Oak St', 'Apopka'));
 		assert.equal(String(stale['Map Link']).includes('Orlando'), false);
@@ -745,7 +737,7 @@ describe('successful visits', () => {
 		}, countySettings);
 		assert.equal(cleared.Address, '20 Oak St');
 		assert.equal('City' in cleared, false);
-		assert.equal('County' in cleared, false);
+		assert.equal(cleared.County, 'Orange County');
 		assert.equal(String(cleared['Map Link']).includes('Orlando'), false);
 		const body = '> **Address:** `INPUT[text:Address]` [🗺️](https://www.google.com/maps/search/?api=1&query=old)\n';
 		const refreshed = refreshBodyMapLink(body, String(stale['Map Link']));
@@ -790,25 +782,17 @@ describe('settings', () => {
 		assert.deepEqual(mergeSettings({ homeCounties: parseHomeCountyLines('Orange County\norange\nLake') }).homeCounties, ['Orange County', 'Lake']);
 		assert.equal(merged.locationProperty, 'Location');
 		assert.equal(merged.mapLinkProperty, 'Map Link');
-		assert.equal(merged.cityProperty, '');
+		const renamed = mergeSettings({ addressProperty: 'Street', locationProperty: 'Spot', mapLinkProperty: 'Link' });
+		assert.deepEqual([renamed.addressProperty, renamed.locationProperty, renamed.mapLinkProperty], ['Address', 'Location', 'Map Link']);
 		assert.equal(merged.defaultNewRvPriority, 4);
-		assert.equal(merged.newRvTemplateFile, '99 New RV.md');
-		assert.equal(merged.homeLogTemplateFile, '99 RV Log Home.md');
-		assert.equal(merged.missLogTemplateFile, '99 RV Log Miss.md');
 		assert.equal(merged.setupWizardCompleted, false);
 		assert.equal(merged.setupIncompleteNudgeDismissed, false);
 		const tuned = mergeSettings({
 			defaultNewRvPriority: 0,
-			newRvTemplateFile: 'Custom New.md',
-			homeLogTemplateFile: 'Home.md',
-			missLogTemplateFile: 'Miss.md',
 			setupWizardCompleted: true,
 			setupIncompleteNudgeDismissed: true,
 		});
 		assert.equal(tuned.defaultNewRvPriority, 0);
-		assert.equal(tuned.newRvTemplateFile, 'Custom New.md');
-		assert.equal(tuned.homeLogTemplateFile, 'Home.md');
-		assert.equal(tuned.missLogTemplateFile, 'Miss.md');
 		assert.equal(tuned.setupWizardCompleted, true);
 		assert.equal(tuned.setupIncompleteNudgeDismissed, true);
 		const ignored = mergeSettings({ setupIncompleteNudgeDismissed: true, setupWizardCompleted: false });
@@ -816,29 +800,12 @@ describe('settings', () => {
 		assert.equal(ignored.setupWizardCompleted, false);
 		const rejected = mergeSettings({
 			defaultNewRvPriority: 9,
-			newRvTemplateFile: '../nope.md',
-			homeLogTemplateFile: 'notes.txt',
 			setupWizardCompleted: false,
 		});
 		assert.equal(rejected.defaultNewRvPriority, 4);
 		const droppedCompanionLink = mergeSettings(JSON.parse('{"linkCompanionsToNotes":true,"defaultNewRvPriority":1}') as never);
 		assert.equal(droppedCompanionLink.defaultNewRvPriority, 1);
 		assert.equal('linkCompanionsToNotes' in droppedCompanionLink, false);
-		assert.equal(rejected.newRvTemplateFile, '99 New RV.md');
-		assert.equal(rejected.homeLogTemplateFile, '99 RV Log Home.md');
-		assert.equal(mergeSettings({ newRvTemplateFile: 'a<b>.md' }).newRvTemplateFile, '99 New RV.md');
-		assert.equal(mergeSettings({ newRvTemplateFile: 'bad\\name.md' }).newRvTemplateFile, '99 New RV.md');
-		assert.equal(mergeSettings({ newRvTemplateFile: '/tmp/Home.md' }).newRvTemplateFile, '99 New RV.md');
-		assert.equal(safeTemplateFileName('New RV.md', '99 New RV.md'), 'New RV.md');
-		assert.equal(safeTemplateFileName('notes.txt', '99 New RV.md'), '99 New RV.md');
-		assert.equal(safeVaultFolder('+/Templates', 'Templates'), '+/Templates');
-		assert.equal(safeVaultFolder('Ministry/Templates', 'Templates'), 'Ministry/Templates');
-		assert.equal(safeVaultFolder('~/Templates', 'Templates'), 'Templates');
-		assert.equal(safeVaultFolder('..\\nope', 'Templates'), 'Templates');
-		assert.equal(safeVaultFolder('C:/Templates', 'Templates'), 'Templates');
-		assert.equal(pathInsideFolder('+/Templates', '+/Templates/99 New RV.md'), true);
-		assert.equal(pathInsideFolder('Templates', 'Templates/../data.json'), false);
-		assert.equal(pathInsideFolder('Templates', 'TemplatesExtra/99 New RV.md'), false);
 		assert.equal(mergeSettings({ defaultNewRvPriority: '5' }).defaultNewRvPriority, 5);
 		assert.equal(mergeSettings({ defaultNewRvPriority: 1.5 }).defaultNewRvPriority, 4);
 		assert.deepEqual(merged.datePropertiesForWeekday, ['Last Spoke', 'Met', 'Last Attempted']);
@@ -847,7 +814,7 @@ describe('settings', () => {
 		const saved = mergeSettings({ datePropertiesForWeekday: ['Last Spoke', 'Met'] });
 		assert.deepEqual(saved.datePropertiesForWeekday, ['Last Spoke', 'Met', 'Last Attempted']);
 		const cleared = mergeSettings({ datePropertiesForWeekday: [] });
-		assert.deepEqual(cleared.datePropertiesForWeekday, []);
+		assert.deepEqual(cleared.datePropertiesForWeekday, ['Last Spoke', 'Met', 'Last Attempted']);
 		assert.deepEqual(sanitizeNearbySort(undefined), { property: DISTANCE_COLUMN_ID, direction: 'ASC' });
 		assert.deepEqual(sanitizeNearbySort({ property: 'note.Priority', direction: 'DESC' }), {
 			property: 'note.Priority',
@@ -947,9 +914,8 @@ describe('home base pick', () => {
 		assert.equal(listedUsCounties('citrus').includes('Citrus County, FL'), true);
 		assert.equal(listedUsCounties('marion').includes('Marion County, FL'), true);
 		assert.deepEqual(mergeSettings({ homeCounties: ['Citrus County, FL\nMarion County, FL'] }).homeCounties, ['Citrus County, FL', 'Marion County, FL']);
-		const blocked = { ...DEFAULT_SETTINGS, countyProperty: 'Address' };
 		const frontmatter: Record<string, unknown> = { Address: 'keep me' };
-		applyGeocodeHit(frontmatter, maple, blocked);
+		applyGeocodeHit(frontmatter, maple, DEFAULT_SETTINGS);
 		assert.equal(frontmatter.Address, 'keep me');
 		assert.deepEqual(frontmatter.Location, ['1', '2']);
 	});
@@ -1266,436 +1232,6 @@ function activeRow(id: string, priority: number, lastSpoke: string, name: string
 			'file.name': { kind: 'text' as const, value: name },
 		},
 	};
-}
-
-describe('new RV launch', () => {
-	it('uses the configured name under Templater’s folder, then older names', () => {
-		assert.equal(DEFAULT_NEW_RV_TEMPLATE, 'Templates/99 New RV.md');
-		assert.deepEqual(newRvTemplateCandidates('Templates'), [
-			'Templates/99 New RV.md',
-			'Templates/New RV.md',
-		]);
-		assert.deepEqual(newRvTemplateCandidates('Ministry/Templates', '99 New RV.md'), [
-			'Ministry/Templates/99 New RV.md',
-			'Ministry/Templates/New RV.md',
-			'Templates/99 New RV.md',
-			'Templates/New RV.md',
-		]);
-		assert.deepEqual(newRvTemplateCandidates('Ministry/Templates', 'New RV.md'), [
-			'Ministry/Templates/New RV.md',
-			'Templates/New RV.md',
-		]);
-		assert.deepEqual(newRvTemplateCandidates('../secret'), [
-			'Templates/99 New RV.md',
-			'Templates/New RV.md',
-		]);
-		assert.deepEqual(newRvTemplateCandidates(''), [
-			'Templates/99 New RV.md',
-			'Templates/New RV.md',
-		]);
-		assert.equal(newRvLaunchError(false, false, [DEFAULT_NEW_RV_TEMPLATE])?.includes('Templater is not enabled'), true);
-		assert.equal(newRvLaunchError(true, false, [DEFAULT_NEW_RV_TEMPLATE])?.includes(DEFAULT_NEW_RV_TEMPLATE), true);
-		assert.equal(newRvLaunchError(true, true, [DEFAULT_NEW_RV_TEMPLATE]), null);
-	});
-});
-
-describe('extras sync', () => {
-	it('downloads only pinned allowlisted paths and skips silent overwrite', async () => {
-		const manifest = JSON.parse(readFileSync('manifest.json', 'utf8')) as { version: string };
-		assert.equal(EXTRAS_SYNC_REF, `v${manifest.version}`);
-		assert.equal(EXTRAS_SYNC_REF, 'v1.3.5');
-		assert.equal(EXTRAS_SYNC_FILES.some((file) => file.repo.endsWith('NEW-RV-GEOCODE.md')), false);
-		assert.equal(EXTRAS_SYNC_FILES.some((file) => file.repo.endsWith('RV-LOG-BUTTONS-TEMPLATER.md')), false);
-		assert.equal(EXTRAS_SYNC_FILES.some((file) => file.repo.endsWith('.css')), false);
-		assert.throws(() => extrasFileUrl('extras/templater-metabind/newRv.js', 'unstable'));
-		assert.throws(() => extrasFileUrl('extras/templater-metabind/newRv.js', 'main'));
-		assert.throws(() => assertExtrasDownloadUrl('http://raw.githubusercontent.com/JaydensAssistant/rv-locator/v1.2.2/Scripts/newRv.js'));
-		assert.throws(() => assertExtrasDownloadUrl('https://evil.example/JaydensAssistant/rv-locator/v1.2.2/Scripts/newRv.js'));
-		assert.throws(() => assertExtrasDownloadUrl('https://raw.githubusercontent.com/JaydensAssistant/rv-locator/unstable/Scripts/newRv.js'));
-		assert.throws(() => extrasRedirectUrl(
-			'https://raw.githubusercontent.com/JaydensAssistant/rv-locator/v1.2.2/Scripts/newRv.js',
-			'https://objects.githubusercontent.com/JaydensAssistant/rv-locator/v1.2.2/Scripts/newRv.js',
-		));
-		const configDir = '.obsidian';
-		assert.equal(isAllowlistedExtrasPath('Templates/99 New RV.md', configDir), true);
-		assert.equal(isAllowlistedExtrasPath('Templates/New RV.md', configDir), false);
-		assert.equal(isAllowlistedExtrasPath('Templates/NEW-RV-GEOCODE.md', configDir), false);
-		assert.equal(isAllowlistedExtrasPath(`${configDir}/snippets/rv-dashboard.css`, configDir), false);
-		assert.equal(isAllowlistedExtrasPath(`${configDir}/plugins/rv-locator/data.json`, configDir), false);
-		assert.equal(isAllowlistedExtrasPath(`${configDir}/plugins/rv-locator/main.js`, configDir), false);
-		assert.equal(isAllowlistedExtrasPath('Templates/../data.json', configDir), false);
-		assert.equal(isAllowlistedExtrasPath('/etc/passwd', configDir), false);
-		assert.equal(isAllowlistedExtrasPath('Scripts/newRv.js', configDir), true);
-		assert.equal(isAllowlistedExtrasPath('Scripts/secret.js', configDir), false);
-		const custom = {
-			templatesFolder: 'Ministry/Templates',
-			scriptsFolder: 'Ministry/Scripts',
-			newRvFileName: '99 New RV.md',
-			homeLogFileName: '99 RV Log Home.md',
-			missLogFileName: '99 RV Log Miss.md',
-		};
-		assert.equal(isAllowlistedExtrasPath('Ministry/Templates/99 New RV.md', configDir, custom), true);
-		assert.equal(isAllowlistedExtrasPath('Templates/99 New RV.md', configDir, custom), false);
-		assert.equal(isAllowlistedExtrasPath('Ministry/Templates/../data.json', configDir, custom), false);
-		const unsafe = extrasDestinations(configDir, { templatesFolder: '../nope', scriptsFolder: 'plugins/templater', newRvFileName: 'bad/name.md' });
-		assert.equal(unsafe.some((file) => file.vault === 'Templates/99 New RV.md'), true);
-		assert.equal(unsafe.some((file) => file.vault === 'Scripts/newRv.js'), true);
-		assert.equal(unsafe.some((file) => file.vault.includes('..') || file.vault.includes('plugins')), false);
-		assert.equal(extrasDestinations(configDir).every((file) => /\.(md|js)$/.test(file.vault)), true);
-		assert.equal(extrasDestinations(configDir).some((file) => file.vault.endsWith('.css') || file.vault.includes('NEW-RV-GEOCODE')), false);
-		const url = extrasFileUrl('extras/templater-metabind/New RV.md');
-		assert.equal(
-			url,
-			'https://raw.githubusercontent.com/JaydensAssistant/rv-locator/v1.3.5/extras/templater-metabind/New%20RV.md',
-		);
-		assert.throws(() => extrasFileUrl('../secrets.env'));
-		assert.equal(planExtrasWrite(false, false), 'create');
-		assert.equal(planExtrasWrite(true, false), 'skip');
-		assert.equal(planExtrasWrite(true, true), 'overwrite');
-		assert.equal(await sha256Hex('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
-		const calls: string[] = [];
-		const plan = await downloadExtras(async (fetched) => {
-			calls.push(fetched);
-			if (fetched.endsWith('/newRv.js')) {
-				return { ok: false, status: 404, text: '', finalUrl: fetched };
-			}
-			if (fetched.endsWith('/rvLog.js')) {
-				return { ok: true, status: 200, text: 'redirected', finalUrl: 'https://evil.example/rvLog.js' };
-			}
-			if (fetched.endsWith('/geocodeNewRv.js')) {
-				return { ok: true, status: 200, text: 'x'.repeat(EXTRAS_MAX_FILE_BYTES + 1), finalUrl: fetched };
-			}
-			return { ok: true, status: 200, text: `body:${fetched}`, finalUrl: fetched };
-		}, configDir);
-		assert.equal(plan.ref, 'v1.3.5');
-		assert.equal(calls.length, extrasDestinations(configDir).length);
-		assert.equal(calls.every((item) => item.includes('/v1.3.5/')), true);
-		assert.equal(calls.some((item) => item.includes('NEW-RV-GEOCODE') || item.includes('rv-dashboard.css')), false);
-		assert.equal(calls.some((item) => item.includes('/unstable/') || item.includes('/main/')), false);
-		assert.equal(plan.failed.some((item) => item.vaultPath === 'Scripts/newRv.js'), true);
-		assert.equal(plan.failed.some((item) => item.vaultPath === 'Scripts/rvLog.js'), true);
-		assert.equal(plan.failed.some((item) => item.vaultPath === 'Scripts/geocodeNewRv.js' && item.reason === 'file exceeds size cap'), true);
-		assert.equal(plan.files.some((file) => file.vaultPath === 'Scripts/newRv.js'), false);
-		assert.equal(plan.files.some((file) => file.vaultPath === '.obsidian/plugins/rv-locator/data.json'), false);
-		const note = plan.files.find((file) => file.vaultPath === 'Templates/99 New RV.md');
-		assert.equal(note?.contents.startsWith('body:https://raw.githubusercontent.com/'), true);
-		assert.equal(note?.sha256, await sha256Hex(note?.contents ?? ''));
-	});
-
-	it('resolves the Home template that is actually in the folder', () => {
-		const exists = (path: string) => path === 'Templates/99 RV Log Home.md';
-		assert.equal(
-			resolveTemplatePath('Templates', DEFAULT_HOME_LOG_TEMPLATE_FILE, DEFAULT_HOME_LOG_TEMPLATE_FILE, LEGACY_HOME_LOG_TEMPLATE_FILE, exists),
-			'Templates/99 RV Log Home.md',
-		);
-		const onlyLegacy = (path: string) => path === 'Templates/RV Log Home.md';
-		assert.equal(
-			resolveTemplatePath('', '99 RV Log Home.md', DEFAULT_HOME_LOG_TEMPLATE_FILE, LEGACY_HOME_LOG_TEMPLATE_FILE, onlyLegacy),
-			'Templates/RV Log Home.md',
-		);
-		assert.equal(
-			resolveTemplatePath('Templates', '99 RV Log Home.md', DEFAULT_HOME_LOG_TEMPLATE_FILE, LEGACY_HOME_LOG_TEMPLATE_FILE, () => false),
-			'Templates/99 RV Log Home.md',
-		);
-		const source = readFileSync('extras/templater-metabind/New RV.md', 'utf8');
-		const pointed = rewriteNewRvTemplate(source, {
-			templatesFolder: 'Templates',
-			homeLogFileName: '99 RV Log Home.md',
-			missLogFileName: '99 RV Log Miss.md',
-		});
-		assert.equal(pointed.includes('templateFile: Templates/99 RV Log Home.md'), true);
-		assert.equal(pointed.includes('templateFile: Templates/RV Log Home.md'), false);
-		assert.equal(source.includes('templateFile: Templates/RV Log Home.md'), true);
-		const main = readFileSync('src/main.ts', 'utf8');
-		const launch = main.slice(main.indexOf('private async launchNewRvTemplate'), main.indexOf('private async pointNewNoteAtLogTemplates'));
-		assert.match(launch, /pointNewNoteAtLogTemplates\(created\)/);
-	});
-
-	it('rewrites New RV templateFile paths to the resolved Home and Not home templates', async () => {
-		const source = readFileSync('extras/templater-metabind/New RV.md', 'utf8');
-		const placement = {
-			templatesFolder: 'Ministry/Templates',
-			scriptsFolder: 'Ministry/Scripts',
-			newRvFileName: '99 New RV.md',
-			homeLogFileName: '99 RV Log Home.md',
-			missLogFileName: '99 RV Log Miss.md',
-		};
-		const rewritten = rewriteNewRvTemplate(source, placement);
-		assert.equal(rewritten.includes('templateFile: Ministry/Templates/99 RV Log Home.md'), true);
-		assert.equal(rewritten.includes('templateFile: Ministry/Templates/99 RV Log Miss.md'), true);
-		assert.equal(rewritten.includes('templateFile: Templates/99 RV Log Home.md'), false);
-		assert.equal(rewritten.includes('templateFile: Templates/99 RV Log Miss.md'), false);
-		assert.equal(rewritten.includes('id: rv-log-home'), true);
-		assert.equal(rewritten.includes('id: rv-log-miss'), true);
-		const same = rewriteNewRvTemplate(source);
-		assert.equal(same.includes('templateFile: Templates/99 RV Log Home.md'), true);
-		assert.equal(same.includes('templateFile: Templates/99 RV Log Miss.md'), true);
-		const plan = await downloadExtras(async (fetched) => ({
-			ok: true,
-			status: 200,
-			text: fetched.endsWith('/New%20RV.md') || fetched.includes('/New%20RV.md') ? source : 'script',
-			finalUrl: fetched,
-		}), '.obsidian', EXTRAS_SYNC_REF, placement);
-		const note = plan.files.find((file) => file.vaultPath === 'Ministry/Templates/99 New RV.md');
-		assert.equal(note?.contents.includes('templateFile: Ministry/Templates/99 RV Log Home.md'), true);
-		assert.equal(plan.files.some((file) => file.vaultPath.endsWith('.css') || file.vaultPath.includes('GEOCODE')), false);
-		assert.equal(plan.failed.length, 0);
-		assert.equal(EXTRAS_SYNC_FILES.some((file) => file.role === 'new-rv' && file.repo !== NEW_RV_TEMPLATE_REPO), false);
-		const plus = {
-			templatesFolder: '+/Templates',
-			scriptsFolder: 'Scripts',
-			newRvFileName: '99 New RV.md',
-			homeLogFileName: '99 RV Log Home.md',
-			missLogFileName: '99 RV Log Miss.md',
-		};
-		assert.equal(isAllowlistedExtrasPath('+/Templates/99 New RV.md', '.obsidian', plus), true);
-		assert.equal(isAllowlistedExtrasPath('+/Templates/../data.json', '.obsidian', plus), false);
-	});
-
-	it('refuses a fetched New RV body whose templateFile path leaves the templates folder', async () => {
-		const source = [
-			'id: rv-log-home',
-			'templateFile: Templates/99 RV Log Home.md',
-			'templateFile: ../data.json',
-			'id: rv-log-miss',
-			'templateFile: Templates/99 RV Log Miss.md',
-			'',
-		].join('\n');
-		assert.throws(() => rewriteNewRvTemplate(source));
-		const plan = await downloadExtras(async (fetched) => ({
-			ok: true,
-			status: 200,
-			text: source,
-			finalUrl: fetched,
-		}), '.obsidian');
-		assert.equal(plan.files.some((file) => file.vaultPath === 'Templates/99 New RV.md'), false);
-		assert.equal(plan.failed.some((item) => item.vaultPath === 'Templates/99 New RV.md' && item.reason.includes('templates folder')), true);
-		const script = plan.files.find((file) => file.vaultPath === 'Scripts/newRv.js');
-		assert.equal(script?.contents, source);
-		assert.equal(plan.files.some((file) => file.vaultPath.endsWith('.js') && file.contents.includes('templateFile: Ministry/')), false);
-	});
-});
-
-describe('template file rename', () => {
-	const home = [
-		'    id: rv-log-home',
-		'    templateFile: Templates/99 RV Log Home.md',
-		'    id: rv-log-miss',
-		'    templateFile: Templates/99 RV Log Miss.md',
-		'See Templates/99 RV Log Home.md in the docs.',
-		'    templateFile: Templates/99 RV Log Home.md.bak',
-		'    templateFile: "Templates/99 RV Log Home.md"',
-	].join('\n');
-
-	it('renames a template inside the Templater folder and rewrites Home templateFile paths', async () => {
-		const store = memoryTemplates({
-			'Templates/99 RV Log Home.md': 'home button',
-			'Templates/99 New RV.md': home,
-			'RVs/Ada.md': `${home.replace(/\n/g, '\r\n')}\r\nAddress: 1 Main\r\n`,
-			'Notes/99 RV Log Home.md': 'not the template',
-		});
-		const result = await applyTemplateSettingChange(store.vault, {
-			templatesFolder: 'Templates',
-			previous: '99 RV Log Home.md',
-			typed: '03 RV Log Home.md',
-			fallbackName: '99 RV Log Home.md',
-			rewriteReferences: true,
-			fromBlur: true,
-		});
-		assert.equal(result.name, '03 RV Log Home.md');
-		assert.equal(result.notice?.includes('Renamed Templates/99 RV Log Home.md to Templates/03 RV Log Home.md.'), true);
-		assert.equal(result.notice?.includes('Updated 2 notes'), true);
-		assert.equal(store.notes['Templates/99 RV Log Home.md'], undefined);
-		assert.equal(store.notes['Templates/03 RV Log Home.md'], 'home button');
-		assert.equal(store.notes['Notes/99 RV Log Home.md'], 'not the template');
-		assert.equal(store.notes['Templates/99 New RV.md']?.includes('templateFile: Templates/03 RV Log Home.md'), true);
-		assert.equal(store.notes['Templates/99 New RV.md']?.includes('templateFile: Templates/99 RV Log Miss.md'), true);
-		assert.equal(store.notes['Templates/99 New RV.md']?.includes('See Templates/99 RV Log Home.md in the docs.'), true);
-		assert.equal(store.notes['Templates/99 New RV.md']?.includes('templateFile: Templates/99 RV Log Home.md.bak'), true);
-		assert.equal(store.notes['Templates/99 New RV.md']?.includes('templateFile: "Templates/03 RV Log Home.md"'), true);
-		assert.equal(store.notes['RVs/Ada.md']?.includes('templateFile: Templates/03 RV Log Home.md\r\n'), true);
-		assert.equal(store.renames.length, 1);
-	});
-
-	it('refuses to clobber an existing destination and keeps the old name', async () => {
-		const store = memoryTemplates({
-			'Templates/99 RV Log Miss.md': 'miss',
-			'Templates/03 RV Log Miss.md': 'already here',
-			'RVs/Ada.md': 'templateFile: Templates/99 RV Log Miss.md\n',
-		});
-		const result = await applyTemplateSettingChange(store.vault, {
-			templatesFolder: 'Templates',
-			previous: '99 RV Log Miss.md',
-			typed: '03 RV Log Miss.md',
-			fallbackName: '99 RV Log Miss.md',
-			rewriteReferences: true,
-			fromBlur: true,
-		});
-		assert.equal(result.name, '99 RV Log Miss.md');
-		assert.equal(result.revertField, true);
-		assert.equal(result.notice, 'Did not rename. Templates/03 RV Log Miss.md already exists.');
-		assert.equal(store.notes['Templates/99 RV Log Miss.md'], 'miss');
-		assert.equal(store.notes['Templates/03 RV Log Miss.md'], 'already here');
-		assert.equal(store.notes['RVs/Ada.md'], 'templateFile: Templates/99 RV Log Miss.md\n');
-		assert.equal(store.renames.length, 0);
-	});
-
-	it('keeps the setting when the files are already aligned or both missing', async () => {
-		const aligned = memoryTemplates({ 'Ministry/Templates/03 New RV.md': 'body' });
-		const kept = await applyTemplateSettingChange(aligned.vault, {
-			templatesFolder: 'Ministry/Templates',
-			previous: '99 New RV.md',
-			typed: '03 New RV.md',
-			fallbackName: '99 New RV.md',
-			rewriteReferences: false,
-			fromBlur: false,
-		});
-		assert.equal(kept.name, '03 New RV.md');
-		assert.equal(kept.notice, null);
-		assert.equal(aligned.renames.length, 0);
-		assert.equal(aligned.notes['Ministry/Templates/03 New RV.md'], 'body');
-		const absent = memoryTemplates({});
-		const saved = await applyTemplateSettingChange(absent.vault, {
-			templatesFolder: '',
-			previous: '99 New RV.md',
-			typed: '03 New RV.md',
-			fallbackName: '99 New RV.md',
-			rewriteReferences: false,
-			fromBlur: false,
-		});
-		assert.equal(saved.name, '03 New RV.md');
-		assert.equal(saved.notice, null);
-		assert.equal(absent.renames.length, 0);
-		assert.equal(planTemplateRename({
-			templatesFolder: 'Templates',
-			oldName: '99 New RV.md',
-			newName: '03 New RV.md',
-			oldState: 'missing',
-			newState: 'missing',
-		}).action, 'save-only');
-	});
-
-	it('does not rename while the name is unchanged, unfinished, or unsafe', async () => {
-		const store = memoryTemplates({ 'Templates/99 New RV.md': 'body' });
-		const same = await applyTemplateSettingChange(store.vault, {
-			templatesFolder: 'Templates',
-			previous: '99 New RV.md',
-			typed: '99 New RV.md',
-			fallbackName: '99 New RV.md',
-			rewriteReferences: false,
-			fromBlur: true,
-		});
-		assert.equal(same.name, '99 New RV.md');
-		assert.equal(same.notice, null);
-		assert.equal(store.lookups.length, 0);
-		const partial = await applyTemplateSettingChange(store.vault, {
-			templatesFolder: 'Templates',
-			previous: '99 New RV.md',
-			typed: '03 New',
-			fallbackName: '99 New RV.md',
-			rewriteReferences: false,
-			fromBlur: false,
-		});
-		assert.equal(partial.name, '99 New RV.md');
-		assert.equal(partial.revertField, false);
-		assert.equal(store.lookups.length, 0);
-		const blurred = await applyTemplateSettingChange(store.vault, {
-			templatesFolder: 'Templates',
-			previous: '99 New RV.md',
-			typed: '../secret.md',
-			fallbackName: '99 New RV.md',
-			rewriteReferences: false,
-			fromBlur: true,
-		});
-		assert.equal(blurred.name, '99 New RV.md');
-		assert.equal(blurred.revertField, true);
-		assert.equal(store.notes['Templates/99 New RV.md'], 'body');
-		assert.equal(store.renames.length, 0);
-		const outside = planTemplateRename({
-			templatesFolder: '../nope',
-			oldName: '99 New RV.md',
-			newName: '03 New RV.md',
-			oldState: 'file',
-			newState: 'missing',
-		});
-		assert.equal(outside.action, 'rename');
-		if (outside.action === 'rename') assert.equal(outside.from, 'Templates/99 New RV.md');
-	});
-
-	it('renames the New RV template without rewriting Home or Not home buttons', async () => {
-		const store = memoryTemplates({
-			'+/Templates/99 New RV.md': home,
-			'RVs/Ada.md': 'templateFile: +/Templates/99 New RV.md\n',
-		});
-		const result = await applyTemplateSettingChange(store.vault, {
-			templatesFolder: '+/Templates',
-			previous: '99 New RV.md',
-			typed: '  03 New RV.md  ',
-			fallbackName: '99 New RV.md',
-			rewriteReferences: false,
-			fromBlur: true,
-		});
-		assert.equal(result.name, '03 New RV.md');
-		assert.equal(store.notes['+/Templates/03 New RV.md']?.includes('templateFile: Templates/99 RV Log Home.md'), true);
-		assert.equal(store.notes['RVs/Ada.md'], 'templateFile: +/Templates/99 New RV.md\n');
-		assert.equal(store.notes['+/Templates/99 New RV.md'], undefined);
-	});
-
-	it('leaves a folder at the new path untouched', () => {
-		const blocked = planTemplateRename({
-			templatesFolder: 'Templates',
-			oldName: '99 RV Log Home.md',
-			newName: 'Taken.md',
-			oldState: 'file',
-			newState: 'other',
-		});
-		assert.equal(blocked.action, 'refuse');
-		if (blocked.action === 'refuse') assert.equal(blocked.reason, 'destination-exists');
-		const quoted = rewriteTemplateFilePaths(
-			"templateFile: 'Templates/99 RV Log Miss.md'\n",
-			'Templates/99 RV Log Miss.md',
-			'Templates/Miss.md',
-		);
-		assert.equal(quoted, "templateFile: 'Templates/Miss.md'\n");
-	});
-});
-
-function memoryTemplates(files: Record<string, string>): {
-	vault: TemplateRenameVault;
-	notes: Record<string, string>;
-	renames: [string, string][];
-	lookups: string[];
-} {
-	const notes = { ...files };
-	const renames: [string, string][] = [];
-	const lookups: string[] = [];
-	const vault: TemplateRenameVault = {
-		fileState(path) {
-			lookups.push(path);
-			return path in notes ? 'file' : 'missing';
-		},
-		async renameFile(from, to) {
-			if (to in notes) throw new Error('destination-exists');
-			const body = notes[from];
-			if (body === undefined) throw new Error('missing');
-			notes[to] = body;
-			delete notes[from];
-			renames.push([from, to]);
-		},
-		markdownFiles() {
-			return Object.keys(notes).filter((path) => path.endsWith('.md')).map((path) => ({ path }));
-		},
-		async read(path) {
-			const body = notes[path];
-			if (body === undefined) throw new Error('missing');
-			return body;
-		},
-		async modify(path, contents) {
-			if (!(path in notes)) throw new Error('missing');
-			notes[path] = contents;
-		},
-	};
-	return { vault, notes, renames, lookups };
 }
 
 describe('companions', () => {
@@ -2104,11 +1640,11 @@ describe('household hubs and card return status', () => {
 		]);
 	});
 
-	it('turns return status on when the key is absent and keeps an explicit off', () => {
+	it('always shows return status', () => {
 		assert.equal(DEFAULT_SETTINGS.showCardReturnStatus, true);
 		assert.equal(mergeSettings({}).showCardReturnStatus, true);
 		assert.equal(mergeSettings({ showCardReturnStatus: true }).showCardReturnStatus, true);
-		assert.equal(mergeSettings({ showCardReturnStatus: false }).showCardReturnStatus, false);
+		assert.equal(mergeSettings({ showCardReturnStatus: false }).showCardReturnStatus, true);
 	});
 
 	it('asks before removing a campaign', () => {
@@ -2138,287 +1674,6 @@ describe('household hubs and card return status', () => {
 	});
 });
 
-describe('setup wizard', () => {
-	it('reports missing plugins and folders without treating the suggestion row as a failure', () => {
-		const missing = setupChecklist(sampleSetup({
-			templaterEnabled: true,
-			files: [{ path: 'Templates/99 New RV.md', exists: false }],
-		}));
-		assert.equal(missing.find((check) => check.id === 'templater')?.ok, true);
-		assert.equal(missing.find((check) => check.id === 'meta-bind')?.ok, true);
-		assert.equal(missing.find((check) => check.id === 'templates-folder')?.ok, false);
-		assert.equal(missing.find((check) => check.id === 'templates-folder')?.detail.includes('templates_folder'), true);
-		assert.equal(missing.find((check) => check.id === 'scripts-folder')?.detail.includes('user_scripts_folder'), true);
-		assert.equal(missing.find((check) => check.id === 'extras')?.ok, false);
-		assert.equal(missing.find((check) => check.id === 'suggested')?.ok, true);
-		assert.equal(missing.find((check) => check.id === 'suggested')?.detail.includes('Link companions'), false);
-		assert.equal(missing.find((check) => check.id === 'suggested')?.detail.includes('New RV priority is 3'), true);
-		assert.equal(missing.find((check) => check.id === 'geoapify')?.ok, false);
-		assert.equal(missing.find((check) => check.id === 'geoapify')?.title.includes('Geoapify API key is missing'), true);
-		assert.equal(missing.find((check) => check.id === 'home-counties')?.ok, true);
-		assert.equal(missing.find((check) => check.id === 'home-counties')?.detail.includes('asks you to confirm'), true);
-		const named = setupChecklist(sampleSetup({ homeCounties: ['Orange', 'Lake'] }));
-		assert.equal(named.find((check) => check.id === 'home-counties')?.title, 'Home counties: Orange, Lake');
-		assert.equal(named.find((check) => check.id === 'home-counties')?.ok, true);
-		const ready = setupChecklist(sampleSetup({
-			templaterEnabled: true,
-			metaBindEnabled: true,
-			templatesFolder: 'Ministry/Templates',
-			scriptsFolder: 'Ministry/Scripts',
-			resolvedTemplatesFolder: 'Ministry/Templates',
-			resolvedScriptsFolder: 'Ministry/Scripts',
-			files: [{ path: 'Ministry/Templates/99 New RV.md', exists: true }],
-			geoapifyConfigured: true,
-		}));
-		assert.equal(ready.every((check) => check.ok), true);
-	});
-
-	it('asks for home counties, saves the settings list, and skip leaves it unchanged', async () => {
-		assert.equal(shouldAutoOpenSetupWizard(false, false), true);
-		assert.equal(shouldAutoOpenSetupWizard(true, false), false);
-		assert.equal(shouldAutoOpenSetupWizard(false, true), false);
-
-		let counties = ['Orange'];
-		const saved: string[][] = [];
-		const savedColors: unknown[] = [];
-		const opened = new SetupWizardModal({} as never, async () => sampleSetup({ homeCounties: counties }), wizardActions({
-			onSaveHomeCounties: async (next) => {
-				saved.push(next);
-				counties = mergeSettings({ homeCounties: next }).homeCounties;
-			},
-			onSaveUrgencyColors: async (choice) => { savedColors.push(choice); },
-		}));
-		opened.open();
-		await waitTurn();
-		const firstCopy = collectText(opened.contentEl as unknown as Clickable);
-		assert.equal(firstCopy.includes('where you normally work return visits'), true);
-		assert.equal(firstCopy.includes('wrong-city pick'), true);
-		assert.equal(firstCopy.includes('asks you to confirm'), true);
-		assert.equal(firstCopy.includes('May go out'), true);
-		assert.equal(firstCopy.includes('before 12pm'), true);
-		assert.equal(firstCopy.includes('Orange'), true);
-		assert.equal(firstCopy.includes('textarea'), false);
-		clickLabeled(opened.contentEl as unknown as Clickable, '×');
-		const countyInput = findTagged(opened.contentEl as unknown as Clickable, 'input');
-		const addCounty = (name: string): void => {
-			countyInput.emit('input', name);
-			countyInput.emit('keydown', { key: 'Enter' });
-		};
-		addCounty('Orange County');
-		addCounty('orange');
-		addCounty('Lake');
-		clickLabeled(opened.contentEl as unknown as Clickable, 'Save and continue');
-		await waitTurn();
-		assert.deepEqual(saved, [['Orange County', 'orange', 'Lake']]);
-		assert.deepEqual(counties, ['Orange County', 'Lake']);
-		assert.equal(collectText(opened.contentEl as unknown as Clickable).includes('Step 2 of 3. Urgency colors.'), true);
-		clickLabeled(opened.contentEl as unknown as Clickable, 'Save and continue');
-		await waitTurn();
-		assert.deepEqual(savedColors, [{ palette: 'default', custom: ['#1f8a4c', '#d6a100', '#e06a00', '#d63c3c'] }]);
-		const afterSave = collectText(opened.contentEl as unknown as Clickable);
-		assert.equal(afterSave.includes('Home counties: Orange County, Lake'), true);
-		assert.equal(afterSave.includes('Step 3 of 3'), true);
-
-		let skippedSaved = 0;
-		let skippedSchedule = 0;
-		const skipped = new SetupWizardModal({} as never, async () => sampleSetup({ homeCounties: [] }), wizardActions({
-			onSaveHomeCounties: async () => { skippedSaved += 1; },
-			onSaveMayGoOut: async () => { skippedSchedule += 1; },
-		}));
-		skipped.open();
-		await waitTurn();
-		clickLabeled(skipped.contentEl as unknown as Clickable, 'Skip');
-		await waitTurn();
-		clickLabeled(skipped.contentEl as unknown as Clickable, 'Skip');
-		await waitTurn();
-		assert.equal(skippedSaved, 0);
-		assert.equal(skippedSchedule, 0);
-		const afterSkip = collectText(skipped.contentEl as unknown as Clickable);
-		assert.equal(afterSkip.includes('Home counties: none'), true);
-		assert.equal(afterSkip.includes('asks you to confirm'), true);
-	});
-
-	it('nags only for a required gap the wizard also shows', () => {
-		const ready = sampleSetup({
-			templaterEnabled: true,
-			metaBindEnabled: true,
-			templatesFolder: 'Templates',
-			scriptsFolder: 'Scripts',
-			files: [{ path: 'Templates/99 New RV.md', exists: true }],
-			homeCounties: [],
-			geoapifyConfigured: true,
-		});
-		assert.deepEqual(requiredSetupGaps(ready, 'key'), []);
-		assert.equal(setupChecklist(ready).every((check) => check.ok), true);
-		assert.equal(shouldShowSetupNudge({
-			wizardCompleted: true,
-			nudgeDismissed: false,
-			geoapifyApiKey: 'key',
-			snapshot: ready,
-		}), false);
-		assert.equal(shouldShowSetupNudge({
-			wizardCompleted: false,
-			nudgeDismissed: false,
-			geoapifyApiKey: 'key',
-			snapshot: ready,
-		}), false);
-		assert.equal(shouldPersistSetupWizardCompleted(false, ready, 'key'), true);
-		assert.equal(shouldPersistSetupWizardCompleted(true, ready, 'key'), false);
-		assert.deepEqual(requiredSetupGaps(ready, '  '), ['geoapify']);
-		const missingKey = setupChecklist({ ...ready, geoapifyConfigured: false });
-		assert.equal(missingKey.find((check) => check.id === 'geoapify')?.ok, false);
-		assert.equal(missingKey.find((check) => check.id === 'geoapify')?.detail.includes('RV Locator settings'), true);
-		assert.equal(shouldShowSetupNudge({
-			wizardCompleted: true,
-			nudgeDismissed: false,
-			geoapifyApiKey: '',
-			snapshot: ready,
-		}), true);
-
-		const missing = sampleSetup({
-			templaterEnabled: true,
-			files: [{ path: 'Templates/99 New RV.md', exists: false }],
-			homeCounties: [],
-		});
-		const gaps = requiredSetupGaps(missing, '');
-		assert.equal(gaps.includes('home-counties'), false);
-		assert.equal(gaps.includes('suggested'), false);
-		assert.equal(gaps.includes('geoapify'), true);
-		assert.equal(gaps.includes('templater'), false);
-		assert.equal(gaps.includes('meta-bind'), false);
-		assert.equal(gaps.includes('templates-folder'), true);
-		assert.equal(gaps.includes('scripts-folder'), true);
-		assert.equal(gaps.includes('extras'), true);
-		assert.equal(shouldShowSetupNudge({
-			wizardCompleted: true,
-			nudgeDismissed: false,
-			geoapifyApiKey: 'key',
-			snapshot: missing,
-		}), true);
-		assert.equal(shouldShowSetupNudge({
-			wizardCompleted: false,
-			nudgeDismissed: true,
-			geoapifyApiKey: '',
-			snapshot: missing,
-		}), false);
-
-		const fallbackFiles = [
-			{ path: 'Templates/99 New RV.md', exists: true },
-			{ path: 'Templates/99 RV Log Home.md', exists: true },
-			{ path: 'Templates/99 RV Log Miss.md', exists: true },
-			{ path: 'Scripts/newRv.js', exists: true },
-			{ path: 'Scripts/rvLog.js', exists: true },
-			{ path: 'Scripts/geocodeNewRv.js', exists: true },
-		];
-		const fallback = sampleSetup({
-			templaterEnabled: true,
-			metaBindEnabled: true,
-			templatesFolder: '',
-			scriptsFolder: '',
-			resolvedTemplatesFolder: 'Templates',
-			resolvedScriptsFolder: 'Scripts',
-			files: fallbackFiles,
-			geoapifyConfigured: true,
-		});
-		const fallbackChecks = setupChecklist(fallback);
-		assert.equal(fallbackChecks.find((check) => check.id === 'templates-folder')?.ok, true);
-		assert.equal(fallbackChecks.find((check) => check.id === 'scripts-folder')?.ok, true);
-		assert.equal(fallbackChecks.find((check) => check.id === 'templates-folder')?.detail.includes('templates_folder'), true);
-		assert.equal(fallbackChecks.find((check) => check.id === 'scripts-folder')?.detail.includes('user_scripts_folder'), true);
-		assert.equal(fallbackChecks.find((check) => check.id === 'extras')?.ok, true);
-		assert.deepEqual(requiredSetupGaps(fallback, 'key'), []);
-		assert.equal(shouldShowSetupNudge({
-			wizardCompleted: false,
-			nudgeDismissed: false,
-			geoapifyApiKey: 'key',
-			snapshot: fallback,
-		}), false);
-
-		const scriptsMissing = sampleSetup({
-			...fallback,
-			files: fallbackFiles.map((file) => file.path.startsWith('Scripts/') ? { ...file, exists: false } : file),
-		});
-		const scriptGaps = requiredSetupGaps(scriptsMissing, 'key');
-		assert.equal(scriptGaps.includes('templates-folder'), false);
-		assert.equal(scriptGaps.includes('scripts-folder'), true);
-		assert.equal(scriptGaps.includes('extras'), true);
-		assert.equal(setupChecklist(scriptsMissing).find((check) => check.id === 'scripts-folder')?.ok, false);
-		assert.equal(shouldShowSetupNudge({
-			wizardCompleted: true,
-			nudgeDismissed: false,
-			geoapifyApiKey: 'key',
-			snapshot: scriptsMissing,
-		}), true);
-	});
-
-	it('page 3 lists the Geoapify gap and every action button', async () => {
-		const blocked = new SetupWizardModal({} as never, async () => sampleSetup({ templaterEnabled: true, geoapifyConfigured: false }), wizardActions({}));
-		blocked.open();
-		await waitTurn();
-		clickLabeled(blocked.contentEl as unknown as Clickable, 'Skip');
-		await waitTurn();
-		clickLabeled(blocked.contentEl as unknown as Clickable, 'Skip');
-		await waitTurn();
-		const blockedText = collectText(blocked.contentEl as unknown as Clickable);
-		assert.equal(blockedText.includes('Needs attention: Geoapify API key is missing'), true);
-		for (const label of ['Community plugins', 'Templater settings', 'Meta Bind settings', 'Update from GitHub', 'Check again', 'Done']) {
-			assert.equal(blockedText.includes(label), true, label);
-		}
-
-		const ready = new SetupWizardModal({} as never, async () => sampleSetup({
-			templaterEnabled: true,
-			metaBindEnabled: true,
-			templatesFolder: 'Templates',
-			scriptsFolder: 'Scripts',
-			files: [{ path: 'Templates/99 New RV.md', exists: true }],
-			geoapifyConfigured: true,
-		}), wizardActions({}));
-		ready.open();
-		await waitTurn();
-		clickLabeled(ready.contentEl as unknown as Clickable, 'Skip');
-		await waitTurn();
-		clickLabeled(ready.contentEl as unknown as Clickable, 'Skip');
-		await waitTurn();
-		const readyText = collectText(ready.contentEl as unknown as Clickable);
-		assert.equal(readyText.includes('Ready: Geoapify API key is set'), true);
-		assert.equal(readyText.includes('Needs attention'), false);
-		let dismissed = 0;
-		let finished = 0;
-		const done = new SetupWizardModal({} as never, async () => sampleSetup({}), wizardActions({
-			onDone: () => { finished += 1; },
-			onDismiss: () => { dismissed += 1; },
-		}));
-		done.open();
-		await waitTurn();
-		clickLabeled(done.contentEl as unknown as Clickable, 'Skip');
-		await waitTurn();
-		clickLabeled(done.contentEl as unknown as Clickable, 'Skip');
-		await waitTurn();
-		const aloneText = collectText(done.contentEl as unknown as Clickable);
-		for (const label of ['Templater settings', 'Meta Bind settings', 'Update from GitHub', 'Needs attention: T', 'Needs attention: M']) {
-			assert.equal(aloneText.includes(label), false, label);
-		}
-		assert.equal(finished, 0);
-		clickLabeled(done.contentEl as unknown as Clickable, 'Done');
-		assert.equal(dismissed, 1);
-		assert.equal(finished, 1);
-	});
-});
-
-function wizardActions(partial: Partial<ConstructorParameters<typeof SetupWizardModal>[2]>): ConstructorParameters<typeof SetupWizardModal>[2] {
-	return {
-		onDismiss: () => {},
-		onPlaceExtras: () => {},
-		openCommunityPlugins: () => {},
-		openTemplaterSettings: () => {},
-		openMetaBindSettings: () => {},
-		onSaveHomeCounties: async () => {},
-		onSaveMayGoOut: async () => {},
-		onSaveUrgencyColors: async () => {},
-		...partial,
-	};
-}
-
 function collectText(root: Clickable): string {
 	const parts: string[] = [];
 	const stack = [root];
@@ -2442,21 +1697,3 @@ function findTagged(root: Clickable, tag: string): Clickable {
 	throw new Error(`No ${tag}`);
 }
 
-function sampleSetup(partial: Partial<SetupSnapshot>): SetupSnapshot {
-	return {
-		templaterEnabled: false,
-		metaBindEnabled: false,
-		templatesFolder: '',
-		scriptsFolder: '',
-		resolvedTemplatesFolder: 'Templates',
-		resolvedScriptsFolder: 'Scripts',
-		files: [],
-		defaultNewRvPriority: 3,
-		homeCounties: [],
-		geoapifyConfigured: false,
-		newRvTemplateFile: '99 New RV.md',
-		homeLogTemplateFile: '99 RV Log Home.md',
-		missLogTemplateFile: '99 RV Log Miss.md',
-		...partial,
-	};
-}

@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { parseLogBullet } from '../src/schedule';
 import { notesBoxHeight } from '../src/notes-autosize';
 import { emptyShare } from '../src/catalog';
-import { applyVisitBody, applyVisitFrontmatter, ensureVisitButtons, iconizeVisitButtons } from '../src/visit-log';
+import { applyVisitBody, applyVisitFrontmatter, ensureVisitButtons } from '../src/visit-log';
 import {
 	applyVisitChangeFrontmatter,
 	editVisit,
@@ -553,48 +553,8 @@ describe('visit buttons', () => {
 	it('adds Log past visit and Archive to an older note once', () => {
 		const next = ensureVisitButtons(two);
 		assert.match(next, /^> `BUTTON\[rv-log-home, rv-log-miss, rv-log-past, rv-log-housemate, rv-archive\]`$/m);
-		assert.match(next, /id: rv-log-past\nhidden: true\nactions:\n {2}- type: command\n {4}command: rv-locator:log-past-visit\n```/);
-		assert.match(next, /command: rv-locator:archive-rv/);
+		assert.equal(next, two.replace('rv-log-miss]', 'rv-log-miss, rv-log-past, rv-log-housemate, rv-archive]'), 'nothing else in the note changes');
 		assert.equal(ensureVisitButtons(next), next);
-	});
-
-	it('turns the four visit buttons into icons with tooltips, once', () => {
-		const old = [
-			'> `BUTTON[rv-log-home, rv-log-miss, rv-log-past, rv-archive]`',
-			'',
-			'```meta-bind-button',
-			'label: Home',
-			'style: primary',
-			'class: rv-visit-btn',
-			'id: rv-log-home',
-			'hidden: true',
-			'actions:',
-			'  - type: runTemplaterFile',
-			'    templateFile: Templates/99 RV Log Home.md',
-			'```',
-			'',
-			'```meta-bind-button',
-			'style: default',
-			'id: rv-archive',
-			'```',
-			'',
-			'```meta-bind-button',
-			'label: Other',
-			'id: someone-else',
-			'```',
-		].join('\n');
-		const next = iconizeVisitButtons(old);
-		const lines = next.split('\n');
-		assert.deepEqual(lines.slice(3, 6), ['label: ""', 'icon: door-open', 'tooltip: Home']);
-		assert.equal(lines[6], 'style: primary');
-		assert.equal(next.includes('    templateFile: Templates/99 RV Log Home.md'), true);
-		assert.equal(next.includes('```meta-bind-button\nlabel: ""\nicon: archive\ntooltip: Archive\nstyle: default\nid: rv-archive\n```'), true);
-		assert.equal(next.includes('label: Other'), true);
-		assert.equal(iconizeVisitButtons(next), next);
-		const two = ensureVisitButtons('> `BUTTON[rv-log-home, rv-log-miss]`\n');
-		assert.equal(two.includes('icon: rotate-ccw-clock'), true);
-		assert.equal(two.includes('tooltip: Log past visit'), true);
-		assert.equal(two.includes('label: Log past visit'), false);
 	});
 
 	it('leaves a note without the button line alone', () => {

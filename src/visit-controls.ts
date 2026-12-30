@@ -5,6 +5,7 @@ import { domInstanceOf } from './dom';
 import { attemptLogDateParts, calendarDaysSince, formatGlanceableCounter, stripStampAge, visibleStampText } from './dates';
 import { fitTitleRow, mountFittedTitle, showTitlePopover, watchTitleRow } from './title-fit';
 import { layoutVisitNotes, mountHeadingChevron, type VisitLayoutOptions } from './visit-display';
+import { logIdentityText, type LogNoteFacts } from './log-identity';
 import { parseLogBullet, stampDateTime } from './schedule';
 
 /** A rendered stamp or Attempt Log line, resolved against the file on click. */
@@ -26,6 +27,8 @@ const MORE_CLASS = 'rv-visit-more';
 const MAP_CLASS = 'rv-map-button';
 const LOG_STAMP_CLASS = 'rv-log-stamp';
 const LOG_DATE_CLASS = 'rv-log-date';
+const LOG_OUTCOME_CLASS = 'rv-log-outcome';
+const LOG_IDENTITY_CLASS = 'rv-log-identity';
 const NOTES_HEADING_CLASS = 'rv-visit-notes-heading';
 const MAP_GLYPH = /^\s*🗺️?\s*$/u;
 
@@ -88,6 +91,47 @@ function wrapLogStamp(item: HTMLElement): void {
 	first.textContent = '';
 }
 
+/** Split one direct text node of the entry and put the middle in a span. */
+function wrapLogText(item: HTMLElement, find: (text: string) => { start: number; length: number } | null, cls: string): HTMLElement | null {
+	for (const node of Array.from(item.childNodes)) {
+		if (node.nodeType !== Node.TEXT_NODE) continue;
+		const text = node.textContent ?? '';
+		const hit = find(text);
+		if (!hit) continue;
+		const doc = item.ownerDocument;
+		const span = doc.createElement('span');
+		span.className = cls;
+		span.textContent = text.slice(hit.start, hit.start + hit.length);
+		const after = text.slice(hit.start + hit.length);
+		node.textContent = text.slice(0, hit.start);
+		item.insertBefore(span, node.nextSibling);
+		if (after) item.insertBefore(doc.createTextNode(after), span.nextSibling);
+		return span;
+	}
+	return null;
+}
+
+/** Only the word takes the color. A companion and a campaign stay plain. */
+function wrapLogOutcome(item: HTMLElement, home: boolean): void {
+	if (item.querySelector(`:scope > .${LOG_OUTCOME_CLASS}`)) return;
+	wrapLogText(item, (text) => {
+		const match = /([—–-]\s+)(success|not[ -]?home|home|miss)(?=\s|$)/i.exec(text);
+		return match ? { start: match.index + (match[1]?.length ?? 0), length: match[2]?.length ?? 0 } : null;
+	}, `${LOG_OUTCOME_CLASS} ${home ? 'is-home' : 'is-miss'}`);
+}
+
+/** The name and address an old entry carries. The file keeps them. */
+function hideLogIdentity(item: HTMLElement, facts: LogNoteFacts | null | undefined): void {
+	if (!facts || item.querySelector(`:scope > .${LOG_IDENTITY_CLASS}`)) return;
+	const identity = logIdentityText(textWithout(item, `.${MORE_CLASS}, .rv-log-covered`), facts);
+	if (!identity) return;
+	const loose = identity.trim().split(/\s+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+	wrapLogText(item, (text) => {
+		const match = new RegExp(`\\s*${loose}`).exec(text);
+		return match ? { start: match.index, length: match[0].length } : null;
+	}, LOG_IDENTITY_CLASS)?.setAttribute('hidden', '');
+}
+
 function directIndicator(heading: HTMLElement): HTMLElement | null {
 	for (const kid of Array.from(heading.children)) {
 		if (domInstanceOf(kid, HTMLElement) && kid.classList.contains('collapse-indicator')) return kid;
@@ -123,6 +167,7 @@ export function decorateVisitControls(
 	sectionLine: () => number | null,
 	open: VisitMenuOpener,
 	coveredFor?: CoveredLookup,
+	facts?: LogNoteFacts | null,
 ): void {
 	const surface = coveredSearchRoot(root);
 	tagVisitNotesHeading(root);
@@ -156,6 +201,8 @@ export function decorateVisitControls(
 			item.dataset.rvWhen = String(bullet.when.getTime());
 			if (bullet.covered) item.dataset.rvCovered = bullet.covered;
 			wrapLogStamp(item);
+			hideLogIdentity(item, facts);
+			wrapLogOutcome(item, bullet.home);
 			renderCoveredMention(item, bullet.covered || item.dataset.rvCovered || '');
 			moreButton(item, 'Visit options', (evt) => {
 				open({ when: bullet.when, home: bullet.home, ordinal, fileLine: null }, evt);

@@ -86,31 +86,29 @@ describe('RV-B57 the grip is the white pill', () => {
 });
 
 describe('RV-B58 one remembered map size', () => {
-	it('stores one split for the hub and the note and keeps both clamps', () => {
+	it('stores one split for the hub and the note and keeps one clamp', () => {
 		assert.equal(mergeSettings({}).mapSplitRatio, 0.42);
 		assert.equal(mergeSettings({ mapSplitRatio: 0.55 }).mapSplitRatio, 0.55);
 		assert.equal(mergeSettings({ mapSplitRatio: 9 }).mapSplitRatio, 0.42);
 		assert.equal(mergeSettings({ mapSplitRatio: -1 }).mapSplitRatio, 0.42);
-		assert.equal(clampMapSplit(0.05, 'hub'), 0.05);
-		assert.equal(clampMapSplit(0.05, 'note'), 0.18);
-		assert.equal(clampMapSplit(0.9, 'note'), 0.72);
+		assert.equal(clampMapSplit(0.05), 0.18);
+		assert.equal(mergeSettings({ mapSplitRatio: 0.05 }).mapSplitRatio, 0.18);
+		assert.equal(clampMapSplit(0.9), 0.72);
 		const main = source('src/main.ts');
 		const glance = source('src/glancable-view.ts');
-		assert.match(main, /rememberMapSplit\(start \+ delta, 'note'\)/);
+		assert.match(main, /rememberMapSplit\(start \+ delta\)/);
 		assert.match(main, /commitMapSplit\(\)/);
-		assert.match(glance, /rememberMapSplit\(start \+ delta, 'hub'\)/);
+		assert.match(glance, /rememberMapSplit\(start \+ delta\)/);
 		assert.doesNotMatch(glance, /private hubMapRatio/);
 		assert.doesNotMatch(main, /private noteMapRatio/);
 	});
 });
 
-describe('RV-B59 a jump shades the card', () => {
+describe('RV-B59 a jump only marks the card', () => {
 	it('never adds rv-card-flash or an outline', () => {
 		const css = source('styles.css');
 		assert.doesNotMatch(css, /\.rv-card-flash/);
-		const land = css.slice(css.indexOf('.rv-locator-card.rv-card-land::after'), css.indexOf('@keyframes rv-land-fade'));
-		assert.match(land, /background:\s*var\(--rv-land/);
-		assert.doesNotMatch(land, /outline|box-shadow/);
+		assert.doesNotMatch(css, /rv-card-land/, 'nor any shade, since 2026-12-30');
 		const layout = source('src/hub-layout.ts');
 		const reveal = layout.slice(layout.indexOf('export function revealHubCard'), layout.indexOf('export function shadeHubCard'));
 		assert.match(reveal, /shadeHubCard\(card\)/);
@@ -324,7 +322,9 @@ describe('RV-B66 the note shows the hub bar', () => {
 		(bar.querySelector('[aria-label="Campaign"]') as HTMLButtonElement).click();
 		(bar.querySelector('[aria-label="New"]') as HTMLButtonElement).click();
 		assert.deepEqual(calls, ['hub:People/Ada.md', 'search:People/Ada.md', 'map:People/Ada.md', 'flag', 'new']);
-		assert.equal(bar.querySelector('.rv-note-bar-earth')?.classList.contains('is-on'), true);
+		const lit = bar.querySelector('.rv-note-bar-earth');
+		assert.equal(lit?.classList.contains('is-on'), false, 'an open map does not light Map');
+		assert.equal(lit?.getAttribute('aria-pressed'), 'true');
 		const spacer = mountNoteHubBar(leaf, 'People/Ada.md', {
 			noteMapLit: () => true,
 			toggleMap: () => {},
@@ -380,7 +380,7 @@ describe('RV-254 the tab bar', () => {
 		assert.match(nearby, /APP_TABS/);
 		assert.match(source('src/note-hub-bar.ts'), /APP_TABS/);
 		assert.match(nearby, /door-open/);
-		assert.match(nearby, /'urgency', 'distance', 'attempted', 'spoke', 'priority', 'met', 'city', 'ideality'/);
+		assert.match(nearby, /'urgency', 'distance', 'attempted', 'spoke', 'priority', 'met', 'city'/);
 		assert.match(css, /\.rv-app-bar > \.rv-app-slot/);
 		assert.match(css, /text-overflow:\s*clip/);
 		assert.match(css, /\.rv-note-hub-bar \{[^}]*--interactive-accent:\s*var\(--rv-urgency-accent/);

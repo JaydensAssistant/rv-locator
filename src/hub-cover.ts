@@ -148,6 +148,32 @@ export function concealHubList(root: ParentNode | null | undefined): void {
 	});
 }
 
+/** A hub list, as the tab that holds it sees it. */
+export interface HubLeaver {
+	holds(tab: HTMLElement): boolean;
+	leave(): void;
+	/** The open is over and the tab may still show the hub. */
+	stayed(): void;
+}
+
+/** The whole tab, so a swap cover beside the view counts as part of it. */
+export function tabElement(leaf: { view?: unknown } | null | undefined): HTMLElement | null {
+	const content = (leaf?.view as { containerEl?: unknown } | undefined)?.containerEl;
+	if (!isElement(content)) return null;
+	const tab = content.closest('.workspace-leaf');
+	return isElement(tab) ? tab : content;
+}
+
+/**
+ * Only a tab that shows files can swap a hub for a note. Backlinks, Outline,
+ * and the other linked panes carry a file in their state too, and loading one
+ * is not an open. Neither is anything in a sidebar.
+ */
+export function tabSwapsFiles(viewType: string | undefined, inSidebar: boolean): boolean {
+	if (inSidebar) return false;
+	return viewType == null || viewType === '' || viewType === 'markdown' || viewType === 'bases';
+}
+
 /** Mark ancestors up to the boundary. A missing boundary marks nothing. */
 export function markHubFill(root: HTMLElement, marked: HTMLElement[]): void {
 	const stop = hubFillBoundary(root);
@@ -183,7 +209,8 @@ function windowBarShell(leaf: HTMLElement): HTMLElement | null {
 	for (let index = 0; index < bars.length; index += 1) {
 		const bar = bars[index];
 		if (!isElement(bar) || bar.closest(`.${COVER_CLASS}`)) continue;
-		if (layoutHeight(bar) < 8) continue;
+		// The iPhone navigation leaves the shell without a box until search or sort needs it.
+		if (layoutHeight(bar) < 8 && doc.body?.classList.contains('rv-phone-nav') !== true) continue;
 		return bar;
 	}
 	return null;
@@ -299,7 +326,6 @@ export function handoffCoverLanding(doc: Document, onLand?: (path: string) => vo
 	if (!live.classList.contains('rv-card-land')) {
 		const started = Number(coverCard.dataset.rvLandAt);
 		const elapsed = Number.isFinite(started) ? Math.max(0, Date.now() - started) : 0;
-		if (elapsed > 0) live.style.setProperty('--rv-land-delay', `-${elapsed}ms`);
 		live.dataset.rvLandAt = coverCard.dataset.rvLandAt || String(Date.now());
 		live.classList.add('rv-card-land');
 		if (live.dataset.rvLandTimer !== '1') {
@@ -307,7 +333,6 @@ export function handoffCoverLanding(doc: Document, onLand?: (path: string) => vo
 			const left = Math.max(0, 2000 - elapsed);
 			doc.defaultView?.setTimeout(() => {
 				live?.classList.remove('rv-card-land');
-				live?.style.removeProperty('--rv-land-delay');
 			}, left);
 		}
 	}
@@ -484,7 +509,9 @@ export function holdLeafForHubPaint(leafEl: HTMLElement | null | undefined, opti
 	cover.className = COVER_CLASS;
 	cover.setAttribute('aria-hidden', 'true');
 	if (body.classList.contains('rv-hide-mobile-nav')) body.dataset.rvHubNavHeld = '1';
-	body.classList.add(SWAP_CLASS, 'rv-hide-mobile-nav');
+	body.classList.add(SWAP_CLASS);
+	// The iPhone navigation sits beside Obsidian's own row, so that row stays.
+	if (!body.classList.contains('rv-phone-nav')) body.classList.add('rv-hide-mobile-nav');
 	const phone = body.classList.contains('is-phone') || body.classList.contains('is-mobile');
 	const started = view?.performance?.now() ?? Date.now();
 	let stopped = false;

@@ -347,10 +347,10 @@ describe('clear pack', () => {
 		assert.match(css, /\.theme-dark \.modal\.rv-locator-modal \.modal-title \{\s*text-align:\s*left/);
 		assert.match(css, /\.rv-locator-modal \.rv-modal-actions button,\s*\.rv-study-change-modal \.rv-modal-actions button \{\s*display:\s*inline-flex;/);
 		assert.doesNotMatch(css, /\.modal\.rv-locator-modal \{\s*background:\s*#1e1e1e/);
-		const wizard = readFileSync('src/setup-wizard.ts', 'utf8');
-		assert.match(wizard, /listedUsCounties/);
-		assert.match(wizard, /mountAlwaysChevron/);
-		assert.doesNotMatch(wizard, /addTextArea/);
+		const guide = readFileSync('src/onboarding.ts', 'utf8');
+		assert.match(guide, /renderCountyList\(/);
+		assert.match(readFileSync('src/settings-counties.ts', 'utf8'), /mountAlwaysChevron/);
+		assert.doesNotMatch(guide, /addTextArea/);
 	});
 });
 

@@ -16,6 +16,11 @@ interface CachedFix {
 let cached: CachedFix | null = null;
 let failed: { kind: LocationFailure; at: number } | null = null;
 let inflight: Promise<LatLon | null> | null = null;
+let watch: { geo: Geolocation; id: number; startedAt: number } | null = null;
+const watchers = new Set<() => void>();
+
+/** A shown view with no word from the watch for this long starts it again. iOS can drop one without an error. */
+export const LOCATION_WATCH_STALE_MS = 30 * 1000;
 
 function usable(fix: LatLon): boolean {
 	return Number.isFinite(fix.lat) && Number.isFinite(fix.lon) && Math.abs(fix.lat) <= 90 && Math.abs(fix.lon) <= 180;
@@ -92,9 +97,66 @@ export function requestLocationFix(
 	return pending;
 }
 
+function tellWatchers(): void {
+	for (const heard of [...watchers]) heard();
+}
+
+function startWatch(geo: Geolocation, now: number): void {
+	stopWatch();
+	const mine = { geo, id: -1, startedAt: now };
+	watch = mine;
+	const id = geo.watchPosition(
+		(position) => {
+			if (watch !== mine) return;
+			const fix = { lat: position.coords.latitude, lon: position.coords.longitude };
+			if (!usable(fix)) return;
+			rememberLocationFix(fix);
+			tellWatchers();
+		},
+		(error) => {
+			if (watch !== mine) return;
+			failed = { kind: error?.code === 1 ? 'denied' : 'unavailable', at: Date.now() };
+			if (failed.kind === 'denied') stopWatch();
+			tellWatchers();
+		},
+		{ enableHighAccuracy: true, maximumAge: 5_000, timeout: 20_000 },
+	);
+	mine.id = id;
+	// A refusal can arrive before the id does.
+	if (watch !== mine) geo.clearWatch(id);
+}
+
+function stopWatch(): void {
+	const old = watch;
+	watch = null;
+	if (old && old.id !== -1) old.geo.clearWatch(old.id);
+}
+
+/**
+ * One device watch for every list and map on screen. `heard` runs on each new
+ * position and each failure. The watch ends with its last listener.
+ */
+export function watchLocation(geo: Geolocation, heard: () => void): () => void {
+	watchers.add(heard);
+	if (failed?.kind !== 'denied' && watch?.geo !== geo) startWatch(geo, Date.now());
+	return () => {
+		if (!watchers.delete(heard)) return;
+		if (watchers.size === 0) stopWatch();
+	};
+}
+
+/** Start a watch that has gone quiet again. A refusal is left alone. */
+export function reviveLocationWatch(geo: Geolocation, force = false, now = Date.now()): void {
+	if (watchers.size === 0 || failed?.kind === 'denied') return;
+	const heardAt = Math.max(watch?.startedAt ?? 0, cached?.at ?? 0);
+	if (!watch || force || now - heardAt >= LOCATION_WATCH_STALE_MS) startWatch(geo, now);
+}
+
 /** Test isolation. Production code does not call this. */
 export function clearLocationFixForTests(): void {
 	cached = null;
 	failed = null;
 	inflight = null;
+	watch = null;
+	watchers.clear();
 }

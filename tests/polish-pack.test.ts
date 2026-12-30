@@ -64,21 +64,13 @@ describe('polish pack data', () => {
 		assert.equal(contrast(painted, counter) >= 4.5, true);
 	});
 
-	it('migrates the filename stamp on once, then keeps a later off', () => {
+	it('always stamps the filename and ignores an old off', () => {
 		const turnedOn = mergeSettings({ appendMetDateToFilename: false });
 		assert.equal(turnedOn.appendMetDateToFilename, true);
-		assert.equal(turnedOn.filenameStampMigrated, true);
-		const staysOff = mergeSettings({ appendMetDateToFilename: false, filenameStampMigrated: true });
-		assert.equal(staysOff.appendMetDateToFilename, false);
 		const fresh = mergeSettings(null);
 		assert.equal(fresh.appendMetDateToFilename, true);
 		assert.equal(fresh.fullWidthCallout, false);
 		assert.equal(fresh.hideStatusBar, false);
-		const reset = resetTab({ ...DEFAULT_SETTINGS, appendMetDateToFilename: false, fullWidthCallout: true, hideStatusBar: true }, 'advanced');
-		assert.equal(reset.appendMetDateToFilename, true);
-		assert.equal(reset.hideStatusBar, false);
-		const everyday = resetTab({ ...DEFAULT_SETTINGS, fullWidthCallout: true }, 'everyday');
-		assert.equal(everyday.fullWidthCallout, false);
 		const urgency = resetTab({ ...DEFAULT_SETTINGS, urgencyPalette: 'sunset' }, 'urgency');
 		assert.equal(urgency.urgencyPalette, DEFAULT_SETTINGS.urgencyPalette);
 	});

@@ -1,13 +1,13 @@
 import { BasesView, HoverPopover, Keymap, Platform, setIcon, type HoverParent, type QueryController } from 'obsidian';
-import { nextPresetSort, sortDirectionArrow, sortPresetChipLabel, sortPresetShortLabel, visibleSortPresets, type NearbyScope } from './active-layout';
+import { nextPresetSort, sortDirectionArrow, sortPresetChipLabel, sortPresetShortLabel, SORT_PRESETS, type NearbyScope } from './active-layout';
 import { refillKeepingFocus } from './keep-focus';
 import { applyControlSizedPills, equalizeSortPills, horizontalScrollDelta } from './sort-pills';
 import { GENDER_FILTER_LABEL, RETURN_SCOPE_LABEL, SNOOZE_FILTER_LABEL, nextCampaignListFilter, nextGenderFilter, nextReturnScope, nextSnoozeListFilter, type CampaignListFilter } from './status';
-import { DISTANCE_COLUMN_ID, GEOAPIFY_ATTRIBUTION, HOVER_SOURCE, IDEALITY_COLUMN_ID, NON_AFFILIATION_NOTICE, OSM_ATTRIBUTION } from './constants';
+import { DISTANCE_COLUMN_ID, GEOAPIFY_ATTRIBUTION, HOVER_SOURCE, NON_AFFILIATION_NOTICE, OSM_ATTRIBUTION } from './constants';
 import { formatGlanceableCounter } from './dates';
 import { Notice } from 'obsidian';
 import { domInstanceOf } from './dom';
-import { formatDistance, haversineMeters, milesFromMeters, validLatLon } from './distance';
+import { formatDistance, haversineMeters, validLatLon } from './distance';
 import { LivePosition, type GeoState } from './live-position';
 import { readProperty } from './frontmatter';
 import { buildViewModel, iconForColumn, type CellModel, type ColumnModel, type GroupModel, type RowModel } from './model';
@@ -22,6 +22,10 @@ import { armHoverTooltip } from './title-fit';
 import { cycleSort, sortRowsBy, type ActiveSort } from './sort';
 import type { BasesPropertyId } from 'obsidian';
 import type { LatLon } from './types';
+
+const GEO_PAINT_MS = 400;
+/** Longer than the gap between two scroll events of one flick. */
+const SCROLL_QUIET_MS = 200;
 
 export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	hoverPopover: HoverPopover | null = null;
@@ -48,6 +52,9 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	/** Glancable uses a one-line banner so the cards stay the focus. */
 	protected quietBanner = false;
 	private geoTimer: number | null = null;
+	private scrolledAt = 0;
+	/** The order on screen while the list is sorted by distance. */
+	private paintedOrder = '';
 	private unsubSettings: (() => void) | null = null;
 	private resultsObserver: MutationObserver | null = null;
 	private resultsWatchEl: HTMLElement | null = null;
@@ -104,6 +111,8 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 				if (typeof root.closest === 'function' && root.closest('.rv-hub-swap-cover')) return false;
 				if (!this.chromeReady) this.ensureChrome();
 				if (!this.sortEl?.isConnected) return false;
+				this.closeGlanceSearch();
+				this.plugin.barPanel?.open('sort', this, () => this.closeSortMenu());
 				this.sortMenuOpen = true;
 				this.sortPaintStampSeen = '';
 				this.paintSortPresets();
@@ -115,6 +124,7 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	}
 
 	override onunload(): void {
+		this.plugin.dropBarPanel?.(this);
 		this.dropSort?.();
 		this.dropSort = null;
 		this.releaseSortSize();
@@ -132,6 +142,7 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	protected renderBody(): void {
 		if (!this.chromeReady) this.ensureChrome();
 		this.paintSortPresets();
+		if (this.effectiveSorts()[0]?.property === DISTANCE_COLUMN_ID) this.paintedOrder = this.orderKey();
 		this.fillScroll();
 		this.syncResultCount();
 		this.armResultFollowUps();
@@ -280,6 +291,17 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	/** Glancable opens the search field in place of the pills. */
 	protected openGlanceSearch(): void {}
 
+	/** Search and sort share one strip. Opening either one closes the other. */
+	protected closeGlanceSearch(): void {}
+
+	protected closeSortMenu(): void {
+		if (!this.sortMenuOpen) return;
+		this.sortMenuOpen = false;
+		this.plugin.barPanel?.closed('sort', this);
+		this.sortPaintStampSeen = '';
+		this.paintSortPresets();
+	}
+
 	/**
 	 * Full list in the persisted sort, including B53 snooze order. Search and
 	 * the snooze filter are applied later. The vault-cache open uses this so
@@ -289,10 +311,6 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 		const sorts = this.effectiveSorts();
 		const fix = this.positionFix();
 		const now = new Date();
-		if (this.plugin.settings.homeLikelihoodEnabled) {
-			const paths = this.groups.flatMap((group) => group.rows.map((row) => row.path));
-			this.plugin.prefetchAttemptBuckets(paths);
-		}
 		return this.groups.map((group) => ({
 			label: group.label,
 			rows: sortRowsBy(
@@ -309,12 +327,7 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	}
 
 	private withScores(row: RowModel, now: Date): RowModel {
-		const meters = this.metersFor(row);
-		const miles = meters == null ? null : milesFromMeters(meters);
-		const buckets = this.plugin.settings.homeLikelihoodEnabled
-			? this.plugin.cachedAttemptBuckets(row.path)
-			: null;
-		return annotateRowScores(row, miles, this.plugin.settings, buckets, now, this.plugin.snoozeUntilFor(row.path));
+		return annotateRowScores(row, this.plugin.settings, now, this.plugin.snoozeUntilFor(row.path));
 	}
 
 	/** Last-used sort, persisted on the plugin. Nearest re-sorts in this view as the fix moves. */
@@ -479,6 +492,7 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 		this.bannerEl.hide();
 		this.sortEl = this.root.createDiv('rv-locator-sortbar');
 		this.scrollEl = this.root.createDiv('rv-locator-scroll');
+		this.scrollEl.addEventListener?.('scroll', () => { this.scrolledAt = Date.now(); }, { passive: true });
 		if (this.mode !== 'glancable') {
 			const attr = this.root.createDiv('rv-locator-attr');
 			attr.createSpan({ cls: 'rv-locator-disclaimer', text: NON_AFFILIATION_NOTICE });
@@ -493,6 +507,8 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	private renderBanner(): void {
 		if (!this.chromeReady) return;
 		const message = this.bannerMessage();
+		// The list's top space makes room for a quiet line only while one shows.
+		if (!message || message.test || message.error) this.bannerEl.removeClass('is-quiet');
 		if (!message) {
 			this.bannerEl.hide();
 			this.bannerEl.removeClass('is-test');
@@ -558,16 +574,32 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 		this.renderBanner();
 		if (!this.chromeReady) return;
 		const sortedBy = this.effectiveSorts()[0]?.property;
-		if (sortedBy === DISTANCE_COLUMN_ID || sortedBy === IDEALITY_COLUMN_ID) {
-			const win = this.root.win ?? window;
-			if (this.geoTimer != null) return;
-			this.geoTimer = win.setTimeout(() => {
-				this.geoTimer = null;
-				this.renderBody();
-			}, 400);
-			return;
-		}
-		this.patchDistances();
+		if (sortedBy === DISTANCE_COLUMN_ID || this.listMoving()) this.armGeoPaint();
+		else this.patchDistances();
+	}
+
+	/** A new position waits for a moving list to stop. Any write to the list can cost a frame of the scroll. */
+	private armGeoPaint(): void {
+		if (this.geoTimer != null) return;
+		const win = this.root.win ?? window;
+		this.geoTimer = win.setTimeout(() => {
+			this.geoTimer = null;
+			if (this.listMoving()) {
+				this.armGeoPaint();
+				return;
+			}
+			// The list is painted again only when someone nearer has changed places. Otherwise only the numbers move.
+			if (this.effectiveSorts()[0]?.property === DISTANCE_COLUMN_ID && this.orderKey() !== this.paintedOrder) this.renderBody();
+			this.patchDistances();
+		}, GEO_PAINT_MS);
+	}
+
+	private orderKey(): string {
+		return this.sortedGroups().map((group) => group.rows.map((row) => row.path).join('\n')).join('\n\n');
+	}
+
+	private listMoving(): boolean {
+		return Date.now() - this.scrolledAt < SCROLL_QUIET_MS;
 	}
 
 	private patchDistances(): void {
@@ -576,14 +608,17 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 			if (el.hasClass('rv-locator-distance-lg')) {
 				const distance = row ? this.distanceLabel(row) : '—';
 				const live = distance !== '—';
-				el.setText(live ? `· ${distance}` : '· —');
+				const text = live ? `· ${distance}` : '· —';
+				if (el.textContent === text) continue;
+				el.setText(text);
 				el.toggleClass('is-live', live);
 				el.toggleClass('is-missing', !live);
 				el.setAttr('aria-label', live ? `Distance ${distance}` : 'Distance unavailable');
 				armHoverTooltip(el, live ? distance : 'No position', { touch: false });
 				continue;
 			}
-			el.setText(row ? this.distanceLabel(row) : '—');
+			const text = row ? this.distanceLabel(row) : '—';
+			if (el.textContent !== text) el.setText(text);
 		}
 	}
 
@@ -613,13 +648,11 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 
 	private sortPaintStamp(): string {
 		const settings = this.plugin.settings;
-		const chips = visibleSortPresets(settings.sortChips).map((preset) => preset.id).join(',');
 		return [
 			this.localSort.property,
 			this.localSort.direction,
 			this.sortMenuOpen ? '1' : '0',
 			this.mode,
-			chips,
 			this.plugin.hubMapOpen ? '1' : '0',
 			settings.returnScope,
 			settings.genderFilter,
@@ -650,7 +683,7 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 		this.sortButtonsEl = this.sortEl.createDiv('rv-locator-sort-scroll');
 		const pillHost = this.sortButtonsEl;
 		const current = this.localSort;
-		for (const preset of visibleSortPresets(this.plugin.settings.sortChips)) {
+		for (const preset of SORT_PRESETS) {
 			const active = current.property.toLowerCase() === preset.property.toLowerCase();
 			const label = sortPresetChipLabel(preset, active ? current.direction : null);
 			const button = pillHost.createEl('button', {
@@ -713,7 +746,6 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	}
 
 	protected paintSortExtras(): void {
-		// Ideality planner was removed in 1.2.6. It may return later.
 	}
 
 	/** The shared bar stays outside this view. Sort options fill its one row. */
@@ -739,12 +771,9 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 			const bar = this.plugin.sortBarHost();
 			bar.replaceChildren();
 			this.sortButtonsEl = bar;
-			this.barSlot(bar, 'Close', 'x', false, () => {
-				this.sortMenuOpen = false;
-				this.paintSortPresets();
-			});
-			const order = ['urgency', 'distance', 'attempted', 'spoke', 'priority', 'met', 'city', 'ideality'];
-			const presets = visibleSortPresets(this.plugin.settings.sortChips)
+			this.barSlot(bar, 'Close', 'x', false, () => { this.closeSortMenu(); });
+			const order = ['urgency', 'distance', 'attempted', 'spoke', 'priority', 'met', 'city'];
+			const presets = SORT_PRESETS
 				.slice()
 				.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 			const current = this.localSort;
@@ -772,8 +801,11 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 			}, settings.campaignListFilter !== 'all', 'is-filter');
 			return;
 		}
-		if (this.sortMenuOpen && !sortHere) this.sortMenuOpen = false;
-		this.plugin.closeBarSort();
+		if (this.sortMenuOpen && !sortHere) {
+			this.sortMenuOpen = false;
+			this.plugin.barPanel?.closed('sort', this);
+		}
+		this.plugin.closeBarSort(this);
 	}
 
 	private barSlot(
@@ -1046,7 +1078,6 @@ function replaceToken(raw: string, token: string, next: string): string {
 
 function sortPresetIcon(id: string): string {
 	const icons: Record<string, string> = {
-		ideality: 'sparkles',
 		urgency: 'siren',
 		distance: 'ruler',
 		priority: 'gauge',

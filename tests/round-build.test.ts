@@ -69,11 +69,10 @@ describe('RV-B43 earth state', () => {
 		assert.match(keep, /this\.paintEarthStates\(\)/);
 		const card = main.slice(main.indexOf('toggleCardEarth(path: string)'), main.indexOf('async openMapSoon'));
 		assert.match(card, /earthIsOn\('card'/);
-		assert.match(card, /this\.hubMapOpen = false/);
+		assert.match(card, /if \(lit\) \{\s*this\.forgetMap\(\);/);
 		const openMap = main.slice(main.indexOf('async openMapSoon'), main.indexOf('private noteMapHandle'));
 		assert.equal(openMap.includes('this.hubMapOpen = true'), false);
 		assert.match(openMap, /this\.noteMapOpen = true/);
-		assert.match(openMap, /this\.noteMapOpen = false/);
 		assert.match(openMap, /paintEarthStates\(\)/);
 		assert.match(source('src/nearby-view.ts'), /this\.plugin\.keepMapWithNote\(path\)/);
 		assert.match(source('src/glancable-view.ts'), /toggleCardEarth\(row\.path\)/);

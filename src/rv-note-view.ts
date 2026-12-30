@@ -1,7 +1,7 @@
 import { stampAgeCount } from './dates';
 
-const RV_DASHBOARD_CLASS = 'rv-dashboard';
-const RV_HUB_CLASS = 'rv-locator-full-base';
+export const RV_DASHBOARD_CLASS = 'rv-dashboard';
+export const RV_HUB_CLASS = 'rv-locator-full-base';
 const STAMP_AGE_SELECTOR = '.rv-stamp-ago';
 const STAMP_HOST_SELECTOR = 'h1, h2, h3, h4, h5, h6, .cm-line';
 
@@ -30,7 +30,7 @@ function noteHasCssClass(frontmatter: Record<string, unknown> | null | undefined
 	return false;
 }
 
-function cssClassList(value: unknown): string[] {
+export function cssClassList(value: unknown): string[] {
 	if (typeof value === 'string') return value.split(/[\s,]+/).map((item) => item.trim().toLowerCase()).filter(Boolean);
 	if (Array.isArray(value)) return value.flatMap((item) => cssClassList(item));
 	return [];

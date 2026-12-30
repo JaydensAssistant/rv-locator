@@ -1,23 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { visibleSortPresets } from '../src/active-layout';
+import { SORT_PRESETS } from '../src/active-layout';
 import { digestVoiceClass, formatDigestNote, upsertAttemptDigest } from '../src/attempt-digest';
 import { AccentDriftGate, calloutTypeForAccent, calloutTypeForChoice } from '../src/suggestion-callout';
 import { isRvDashboardNote, refreshStampAgeLabels } from '../src/rv-note-view';
 import { formatDaysAgo, stampAgeFromHeadingText } from '../src/dates';
 import { classifyChromeControl } from '../src/glancable-chrome';
-import { IDEALITY_COLUMN_ID } from '../src/constants';
 import { compactBadgePx, glancableColumns } from '../src/glancable-density';
-import { displayedUrgency, likelihoodForNow } from '../src/row-score';
+import { displayedUrgency } from '../src/row-score';
 import {
-	IDEALITY_ALPHA,
-	LIKELIHOOD_EMPTY_FLOOR,
-	LIKELIHOOD_HOME_CAP,
 	URGENCY_RAMP_DAYS,
 	URGENCY_RAMP_POWER,
-	distanceWeight,
-	idealityScore,
-	likelihoodMultiplier,
 	urgencyAccentColor,
 	urgencyBand,
 	urgencyBangShapes,
@@ -42,16 +35,12 @@ import { formatSnoozeUntil, parseSnoozeUntil, snoozeActive, URGENCY_SNOOZE_PROPE
 import { settingsGraphs } from '../src/settings-graphs';
 import { applyVisitBody, ensureDashboardLeadBlank, unfoldDashboard, ensureVisitNotesHeading, nextVisitNotesProperty, refreshHomeStampAges, shouldNudgePriority } from '../src/visit-log';
 import {
-	DEFAULT_IDEALITY_FLOOR_DAYS,
-	DEFAULT_TERRITORY_SPAN_MILES,
 	DEFAULT_URGENCY_THRESHOLD_DAYS,
 	attemptLogFullWidth,
 	mergeSettings,
 } from '../src/types';
 
 const thresholds = DEFAULT_URGENCY_THRESHOLD_DAYS;
-const floors = DEFAULT_IDEALITY_FLOOR_DAYS;
-const span = DEFAULT_TERRITORY_SPAN_MILES;
 
 describe('urgency', () => {
 	it('divides days by the priority threshold and keeps growing past 1', () => {
@@ -139,17 +128,17 @@ describe('urgency', () => {
 		assert.equal(merged.centerVisitNotes, true);
 		assert.equal(merged.centerSuggestions, true);
 		assert.equal(mergeSettings({ centerVisitNotes: true }).centerVisitNotes, true);
-		assert.equal(mergeSettings({ centerVisitNotes: false }).centerVisitNotes, false);
-		assert.equal(mergeSettings({ centerSuggestions: false }).centerSuggestions, false);
+		assert.equal(mergeSettings({ centerVisitNotes: false }).centerVisitNotes, true);
+		assert.equal(mergeSettings({ centerSuggestions: false }).centerSuggestions, true);
 		assert.equal(merged.cardTitleNameOnly, true);
-		assert.equal(mergeSettings({ cardTitleNameOnly: false }).cardTitleNameOnly, false);
+		assert.equal(mergeSettings({ cardTitleNameOnly: false }).cardTitleNameOnly, true);
 		assert.equal(merged.compactMode, true);
 		assert.equal(mergeSettings({ compactCardDates: true }).compactMode, true);
 		assert.equal(mergeSettings({ compactCardDates: false }).compactMode, false);
 		assert.equal(mergeSettings({ compactMode: false, compactCardDates: true }).compactMode, false);
 		assert.equal(mergeSettings({ compactMode: true, compactCardDates: false }).compactMode, true);
 		assert.equal(merged.cardReturnFormat, 'short');
-		assert.equal(mergeSettings({ cardReturnFormat: 'long' }).cardReturnFormat, 'long');
+		assert.equal(mergeSettings({ cardReturnFormat: 'long' }).cardReturnFormat, 'short');
 		assert.equal(merged.wideQuickFacts, true);
 		assert.equal(merged.geoapifyRegion, 'global');
 		assert.equal(attemptLogFullWidth({ attemptLogWidth: 'auto', digestOrientation: 'rows' }), true);
@@ -173,134 +162,6 @@ describe('urgency', () => {
 		assert.equal(displayedUrgency(8, 5, { urgencyThresholdDays: thresholds }, until, now), 0);
 		assert.equal(displayedUrgency(8, 0, { urgencyThresholdDays: thresholds }, until, now), null);
 		assert.equal(displayedUrgency(4, 5, { urgencyThresholdDays: thresholds }, null, now), 1);
-	});
-});
-
-describe('ideality', () => {
-	it('lands near 1 at both anchors and follows territory span', () => {
-		assert.equal(IDEALITY_ALPHA, 0.555);
-		const due = idealityScore({
-			days: 4,
-			priority: 5,
-			miles: span,
-			thresholds,
-			floors,
-			territorySpan: span,
-		});
-		const far = idealityScore({
-			days: 42,
-			priority: 1,
-			miles: 1,
-			thresholds,
-			floors: { ...floors, 1: 21 },
-			territorySpan: span,
-		});
-		assert.ok(due != null && Math.abs(due - 1) < 0.01);
-		assert.ok(far != null && Math.abs(far - 1) < 0.01);
-		const wider = idealityScore({
-			days: 4,
-			priority: 5,
-			miles: 30,
-			thresholds,
-			floors,
-			territorySpan: 30,
-		});
-		assert.ok(wider != null && Math.abs(wider - 1) < 0.01);
-		const closer = idealityScore({
-			days: 4,
-			priority: 5,
-			miles: 15,
-			thresholds,
-			floors,
-			territorySpan: 30,
-		});
-		assert.ok(closer != null && Math.abs((closer) - (2 ** IDEALITY_ALPHA)) < 0.01);
-		const onTop = idealityScore({
-			days: 4,
-			priority: 5,
-			miles: 0,
-			thresholds,
-			floors,
-			territorySpan: span,
-		});
-		assert.ok(onTop != null && Number.isFinite(onTop) && onTop > 1);
-		assert.equal(idealityScore({
-			days: 4,
-			priority: 5,
-			miles: null,
-			thresholds,
-			floors,
-			territorySpan: span,
-		}), null);
-		assert.equal(distanceWeight(span, span), 1);
-	});
-
-	it('fades inside each priority floor instead of cutting off', () => {
-		const inside = idealityScore({
-			days: 1,
-			priority: 5,
-			miles: span,
-			thresholds,
-			floors,
-			territorySpan: span,
-		});
-		assert.ok(inside != null && Math.abs(inside - (1 / 108)) < 1e-9);
-		const atFloor = idealityScore({
-			days: 3,
-			priority: 5,
-			miles: span,
-			thresholds,
-			floors,
-			territorySpan: span,
-		});
-		assert.equal(atFloor, (3 / 4));
-		const p4 = idealityScore({
-			days: 2,
-			priority: 4,
-			miles: span,
-			thresholds,
-			floors,
-			territorySpan: span,
-		});
-		assert.ok(p4 != null && Math.abs(p4 - (16 / 315)) < 1e-9);
-		const custom = idealityScore({
-			days: 5,
-			priority: 5,
-			miles: span,
-			thresholds,
-			floors: { ...floors, 5: 10 },
-			territorySpan: span,
-		});
-		const unfaded = idealityScore({
-			days: 5,
-			priority: 5,
-			miles: span,
-			thresholds,
-			floors: { ...floors, 5: 3 },
-			territorySpan: span,
-		});
-		assert.ok(custom != null && unfaded != null && Math.abs(custom - unfaded * 0.5) < 1e-9);
-		assert.equal(idealityScore({
-			days: 0,
-			priority: 5,
-			miles: span,
-			thresholds,
-			floors,
-			territorySpan: span,
-		}), 0);
-	});
-
-	it('holds distance at 1 for the planner', () => {
-		const held = idealityScore({
-			days: 4,
-			priority: 5,
-			miles: 1,
-			thresholds,
-			floors,
-			territorySpan: span,
-			holdDistance: true,
-		});
-		assert.equal(held, 1);
 	});
 });
 
@@ -592,19 +453,19 @@ describe('dayparts and return suggester', () => {
 		assert.equal(migrateAvailabilityGrid(fresh)['0:evening'], 'may');
 	});
 
-	it('keeps days as rows unless the user swapped to columns', () => {
+	it('keeps days as rows, whatever a vault saved', () => {
 		const settings = mergeSettings(undefined);
 		assert.equal(settings.digestOrientation, 'rows');
 		assert.equal(settings.digestDays, 'all');
-		assert.equal(mergeSettings({ digestOrientation: 'columns' }).digestOrientation, 'columns');
+		assert.equal(mergeSettings({ digestOrientation: 'columns' }).digestOrientation, 'rows');
 		assert.equal(mergeSettings({ digestOrientation: 'rows' }).digestOrientation, 'rows');
-		assert.equal(mergeSettings({ digestDays: 'may' }).digestDays, 'may');
+		assert.equal(mergeSettings({ digestDays: 'may' }).digestDays, 'all');
 		assert.equal(mergeSettings({}).digestDays, 'all');
 		assert.equal(mergeSettings({}).suggestionColor, 'auto');
-		assert.equal(mergeSettings({ suggestionColor: 'grey' }).suggestionColor, 'grey');
+		assert.equal(mergeSettings({ suggestionColor: 'grey' }).suggestionColor, 'auto');
 		assert.equal(mergeSettings({ suggestionColor: 'example' }).suggestionColor, 'auto');
 		assert.equal(mergeSettings({}).openRvInReadingView, true);
-		assert.equal(mergeSettings({ openRvInReadingView: false }).openRvInReadingView, false);
+		assert.equal(mergeSettings({ openRvInReadingView: false }).openRvInReadingView, true);
 		const grid = defaultAvailabilityGrid();
 		grid['0:morning'] = 'may';
 		grid['0:afternoon'] = 'may';
@@ -947,33 +808,10 @@ describe('RV note view', () => {
 	});
 });
 
-describe('home likelihood', () => {
-	it('barely moves on a thin sample, caps homes, and pulls empties down', () => {
-		assert.equal(likelihoodMultiplier(0, 0), 1);
-		assert.ok(Math.abs(likelihoodMultiplier(1, 1) - 1) < 0.05);
-		assert.equal(likelihoodMultiplier(5, 10), 1);
-		const home = likelihoodMultiplier(30, 30);
-		const empty = likelihoodMultiplier(0, 30);
-		assert.ok(home > 1 && home <= LIKELIHOOD_HOME_CAP);
-		assert.ok(empty < 0.7 && empty >= LIKELIHOOD_EMPTY_FLOOR - 0.001);
-		assert.ok(likelihoodMultiplier(1000, 1000) <= LIKELIHOOD_HOME_CAP + 1e-9);
-		const wedMisses: AttemptBuckets = { '3:morning': { homes: 0, trials: 20 } };
-		const now = new Date(2026, 8, 26, 10, 0, 0);
-		assert.equal(likelihoodForNow(wedMisses, now), 1);
-		assert.ok(likelihoodForNow(wedMisses, new Date(2026, 8, 23, 10, 0, 0)) < 1);
-	});
-
-});
-
 describe('settings defaults', () => {
-	it('ships priority 4, hidden ideality, and live graphs', () => {
+	it('ships priority 4, every sort but no Ideality, and live graphs', () => {
 		const settings = mergeSettings(undefined);
 		assert.equal(settings.defaultNewRvPriority, 4);
-		assert.equal(settings.territorySpanMiles, 15);
-		assert.equal(settings.sortChips.urgency, true);
-		assert.equal(settings.sortChips.ideality, false);
-		assert.equal(settings.sortChips.distance, true);
-		assert.equal(settings.homeLikelihoodEnabled, false);
 		assert.equal(settings.digestOrientation, 'rows');
 		assert.equal(settings.digestDays, 'all');
 		assert.equal(settings.priorityNudgeEvery, 3);
@@ -987,15 +825,11 @@ describe('settings defaults', () => {
 		assert.equal(settings.glancableLines.distance, true);
 		assert.equal(settings.glancableLines.visits, true);
 		assert.deepEqual(
-			visibleSortPresets(settings.sortChips).map((preset) => preset.id),
+			SORT_PRESETS.map((preset) => preset.id),
 			['urgency', 'distance', 'priority', 'spoke', 'attempted', 'met', 'city'],
 		);
-		assert.equal(visibleSortPresets(settings.sortChips).some((preset) => preset.property === IDEALITY_COLUMN_ID), false);
-		const shown = visibleSortPresets(mergeSettings({ sortChips: { ...settings.sortChips, ideality: true } }).sortChips);
-		assert.deepEqual(
-			shown.map((preset) => preset.id),
-			['ideality', 'urgency', 'distance', 'priority', 'spoke', 'attempted', 'met', 'city'],
-		);
+		const old = mergeSettings({ sortChips: { ideality: true }, territorySpanMiles: 30, idealityFloorDays: { 5: 9 }, homeLikelihoodEnabled: true } as never);
+		for (const key of ['sortChips', 'territorySpanMiles', 'idealityFloorDays', 'homeLikelihoodEnabled']) assert.equal(key in old, false, `${key} is gone`);
 		assert.equal(settings.digestTrySoftMin, 0.42);
 		assert.equal(settings.digestAvoidSoftMax, 0.3);
 		assert.equal(settings.digestAvoidMinTrials, 3);
@@ -1003,13 +837,13 @@ describe('settings defaults', () => {
 		assert.equal(settings.glancableChrome.hideToolbar, true);
 		assert.equal(mergeSettings({}).glancableChrome.hideToolbar, true);
 		assert.equal(mergeSettings({ glancableChrome: {} }).glancableChrome.hideToolbar, true);
-		assert.equal(mergeSettings({ glancableChrome: { hideToolbar: false } }).glancableChrome.hideToolbar, false);
+		assert.equal(mergeSettings({ glancableChrome: { hideToolbar: false } }).glancableChrome.hideToolbar, true);
 		assert.equal(settings.glancableChrome.hideNew, true);
 		assert.equal(settings.glancableChrome.hideSort, false);
 		assert.equal(mergeSettings({ digestTrySoftMin: 0.5 }).digestTrySoftMin, 0.5);
 		assert.equal(mergeSettings({ digestTrySoftMin: 2 }).digestTrySoftMin, 0.42);
 		assert.equal(mergeSettings({ glancableChrome: { hideToolbar: true, hideNew: false } }).glancableChrome.hideToolbar, true);
-		assert.equal(mergeSettings({ glancableChrome: { hideToolbar: true, hideNew: false } }).glancableChrome.hideNew, false);
+		assert.equal(mergeSettings({ glancableChrome: { hideToolbar: true, hideNew: false } }).glancableChrome.hideNew, true);
 		assert.equal(mergeSettings({ glancableChrome: { hideToolbar: true, hideNew: false } }).glancableChrome.hideCode, false);
 		assert.equal(classifyChromeControl({ className: 'bases-toolbar-item bases-toolbar-views-menu', label: 'Glancable', icon: '' }), 'views');
 		assert.equal(classifyChromeControl({ className: 'bases-toolbar-item bases-toolbar-sort-menu', label: '', icon: '' }), 'sort');
@@ -1025,15 +859,14 @@ describe('settings defaults', () => {
 		assert.equal(compactBadgePx(1, 8, ['name', 'place', 'dates', 'foot'], 3), 28);
 		assert.ok(compactBadgePx(1, 8, ['name', 'foot'], 3) < 28);
 		assert.ok(glancableColumns(2000, settings) > 2);
-		const cramped = mergeSettings({
+		const cramped = {
+			...mergeSettings({ glancableFontScale: 0.6 }),
 			glancableMaxLineChars: 10,
-			glancableFontScale: 0.6,
 			glancablePaddingX: 0,
-		});
+		};
 		assert.ok(glancableColumns(420, cramped) > 2);
 
 		const graphs = settingsGraphs(settings);
-		assert.equal(graphs.likelihood, '');
 		assert.match(graphs.ladder, /Urgency by days/);
 		assert.match(graphs.ladder, /stroke="var\(--rv-graph-axis\)"/);
 		assert.match(graphs.ladder, /var\(--rv-graph-guide\)/);
@@ -1044,19 +877,11 @@ describe('settings defaults', () => {
 		assert.equal(graphs.ladder.includes('#bbb'), false);
 		assert.equal(graphs.ladder.includes('#d64545'), false);
 		assert.match(graphs.ramp, /3d/);
-		assert.match(graphs.ideality, /Ideality vs miles/);
-		assert.match(graphs.floors, /Ideality floors/);
 		const shifted = settingsGraphs(mergeSettings({
 			urgencyThresholdDays: { ...settings.urgencyThresholdDays, 5: 10 },
-			territorySpanMiles: 30,
-			idealityFloorDays: { ...settings.idealityFloorDays, 5: 9 },
-			homeLikelihoodEnabled: true,
 		}));
 		assert.notEqual(shifted.ladder, graphs.ladder);
 		assert.notEqual(shifted.ramp, graphs.ramp);
-		assert.notEqual(shifted.ideality, graphs.ideality);
-		assert.notEqual(shifted.floors, graphs.floors);
-		assert.match(shifted.likelihood, /Home-likelihood multiplier/);
 	});
 });
 

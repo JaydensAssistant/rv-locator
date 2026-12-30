@@ -1,0 +1,587 @@
+import { setIcon, type IconName } from 'obsidian';
+import { SORT_ICON } from './app-bar';
+import { NATIVE_ROW_TOP_PX } from './chrome-inset';
+import { MAX_ICONS } from './nav-history';
+import { writeShift } from './phone-chrome';
+
+/**
+ * iPhone navigation: a capsule beside Obsidian's own + that opens a tray.
+ *
+ * It lives on the body, outside every view, and only while an RV screen shows.
+ * The iPhone app draws the native row itself. The page still lays out its own
+ * hidden row somewhere else, so nothing in the page says where the + is. The
+ * capsule uses the position that was checked on a phone. The tab's history says
+ * how many buttons the native pill holds (nav-history.ts).
+ */
+
+export type NavSurface = 'hub' | 'visit' | 'map';
+export type NavTabId = 'hub' | 'map' | 'search' | 'sort' | 'campaign' | 'new';
+
+export interface NavState {
+	surface: NavSurface;
+	/** The RV note this screen came from. Empty on the hub. */
+	path: string;
+	/** Switched on under this screen: search, sort. */
+	on?: readonly NavTabId[];
+	/** The surface's urgency color. */
+	accent: string;
+	/** True when Obsidian's + menu cannot start a return visit. */
+	offerNew: boolean;
+}
+
+export interface NavTabHost {
+	/** Leave a full screen map. The map itself stays open. */
+	leaveFullMap(): void;
+	/** The path is the note this came from. Empty means a hub or a base is already on screen. */
+	openHub(path: string): void;
+	/** Show search or sort on the hub. A path means the hub has to open first. */
+	openHubWith(control: 'search' | 'sort', path: string): void;
+	toggleMap(path: string): void;
+	openCampaign(): void;
+	createNew(): void;
+}
+
+interface NavTab { id: NavTabId; label: string; icon: IconName }
+
+const TABS: readonly NavTab[] = [
+	{ id: 'hub', label: 'Hub', icon: 'house' },
+	{ id: 'map', label: 'Map', icon: 'earth' },
+	{ id: 'search', label: 'Search', icon: 'search' },
+	{ id: 'sort', label: 'Sort', icon: SORT_ICON },
+	{ id: 'campaign', label: 'Campaign', icon: 'flag' },
+];
+const NEW_TAB: NavTab = { id: 'new', label: 'New', icon: 'user-plus' };
+
+const FACE: Record<NavSurface, { label: string; icon: IconName }> = {
+	hub: { label: 'Hub', icon: 'house' },
+	visit: { label: 'Visit', icon: 'user' },
+	map: { label: 'Map', icon: 'earth' },
+};
+
+/** Five slots. New joins them only when the + menu does not have it. */
+export function navTabs(offerNew: boolean): readonly NavTab[] {
+	return offerNew ? [...TABS, NEW_TAB] : TABS;
+}
+
+/**
+ * Where you are, plus search or sort when it is open. Map never lights: an open
+ * map is plain to see. A visit is not one of the slots.
+ */
+export function navHighlight(surface: NavSurface, on: readonly NavTabId[] = []): NavTabId[] {
+	const lit = navTabs(true).map((tab) => tab.id);
+	return lit.filter((id) => id !== 'map' && (id === surface || on.includes(id)));
+}
+
+export function dispatchNavTab(id: NavTabId, state: Pick<NavState, 'surface' | 'path'>, host: NavTabHost): void {
+	const { surface, path } = state;
+	if (id === 'campaign') {
+		host.openCampaign();
+		return;
+	}
+	if (id === 'new') {
+		host.createNew();
+		return;
+	}
+	// The rest act on the screen under a full screen map.
+	if (surface === 'map') host.leaveFullMap();
+	if (id === 'map') host.toggleMap(path);
+	else if (id === 'hub') host.openHub(path);
+	else host.openHubWith(id, path);
+}
+
+export interface NavGeometry {
+	selector: { right: number; bottom: number; width: number; height: number };
+	tray: { side: number; bottom: number };
+	/** Height that content has to clear, from the bottom of the screen. */
+	band: number;
+}
+
+const GAP = 12;
+const CONTROL = 48;
+/** Reached only on a wide screen, such as a phone on its side. */
+const MAX_WIDTH = 204;
+const SIDE = 28;
+const NARROW_SIDE = 16;
+const NARROW_BELOW = 360;
+const TRAY_MAX = 420;
+/** The native pill's right edge is this, plus 52px for each button it holds. Checked on a phone. */
+const PILL_BASE = 34;
+const PILL_ICON = 52;
+/** The margin, the +, and a gap: 88px. The same from the right and from the bottom. */
+const CLEAR = NATIVE_ROW_TOP_PX + GAP;
+/** What the native row and its gap take from the bottom of the screen. */
+export const NAV_BAND_PX = CLEAR;
+/** Where 48px and two full gaps do not fit, the left gap closes to this before the capsule shrinks. */
+const TIGHT_GAP = 6;
+/** Under this the row has no room for a button, so the capsule goes above the row. */
+const MIN_WIDTH = 36;
+/** Below these widths the chevron goes, then the label. The icon always stays. */
+const CHEVRON_FROM = 96;
+const LABEL_FROM = 78;
+const PAD = 16;
+const NARROW_PAD = 10;
+const ICON = 22;
+/** About the icon, a gap, and the widest name. Then the same with a gap and the chevron. */
+const LABEL_NEED = 59;
+const CHEVRON_NEED = 75;
+
+/** What fits in the capsule, and its side padding. An icon alone sits in the middle. */
+export function navContent(width: number): { label: boolean; chevron: boolean; pad: number } {
+	const label = width >= LABEL_FROM;
+	const chevron = width >= CHEVRON_FROM;
+	if (!label) return { label, chevron, pad: (width - ICON) / 2 };
+	const spare = (width - (chevron ? CHEVRON_NEED : LABEL_NEED)) / 2;
+	return { label, chevron, pad: Math.min(PAD, Math.max(NARROW_PAD, spare)) };
+}
+
+/**
+ * The capsule fills the room between the native pill and the +. Its right edge
+ * stays put. A button that joins the pill moves only the left edge.
+ */
+export function navGeometry(width: number, icons: number = MAX_ICONS): NavGeometry {
+	const room = width - CLEAR - PILL_BASE - PILL_ICON * icons;
+	const fit = Math.min(MAX_WIDTH, Math.max(room - GAP, Math.min(CONTROL, room - TIGHT_GAP)));
+	const lifted = fit < MIN_WIDTH;
+	return {
+		selector: {
+			right: CLEAR,
+			bottom: lifted ? CLEAR : SIDE,
+			width: lifted ? CONTROL : fit,
+			height: CONTROL,
+		},
+		tray: {
+			side: Math.max(width < NARROW_BELOW ? NARROW_SIDE : SIDE, Math.round((width - TRAY_MAX) / 2)),
+			bottom: lifted ? CLEAR + CONTROL + GAP : CLEAR,
+		},
+		band: CLEAR,
+	};
+}
+
+/** `tallest` is the full window height at this width. iOS shrinks either viewport for the keyboard. */
+export function keyboardInset(
+	tallest: number,
+	inner: number,
+	visual: { height: number; offsetTop: number; scale: number } | null,
+): { open: boolean; inset: number } {
+	const seen = visual ? Math.min(inner, visual.height * visual.scale) : inner;
+	if (tallest - seen <= 120) return { open: false, inset: 0 };
+	return { open: true, inset: visual ? Math.max(0, Math.round(inner - visual.offsetTop - visual.height)) : 0 };
+}
+
+/**
+ * The iPhone app lays its keyboard over the page. Neither viewport changes. The app
+ * writes the height here, and Obsidian places its own editing toolbar by it.
+ */
+export function nativeKeyboardPx(doc: Document): number {
+	const view = doc.defaultView;
+	if (!view) return 0;
+	const height = Number.parseFloat(view.getComputedStyle(doc.documentElement).getPropertyValue('--keyboard-height'));
+	return height > 0 ? Math.round(height) : 0;
+}
+
+/** Sent on the window by the app, after it has written the height. */
+const KEYBOARD_EVENTS = ['keyboardWillShow', 'keyboardDidShow', 'keyboardWillHide', 'keyboardDidHide'] as const;
+
+const PRESSABLE = '.rv-nav-selector, .rv-nav-slot, .rv-map-bar button';
+/** A quick tap still shows the whole growth, which takes 160ms in styles.css. */
+const PRESS_MS = 170;
+/** The longest of the times the capsule leaves with, in styles.css. */
+const AWAY_MS = 300;
+
+/** iOS drops `:active` on a quick tap, so a class carries the press. */
+export function watchGlassPress(doc: Document): () => void {
+	const view = doc.defaultView;
+	if (!view) return () => {};
+	let pressed: Element | null = null;
+	let since = 0;
+	let timer = 0;
+	const clear = (): void => {
+		view.clearTimeout(timer);
+		pressed?.classList.remove('is-pressed');
+		pressed = null;
+	};
+	const down = (event: Event): void => {
+		clear();
+		const target = event.target as Element | null;
+		pressed = typeof target?.closest === 'function' ? target.closest(PRESSABLE) : null;
+		since = Date.now();
+		pressed?.classList.add('is-pressed');
+	};
+	const up = (): void => {
+		view.clearTimeout(timer);
+		timer = view.setTimeout(clear, Math.max(0, PRESS_MS - (Date.now() - since)));
+	};
+	doc.addEventListener('pointerdown', down, true);
+	doc.addEventListener('pointerup', up, true);
+	doc.addEventListener('pointercancel', up, true);
+	return () => {
+		clear();
+		doc.removeEventListener('pointerdown', down, true);
+		doc.removeEventListener('pointerup', up, true);
+		doc.removeEventListener('pointercancel', up, true);
+	};
+}
+
+const OPEN_CLASS = 'rv-nav-open';
+const TRAY_ID = 'rv-nav-tray';
+const BODY_VARS = ['--rv-nav-band', '--rv-nav-side', '--rv-nav-strip'] as const;
+const EDITABLE = 'input, textarea, [contenteditable="true"]';
+/** iOS reports old sizes for a moment after a rotation. */
+const SETTLE_MS = 400;
+/** Timed in styles.css. Only a native pill that gained or lost a button sets one. */
+const MOTION = ['is-shrinking', 'is-growing'] as const;
+
+interface Parts {
+	root: HTMLElement;
+	scrim: HTMLElement;
+	tray: HTMLElement;
+	selector: HTMLElement;
+	icon: HTMLElement;
+	label: HTMLElement;
+}
+
+export class NavSelector {
+	private parts: Parts | null = null;
+	private state: NavState | null = null;
+	private open = false;
+	private slotKey = '';
+	private away = false;
+	private shift = 0;
+	/** Timer of a fade out that ends in removal. 0 when none. */
+	private leaving = 0;
+	private stop: (() => void) | null = null;
+	private frame = 0;
+	private timer = 0;
+	private tallest = { width: 0, height: 0 };
+	/** The last layout on screen. Null before the first one, and while the keyboard hides the capsule. */
+	private placed: { screen: number; width: number; bottom: number } | null = null;
+	/** False while a new capsule may still get its first correction, which is part of appearing. */
+	private settled = false;
+
+	constructor(
+		private readonly pick: (id: NavTabId, state: NavState) => void,
+		private readonly doc: Document,
+		/** How many buttons the native pill holds now. */
+		private readonly icons: () => number = () => MAX_ICONS,
+		/** The open tray closed. The tab that closed it, or null for any other way. */
+		private readonly closed: (picked: NavTabId | null) => void = () => {},
+	) {}
+
+	/** Match the screen. Null takes everything away. Safe to call on every repaint. */
+	show(state: NavState | null): void {
+		if (!state) {
+			this.destroy();
+			return;
+		}
+		this.stay();
+		const parts = this.parts?.root.isConnected ? this.parts : this.mount();
+		const before = this.state;
+		this.state = state;
+		if (before?.surface !== state.surface || before?.path !== state.path) this.close();
+		if (before?.surface !== state.surface) {
+			const face = FACE[state.surface];
+			parts.icon.replaceChildren();
+			setIcon(parts.icon, face.icon);
+			parts.label.textContent = face.label;
+			parts.selector.setAttribute('aria-label', `${face.label}, navigation`);
+		}
+		this.paintTray(parts, state);
+		this.schedule();
+	}
+
+	/** The page it belongs to is gone. It fades out first, and coming back before that ends keeps it. */
+	leave(): void {
+		const root = this.parts?.root;
+		const view = this.doc.defaultView;
+		if (!root || !view) {
+			this.destroy();
+			return;
+		}
+		if (this.leaving) return;
+		this.close();
+		root.classList.add('is-away');
+		this.leaving = view.setTimeout(() => { this.destroy(); }, AWAY_MS);
+	}
+
+	private stay(): void {
+		if (!this.leaving) return;
+		this.doc.defaultView?.clearTimeout(this.leaving);
+		this.leaving = 0;
+		this.parts?.root.classList.toggle('is-away', this.away);
+	}
+
+	/** Something else has the screen. The tray closes, and the capsule fades out as Obsidian's buttons do. */
+	setAway(away: boolean): void {
+		if (this.away === away) return;
+		this.away = away;
+		if (away) this.close();
+		this.parts?.root.classList.toggle('is-away', away || this.leaving !== 0);
+	}
+
+	/** A drawer is moving the page. The tray closes, and the capsule stays where it is on that page. */
+	dismiss(): void {
+		this.close();
+	}
+
+	/** Follow the page sideways, in px. */
+	setShift(x: number): void {
+		this.shift = x;
+		writeShift(this.parts?.root, x);
+	}
+
+	/** The native pill may have changed. Look now, on the next frame, and once Obsidian has settled. */
+	refresh(): void {
+		this.layout();
+		this.schedule();
+	}
+
+	/** The capsule's width, or null while none is on screen. Read by the tests. */
+	shownWidth(): number | null {
+		return this.placed?.width ?? null;
+	}
+
+	isOpen(): boolean {
+		return this.open;
+	}
+
+	destroy(): void {
+		this.doc.defaultView?.clearTimeout(this.leaving);
+		this.leaving = 0;
+		this.close();
+		this.stop?.();
+		this.stop = null;
+		this.parts?.root.remove();
+		this.parts = null;
+		this.state = null;
+		this.placed = null;
+		this.settled = false;
+		this.slotKey = '';
+		for (const name of BODY_VARS) this.doc.body?.style.removeProperty(name);
+	}
+
+	private mount(): Parts {
+		this.destroy();
+		const { doc } = this;
+		const add = (parent: HTMLElement, tag: string, cls: string): HTMLElement => {
+			const el = doc.createElement(tag);
+			el.className = cls;
+			parent.appendChild(el);
+			return el;
+		};
+		const root = add(doc.body, 'div', 'rv-nav');
+		root.dataset.ignoreSwipe = 'true';
+		const scrim = add(root, 'div', 'rv-nav-scrim');
+		scrim.setAttribute('aria-hidden', 'true');
+		const tray = add(root, 'div', 'rv-nav-tray');
+		tray.id = TRAY_ID;
+		tray.setAttribute('role', 'menu');
+		tray.setAttribute('aria-label', 'Return visit navigation');
+		const selector = add(root, 'button', 'rv-nav-selector');
+		selector.setAttribute('type', 'button');
+		selector.setAttribute('aria-haspopup', 'menu');
+		selector.setAttribute('aria-expanded', 'false');
+		selector.setAttribute('aria-controls', TRAY_ID);
+		const icon = add(selector, 'span', 'rv-nav-icon');
+		const label = add(selector, 'span', 'rv-nav-label');
+		setIcon(add(selector, 'span', 'rv-nav-chevron'), 'chevron-up');
+
+		// The scrim closes on click, not on press, so the same tap cannot reach what is under it.
+		scrim.addEventListener('click', () => this.close());
+		selector.addEventListener('click', () => {
+			if (this.open) this.close();
+			else this.openTray();
+		});
+		tray.addEventListener('keydown', (event) => this.moveFocus(event));
+
+		const parts = { root, scrim, tray, selector, icon, label };
+		this.parts = parts;
+		root.classList.toggle('is-away', this.away);
+		writeShift(root, this.shift);
+		this.listen();
+		this.layout();
+		return parts;
+	}
+
+	private paintTray(parts: Parts, state: NavState): void {
+		const tabs = navTabs(state.offerNew);
+		const key = tabs.map((tab) => tab.id).join();
+		if (key !== this.slotKey) {
+			this.slotKey = key;
+			parts.tray.replaceChildren();
+			for (const tab of tabs) {
+				const slot = this.doc.createElement('button');
+				slot.type = 'button';
+				slot.className = 'rv-nav-slot';
+				slot.dataset.rvTab = tab.id;
+				slot.setAttribute('role', 'menuitem');
+				setIcon(slot, tab.icon);
+				const text = this.doc.createElement('span');
+				text.textContent = tab.label;
+				slot.appendChild(text);
+				slot.addEventListener('click', () => {
+					const now = this.state;
+					this.close(false, tab.id);
+					if (now) this.pick(tab.id, now);
+				});
+				parts.tray.appendChild(slot);
+			}
+		}
+		const lit = navHighlight(state.surface, state.on);
+		for (const slot of this.slots()) {
+			const id = slot.dataset.rvTab;
+			const on = lit.some((tab) => tab === id);
+			slot.classList.toggle('is-on', on);
+			if (on) slot.setAttribute('aria-current', id === state.surface ? 'page' : 'true');
+			else slot.removeAttribute('aria-current');
+		}
+		if (state.accent) parts.tray.style.setProperty('--rv-nav-accent', state.accent);
+		else parts.tray.style.removeProperty('--rv-nav-accent');
+	}
+
+	private slots(): HTMLElement[] {
+		return Array.from(this.parts?.tray.querySelectorAll<HTMLElement>('.rv-nav-slot') ?? []);
+	}
+
+	private openTray(): void {
+		const parts = this.parts;
+		if (!parts || this.open || this.away) return;
+		this.layout();
+		this.open = true;
+		parts.root.classList.add('is-open');
+		this.doc.body.classList.add(OPEN_CLASS);
+		parts.selector.setAttribute('aria-expanded', 'true');
+		this.doc.addEventListener('keydown', this.onKey, true);
+		const slots = this.slots();
+		(slots.find((slot) => slot.classList.contains('is-on')) ?? slots[0])?.focus({ preventScroll: true });
+	}
+
+	private close(refocus = false, picked: NavTabId | null = null): void {
+		if (!this.open) return;
+		this.open = false;
+		this.doc.removeEventListener('keydown', this.onKey, true);
+		this.doc.body.classList.remove(OPEN_CLASS);
+		const parts = this.parts;
+		if (parts) {
+			parts.root.classList.remove('is-open');
+			parts.selector.setAttribute('aria-expanded', 'false');
+			if (refocus) parts.selector.focus({ preventScroll: true });
+			else (this.slots().find((slot) => slot === this.doc.activeElement))?.blur();
+		}
+		this.closed(picked);
+	}
+
+	private readonly onKey = (event: KeyboardEvent): void => {
+		if (event.key !== 'Escape') return;
+		event.preventDefault();
+		event.stopPropagation();
+		this.close(true);
+	};
+
+	private moveFocus(event: KeyboardEvent): void {
+		const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+		if (!step) return;
+		const slots = this.slots();
+		const at = slots.findIndex((slot) => slot === this.doc.activeElement);
+		event.preventDefault();
+		slots[(at + step + slots.length) % slots.length]?.focus({ preventScroll: true });
+	}
+
+	private listen(): void {
+		const view = this.doc.defaultView;
+		if (!view) return;
+		const update = (): void => this.schedule();
+		const visual = view.visualViewport;
+		view.addEventListener('resize', update);
+		view.addEventListener('orientationchange', update);
+		for (const name of KEYBOARD_EVENTS) view.addEventListener(name, update);
+		visual?.addEventListener('resize', update);
+		visual?.addEventListener('scroll', update);
+		this.stop = () => {
+			view.cancelAnimationFrame?.(this.frame);
+			view.clearTimeout(this.timer);
+			this.frame = 0;
+			view.removeEventListener('resize', update);
+			view.removeEventListener('orientationchange', update);
+			for (const name of KEYBOARD_EVENTS) view.removeEventListener(name, update);
+			visual?.removeEventListener('resize', update);
+			visual?.removeEventListener('scroll', update);
+		};
+	}
+
+	/** Once on the next frame, and once more after a rotation has settled. */
+	private schedule(): void {
+		const view = this.doc.defaultView;
+		if (!view || !this.parts) return;
+		if (!this.frame) {
+			this.frame = view.requestAnimationFrame(() => {
+				this.frame = 0;
+				this.layout();
+			});
+		}
+		view.clearTimeout(this.timer);
+		this.timer = view.setTimeout(() => {
+			this.layout();
+			this.settled = true;
+		}, SETTLE_MS);
+	}
+
+	private layout(): void {
+		const parts = this.parts;
+		const view = this.doc.defaultView;
+		if (!parts || !view) return;
+		const { innerWidth: width, innerHeight: height } = view;
+		if (this.tallest.width !== width) this.tallest = { width, height };
+		else this.tallest.height = Math.max(this.tallest.height, height);
+		const typing = this.doc.activeElement?.matches(EDITABLE) === true;
+		const seen = typing ? keyboardInset(this.tallest.height, height, view.visualViewport) : { open: false, inset: 0 };
+		const native = nativeKeyboardPx(this.doc);
+		const keyboard = { open: seen.open || native > 0, inset: Math.max(seen.inset, native) };
+		parts.root.classList.toggle('is-typing', keyboard.open);
+		if (keyboard.open) {
+			// The content keeps its place. Only the strip, search or sort, sits on the keyboard.
+			this.close();
+			this.placed = null;
+			this.setVar('--rv-nav-strip', keyboard.inset + 8);
+			return;
+		}
+		const { selector, tray, band } = navGeometry(width, this.icons());
+		const content = navContent(selector.width);
+		this.setMotion(parts.selector, view, { screen: width, width: selector.width, bottom: selector.bottom });
+		const px = (el: HTMLElement, name: string, value: number): void => {
+			if (el.style.getPropertyValue(name) !== `${value}px`) el.style.setProperty(name, `${value}px`);
+		};
+		px(parts.selector, 'right', selector.right);
+		px(parts.selector, 'bottom', selector.bottom);
+		px(parts.selector, 'width', selector.width);
+		px(parts.selector, 'height', selector.height);
+		px(parts.selector, '--rv-nav-pad', content.pad);
+		parts.selector.classList.toggle('is-short', !content.chevron);
+		parts.selector.classList.toggle('is-round', !content.label);
+		px(parts.tray, 'left', tray.side);
+		px(parts.tray, 'right', tray.side);
+		px(parts.tray, 'bottom', tray.bottom);
+		this.setVar('--rv-nav-band', band);
+		this.setVar('--rv-nav-side', tray.side);
+		this.setVar('--rv-nav-strip', tray.bottom);
+	}
+
+	/**
+	 * Picks the motion before the new width is written. A repeat of the same
+	 * layout leaves a running motion alone. A first appearance, a new screen
+	 * size, and Reduce Motion get none.
+	 */
+	private setMotion(el: HTMLElement, view: Window, next: { screen: number; width: number; bottom: number }): void {
+		const before = this.placed;
+		const samePlace = before != null && before.screen === next.screen && before.bottom === next.bottom;
+		if (samePlace && before.width === next.width) return;
+		this.placed = next;
+		el.classList.remove(...MOTION);
+		if (!samePlace || !this.settled || view.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+		el.classList.add(next.width < before.width ? 'is-shrinking' : 'is-growing');
+	}
+
+	private setVar(name: typeof BODY_VARS[number], value: number): void {
+		const { style } = this.doc.body;
+		if (style.getPropertyValue(name) !== `${value}px`) style.setProperty(name, `${value}px`);
+	}
+}

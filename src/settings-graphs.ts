@@ -1,4 +1,4 @@
-import { idealityScore, likelihoodMultiplier, urgencyScore, URGENCY_RAMP_DAYS } from './scoring';
+import { urgencyScore, URGENCY_RAMP_DAYS } from './scoring';
 import type { PriorityBand, PriorityDays, RVLocatorSettings } from './types';
 
 const PRIORITIES: readonly PriorityBand[] = [5, 4, 3, 2, 1];
@@ -15,9 +15,6 @@ const PRIORITY_TOKEN: Record<PriorityBand, string> = {
 export interface SettingsGraphs {
 	ladder: string;
 	ramp: string;
-	ideality: string;
-	floors: string;
-	likelihood: string;
 	suggester: string;
 }
 
@@ -25,9 +22,6 @@ export function settingsGraphs(settings: RVLocatorSettings): SettingsGraphs {
 	return {
 		ladder: urgencyLadderSvg(settings.urgencyThresholdDays),
 		ramp: urgencyRampSvg(settings.urgencyThresholdDays),
-		ideality: idealityMilesSvg(settings.territorySpanMiles),
-		floors: idealityFloorSvg(settings),
-		likelihood: settings.homeLikelihoodEnabled ? likelihoodSvg() : '',
 		suggester: suggesterSvg(settings),
 	};
 }
@@ -99,85 +93,6 @@ export function urgencyRampSvg(thresholds: PriorityDays): string {
 		yMax,
 		series,
 		guides: [{ x: URGENCY_RAMP_DAYS, y: null, label: '3d' }],
-	});
-}
-
-export function idealityMilesSvg(territorySpan: number): string {
-	const xMax = Math.max(territorySpan * 4, 4);
-	const points = sampleRange(0.5, xMax, 48, (miles) => {
-		const score = idealityScore({
-			days: 4,
-			priority: 5,
-			miles,
-			thresholds: { 1: 189, 2: 63, 3: 21, 4: 7, 5: 4 },
-			floors: { 1: 42, 2: 14, 3: 7, 4: 4, 5: 3 },
-			territorySpan,
-		});
-		return score ?? 0;
-	});
-	const yMax = Math.max(2, ...points.map((point) => point[1]));
-	return lineChart({
-		title: 'Ideality vs miles at urgency 1',
-		xLabel: 'miles',
-		yLabel: 'ideality',
-		xMax,
-		yMax,
-		series: [{ label: 'urgency 1', token: 'urgency', points }],
-		guides: [
-			{ x: territorySpan, y: null, label: 'span' },
-			{ x: null, y: 1, label: '1' },
-		],
-	});
-}
-
-export function idealityFloorSvg(settings: RVLocatorSettings): string {
-	const domain = Math.max(21, ...PRIORITIES.map((band) => settings.idealityFloorDays[band])) * 1.15;
-	const series = PRIORITIES.map((band) => ({
-		label: `P${band}`,
-		token: PRIORITY_TOKEN[band],
-		points: sampleDays(domain, 48, (day) => idealityScore({
-			days: day,
-			priority: band,
-			miles: settings.territorySpanMiles,
-			thresholds: settings.urgencyThresholdDays,
-			floors: settings.idealityFloorDays,
-			territorySpan: settings.territorySpanMiles,
-			holdDistance: true,
-		}) ?? 0),
-	}));
-	const yMax = Math.max(1, ...series.flatMap((item) => item.points.map((point) => point[1]))) * 1.1;
-	return lineChart({
-		title: 'Ideality floors at territory span',
-		xLabel: 'days',
-		yLabel: 'ideality',
-		xMax: domain,
-		yMax,
-		series,
-		guides: [],
-	});
-}
-
-export function likelihoodSvg(): string {
-	const domain = 30;
-	const curves: Array<{ label: string; token: string; homes: (n: number) => number }> = [
-		{ label: 'all home', token: 'home', homes: (n) => n },
-		{ label: 'half home', token: 'half', homes: (n) => n / 2 },
-		{ label: 'none home', token: 'none', homes: () => 0 },
-	];
-	const series = curves.map((curve) => ({
-		label: curve.label,
-		token: curve.token,
-		points: sampleDays(domain, 31, (n) => likelihoodMultiplier(curve.homes(n), n)),
-	}));
-	return lineChart({
-		title: 'Home-likelihood multiplier',
-		xLabel: 'visits',
-		yLabel: 'multiplier',
-		xMax: domain,
-		yMax: 1.45,
-		yMin: 0.3,
-		series,
-		guides: [{ x: null, y: 1, label: '1' }],
 	});
 }
 

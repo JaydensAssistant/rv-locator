@@ -1,4 +1,5 @@
 import { FuzzySuggestModal, Modal, Notice, Setting, SuggestModal, TFile, TFolder, Vault, type App } from 'obsidian';
+import { isBackupPath } from './backup-folder';
 import { emptyShare, type VisitShare } from './catalog';
 import { mountShareFields, type ShareFieldOptions } from './catalog-fields';
 import { mountCampaignChoice } from './campaign-choice';
@@ -640,7 +641,7 @@ export class CompanionSuggestModal extends Modal {
 }
 
 export function collectNotes(app: App, choice: Pick<BulkGeocodeChoice, 'scope' | 'folderPath'>): TFile[] {
-	if (choice.scope === 'vault') return app.vault.getMarkdownFiles();
+	if (choice.scope === 'vault') return app.vault.getMarkdownFiles().filter((file) => !isBackupPath(file.path));
 	const folder = choice.folderPath === '' || choice.folderPath === '/'
 		? app.vault.getRoot()
 		: app.vault.getFolderByPath(choice.folderPath);

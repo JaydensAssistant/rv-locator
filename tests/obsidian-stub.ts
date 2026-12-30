@@ -314,22 +314,32 @@ export class Setting {
 		return this;
 	}
 	addDropdown(_cb: (dropdown: unknown) => void): this { return this; }
+	/** Like Obsidian before 1.15: it draws a range and publishes no fill ratio. */
 	addSlider(cb: (slider: {
-		setLimits: () => unknown;
-		setValue: () => unknown;
+		sliderEl: HTMLInputElement;
+		setLimits: (min: number, max: number, step: number) => unknown;
+		setValue: (value: number) => unknown;
 		setDynamicTooltip: () => unknown;
-		onChange: () => unknown;
+		onChange: (fn: (value: number) => void) => unknown;
 	}) => void): this {
-		if (isRealElement(this.controlEl)) {
-			const input = this.controlEl.ownerDocument.createElement('input');
-			input.type = 'range';
-			this.controlEl.appendChild(input);
-		}
+		if (!isRealElement(this.controlEl)) return this;
+		const input = this.controlEl.ownerDocument.createElement('input');
+		input.type = 'range';
+		this.controlEl.appendChild(input);
 		const slider = {
-			setLimits() { return slider; },
-			setValue() { return slider; },
+			sliderEl: input,
+			setLimits(min: number, max: number, step: number) {
+				input.min = String(min);
+				input.max = String(max);
+				input.step = String(step);
+				return slider;
+			},
+			setValue(value: number) { input.value = String(value); return slider; },
 			setDynamicTooltip() { return slider; },
-			onChange() { return slider; },
+			onChange(fn: (value: number) => void) {
+				input.addEventListener('change', () => { fn(Number(input.value)); });
+				return slider;
+			},
 		};
 		cb(slider);
 		return this;
@@ -375,6 +385,8 @@ export type App = object;
 export const Platform = {
 	isMobile: false,
 	isMobileApp: false,
+	isIosApp: false,
+	isPhone: false,
 	isDesktop: true,
 	isMacOS: false,
 };

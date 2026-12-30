@@ -43,7 +43,7 @@ export function clearNoteHubBar(leaf: HTMLElement): void {
  * persistent bar when one is passed. The leaf does not grow a second band.
  * Typing stays in the field. Matches are marks, not the document selection.
  */
-export function openNoteFind(leaf: HTMLElement, bar?: HTMLElement | null): HTMLElement {
+export function openNoteFind(leaf: HTMLElement, bar?: HTMLElement | null, closed?: () => void): HTMLElement {
 	const doc = leaf.ownerDocument;
 	closeNoteFind(leaf);
 	const row = doc.createElement('div');
@@ -64,6 +64,10 @@ export function openNoteFind(leaf: HTMLElement, bar?: HTMLElement | null): HTMLE
 	let composing = false;
 	input.addEventListener('compositionstart', () => { composing = true; });
 	input.addEventListener('compositionend', () => { composing = false; });
+	const shut = (): void => {
+		closeNoteFind(leaf);
+		closed?.();
+	};
 	const go = (delta: number): void => {
 		const content = leaf.querySelector('.view-content') ?? leaf;
 		step = revealNoteMatch(content, input.value, step + delta);
@@ -78,7 +82,7 @@ export function openNoteFind(leaf: HTMLElement, bar?: HTMLElement | null): HTMLE
 	input.addEventListener('keydown', (event) => {
 		if (event.key === 'Escape') {
 			event.preventDefault();
-			closeNoteFind(leaf);
+			shut();
 			return;
 		}
 		if (event.key === 'Enter') {
@@ -86,7 +90,7 @@ export function openNoteFind(leaf: HTMLElement, bar?: HTMLElement | null): HTMLE
 			go(event.shiftKey ? -1 : 1);
 		}
 	});
-	close.addEventListener('click', () => closeNoteFind(leaf));
+	close.addEventListener('click', shut);
 	field.append(input, close);
 	row.appendChild(field);
 	const host = bar && bar.classList ? bar : leaf;

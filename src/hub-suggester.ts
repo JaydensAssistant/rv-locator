@@ -4,9 +4,9 @@ import { rvDisplayTitle } from './stamp-mask';
 
 /** Every markdown note in the vault. No Dataview query, so no Dataview toast. */
 export class HubFileSuggestModal extends FuzzySuggestModal<TFile> {
-	constructor(app: App, private onPick: (file: TFile) => void, private accent = '') {
+	constructor(app: App, private onPick: (file: TFile) => void, private accent = '', private heading = 'Add a hub note', placeholder = 'Optional') {
 		super(app);
-		this.setPlaceholder('Optional');
+		this.setPlaceholder(placeholder);
 	}
 
 	getItems(): TFile[] {
@@ -25,7 +25,7 @@ export class HubFileSuggestModal extends FuzzySuggestModal<TFile> {
 
 	onOpen(): void {
 		void super.onOpen();
-		this.setTitle('Add a hub note');
+		this.setTitle(this.heading);
 		this.modalEl.addClass('rv-locator-modal');
 		markModalTone(this.modalEl, 'general', this.accent);
 		iconizeModal(this.modalEl);

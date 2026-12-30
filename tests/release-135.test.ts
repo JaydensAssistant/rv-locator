@@ -883,28 +883,47 @@ describe('1.3.5 quick fact jump', () => {
 });
 
 describe('1.3.5 settings reset', () => {
-	it('resets one tab and leaves the API key and the other tabs', () => {
+	it('puts options back and never clears what someone entered', () => {
 		const current = mergeSettings({
-			geoapifyApiKey: 'secret',
+			geoapifyApiKey: 'qa-placeholder',
 			geoapifyRegion: 'eu',
-			wideQuickFacts: false,
-			urgencyPalette: 'pink',
+			homeCounties: ['Lake County, FL'],
+			availabilityGrid: { '3:morning': 'may' },
+			hubNotePath: 'Hubs/Mine.md',
+			newRvFolder: 'RVs',
+			customPublications: ['Mine'],
+			customMedia: ['Clip'],
+			customLessons: ['One'],
 			distanceUnit: 'kilometers',
-			newRvTemplateFile: 'Custom.md',
+			compactMode: false,
+			collapseOlderVisits: false,
+			visibleVisitCount: 9,
+			glancableFontScale: 2,
+			urgencyPalette: 'pink',
+			distanceTest: true,
+			digestTryMinHomes: 4,
 		});
+		const entered = (settings: typeof current): unknown[] => [
+			settings.geoapifyApiKey, settings.geoapifyRegion, settings.homeCounties, settings.availabilityGrid, settings.hubNotePath,
+			settings.newRvFolder, settings.customPublications, settings.customMedia, settings.customLessons,
+		];
+		for (const tab of ['everyday', 'urgency', 'advanced'] as const) {
+			assert.deepEqual(entered(resetSettingsTab(current, tab)), entered(current), tab);
+		}
 		const everyday = resetSettingsTab(current, 'everyday');
-		assert.equal(everyday.geoapifyApiKey, 'secret');
-		assert.equal(everyday.geoapifyRegion, 'global');
-		assert.equal(everyday.wideQuickFacts, true);
+		assert.deepEqual(
+			[everyday.distanceUnit, everyday.compactMode, everyday.collapseOlderVisits, everyday.visibleVisitCount, everyday.glancableFontScale],
+			['miles', true, true, DEFAULT_SETTINGS.visibleVisitCount, 1],
+		);
 		assert.equal(everyday.urgencyPalette, 'pink');
-		assert.equal(everyday.distanceUnit, 'kilometers');
+		assert.equal(everyday.distanceTest, true);
 		const urgency = resetSettingsTab(current, 'urgency');
 		assert.equal(urgency.urgencyPalette, DEFAULT_SETTINGS.urgencyPalette);
-		assert.equal(urgency.geoapifyRegion, 'eu');
 		assert.equal(urgency.distanceUnit, 'kilometers');
-		const nearby = resetSettingsTab(current, 'nearby');
-		assert.equal(nearby.distanceUnit, 'miles');
-		assert.equal(nearby.newRvTemplateFile, 'Custom.md');
-		assert.equal(attemptLogFullWidth(mergeSettings({ attemptLogWidth: 'auto', digestOrientation: 'rows' })), true);
+		const advanced = resetSettingsTab(current, 'advanced');
+		assert.equal(advanced.distanceTest, false);
+		assert.equal(advanced.digestTryMinHomes, DEFAULT_SETTINGS.digestTryMinHomes);
+		assert.equal(advanced.distanceUnit, 'kilometers');
+		assert.equal(attemptLogFullWidth(mergeSettings({ attemptLogWidth: 'column' })), true);
 	});
 });

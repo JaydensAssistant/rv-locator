@@ -8,11 +8,11 @@ import { DISTANCE_COLUMN_ID, URGENCY_COLUMN_ID } from '../src/constants';
 import { annotateRowScores } from '../src/row-score';
 import { sortRowsBy } from '../src/sort';
 import { clearGlanceHold, heldGlanceGroups, rememberGlanceGroups } from '../src/glance-hold';
-import { createdNewRvFile } from '../src/new-rv-launch';
 import { NewRvIdentityModal, type NewRvIdentity } from '../src/new-rv-modal';
 import { clearBadgeStrokeCache, NearbyGlancableView, pinBadgeStroke } from '../src/glancable-view';
 import { hubGroupsFromCache, type HubCacheFile } from '../src/hub-cache';
 import { alignHubCover, concealHubList, handoffCoverLanding, holdLeafForHubPaint, hostIsHidden, hubFrameReady, hubSwapDecision, isHubSwapFile, releaseHubSwapCover } from '../src/hub-cover';
+import { BarPanel } from '../src/bar-panel';
 import { HubOpenerList } from '../src/hub-openers';
 import { hubClickFrames, hubReturnChoice, paintedHubLeaf } from '../src/hub-open';
 import { embedCapCss, hubEmbedCapPx, landingScrollExact, viewportHeightPx, writeViewportHeight } from '../src/hub-layout';
@@ -20,6 +20,7 @@ import { createBarShell, paintSurfaceAccent, pinBarToScreen, placeBarOver, visib
 import { defaultUrgencyColors, hubAccentColor, URGENCY_PALETTES } from '../src/urgency-palette';
 import { shouldHideMobileNav } from '../src/status-bar';
 import { LESSONS, emptyShare, studyPrefill, type VisitShare } from '../src/catalog';
+import { nativeRvNote } from '../src/native-note';
 import { mountShareFields, type ShareFieldOptions } from '../src/catalog-fields';
 import { assignStudySlider } from '../src/study-panel';
 import { opticalChipGapPx, opticalModalGapPx } from '../src/icon-optical';
@@ -173,6 +174,7 @@ function glancePlugin(bucket: { refresh: (() => void) | null }, extra: Record<st
 		nearbySort: { property: 'file.name', direction: 'ASC' },
 		settings: { ...DEFAULT_SETTINGS, distanceTest: true },
 		hubMapOpen: false,
+		barPanel: new BarPanel(),
 		hubPaneNarrow: false,
 		app: {
 			vault: { getAbstractFileByPath: () => null, getFileByPath: () => null, getMarkdownFiles: () => [] },
@@ -335,6 +337,29 @@ describe('RV-B3 hub click blank', () => {
 		console.log(`RV-B9-FRAMES ${JSON.stringify(frames)}`);
 	});
 
+	it('puts a long list in as a few groups, in order, not one card at a time', async () => {
+		clearGlanceHold();
+		const doc = window.document;
+		const rows = Array.from({ length: 72 }, (_, index) => ({ ...sampleRow(), path: `People/Flick ${index}.md`, name: `Flick ${index}` }));
+		rememberGlanceGroups([{ label: null, rows }]);
+		const host = doc.createElement('div');
+		doc.body.append(host);
+		const view = new NearbyGlancableView({} as QueryController, host, glancePlugin({ refresh: null }));
+		const grid = host.querySelector('.rv-locator-card-grid');
+		assert.ok(grid);
+		let inserts = 0;
+		const watch = new window.MutationObserver(() => { inserts += 1; });
+		watch.observe(grid, { childList: true });
+		await settleOwnCards(host, 72);
+		watch.disconnect();
+		assert.deepEqual([...host.querySelectorAll('.rv-locator-card')].map((card) => card.getAttribute('data-rv-path')), rows.map((row) => row.path));
+		assert.equal(host.querySelector('.is-stub'), null);
+		assert.ok(inserts <= 8, `${inserts} inserts for 72 cards`);
+		view.onunload();
+		host.remove();
+		clearGlanceHold();
+	});
+
 	it('paints this view\'s own visible cards before the first yield', async () => {
 		clearGlanceHold();
 		const doc = window.document;
@@ -455,9 +480,7 @@ describe('RV-B3 hub click blank', () => {
 		const expected = sortRowsBy(
 			rows.map((row) => annotateRowScores(
 				row,
-				null,
 				settings,
-				null,
 				new Date(),
 				row.path.endsWith('Alpha Snooze.md') ? later : null,
 			)),
@@ -598,7 +621,7 @@ describe('RV-B3 hub click blank', () => {
 		}));
 		const settings = { ...DEFAULT_SETTINGS, distanceTest: true };
 		const orderFor = (direction: 'ASC' | 'DESC') => sortRowsBy(
-			rows.map((row) => annotateRowScores(row, null, settings, null, new Date(), null)),
+			rows.map((row) => annotateRowScores(row, settings, new Date(), null)),
 			[{ property: URGENCY_COLUMN_ID, direction }],
 			null,
 			DISTANCE_COLUMN_ID,
@@ -660,17 +683,7 @@ describe('RV-B3 hub click blank', () => {
 		assert.equal(identity?.name, 'Smoke Eleven');
 		assert.equal(identity?.address, '11 Dark St');
 		assert.equal(notices.length, 0);
-		const files = new Map<string, string>();
-		const template = Object.assign(new TFile(), { path: 'Templates/99 New RV.md' });
-		const written = await createdNewRvFile(async () => {
-			const path = 'People/Smoke Eleven.md';
-			files.set(path, identity?.name ?? '');
-			return Object.assign(new TFile(), { path, basename: 'Smoke Eleven' });
-		}, template);
-		assert.ok(written instanceof TFile);
-		assert.equal(written.path, 'People/Smoke Eleven.md');
-		assert.equal(files.get('People/Smoke Eleven.md'), 'Smoke Eleven');
-		assert.match(source('src/main.ts'), /createdNewRvFile\(/);
+		assert.match(nativeRvNote({ gender: 'Woman', name: 'Smoke Eleven', address: '11 Dark St', companion: '', priority: 4 }, new Date(2026, 9, 1, 9, 0)), /Address: "11 Dark St"/);
 		content.remove();
 		delete (globalThis as { __rvNotice?: (message: string) => void }).__rvNotice;
 	});
@@ -716,7 +729,6 @@ function daleCache(address = '1800 N Orange Ave, Orlando, FL', lastSpoke = '2026
 		campaignMark: () => null,
 		addressProperty: 'Address',
 		locationProperty: 'Location',
-		cityProperty: 'City',
 	});
 }
 
@@ -1790,9 +1802,6 @@ describe('RV-B90 hub return does not shift', () => {
 		assert.doesNotMatch(header, /height:\s*var\(--header-height\)/);
 		assert.doesNotMatch(header, /min-height:\s*var\(--header-height\)/);
 		assert.match(header, /\.workspace-leaf > \.rv-hub-swap-cover > \.view-header :is\([\s\S]*button[\s\S]*display:\s*none !important/);
-		const land = css.slice(css.indexOf('.theme-dark .rv-locator-card.rv-card-land'), css.indexOf('.theme-light .rv-locator-card.rv-card-land'));
-		assert.match(land, /--rv-land:\s*rgba\(255, 255, 255, 0\.09\)/);
-		assert.doesNotMatch(land, /outline:\s*1px/);
 
 		const hubBar = css.slice(
 			css.indexOf('.rv-locator-glancable.is-hub-map.is-stacked:not(.is-map-fullscreen) > .rv-locator-sortbar {'),
@@ -1840,9 +1849,7 @@ describe('RV-B90 hub return does not shift', () => {
 		const expected = sortRowsBy(
 			rows.map((row) => annotateRowScores(
 				row,
-				null,
 				settings,
-				null,
 				new Date(),
 				row.path.endsWith('Alpha Snooze.md') ? later : null,
 			)),
@@ -1971,11 +1978,8 @@ describe('RV-266 modal cancel is the left button', () => {
 		assert.doesNotMatch(geocode, /setButtonText\('Close'\)/);
 		const visits = bulk.slice(bulk.indexOf('Choose folder'), bulk.indexOf("export type VisitMenuAnswer"));
 		assert.ok(visits.indexOf("'Cancel'") < visits.indexOf("setButtonText('Fill')"));
-		const wizard = source('src/setup-wizard.ts');
-		const step1 = wizard.slice(wizard.indexOf('private async renderHome'), wizard.indexOf('private renderColors'));
-		assert.ok(step1.indexOf("setButtonText('Cancel')") < step1.indexOf("setButtonText('Save and continue')"));
-		const step2 = wizard.slice(wizard.indexOf('private renderColors'), wizard.indexOf('private async saveColorsAndContinue'));
-		assert.ok(step2.indexOf("setButtonText('Cancel')") < step2.indexOf("setButtonText('Save and continue')"));
+		const guide = source('src/onboarding.ts');
+		assert.ok(guide.indexOf("'Not now' : 'Back'") < guide.indexOf("'Get started'"));
 	});
 });
 
@@ -2570,7 +2574,7 @@ describe('RV-279 Sort on the base', () => {
 		const labels = [...sort.querySelectorAll('.rv-app-label')].map((el) => el.textContent);
 		assert.deepEqual(labels.slice(0, 8), ['Close', 'Urgent', 'Near', 'Tries', 'Oldest', 'Priority', 'Met', 'City']);
 		assert.match(source('src/nearby-view.ts'), /surface === 'hub' \|\| surface === 'base'/);
-		assert.match(source('src/main.ts'), /surface !== 'hub' && surface !== 'base'/);
+		assert.match(source('src/main.ts'), /if \(surface === 'note'\) this\.closeBarSort\(\);/);
 		host.remove();
 		shell.remove();
 		clearGlanceHold();

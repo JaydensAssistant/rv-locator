@@ -4,6 +4,7 @@ import { calendarDaysSince, formatDriveDate, parseFlexibleDate, showsElapsedDays
 import { latLonFromUnknown, roundCoord } from './distance';
 import { readProperty } from './frontmatter';
 import type { CellModel, ColumnModel, GroupModel, RowModel } from './model';
+import { isReturnVisitNote } from './rv-identity';
 import type { Sortable } from './sort';
 import { matchesGenderFilter, matchesReturnScope, resolveStatus, sanitizeGender, type CampaignListFilter, type GenderFilter, type ReturnScope } from './status';
 
@@ -21,7 +22,6 @@ export interface HubCacheOptions {
 	campaignMark: (path: string) => 'covered' | 'open' | null;
 	addressProperty: string;
 	locationProperty: string;
-	cityProperty: string;
 }
 
 const DATE_NAMES = ['Last Spoke', 'Last Attempted', 'Met', 'Last Studied'] as const;
@@ -124,13 +124,14 @@ function rowFromFile(file: HubCacheFile, options: HubCacheOptions): RowModel | n
 	const hub = texts(readProperty(note, 'Hub'));
 	if (!matchesNearbyScope('all', { folder, priority, hubTexts: hub })) return null;
 	if (folder === ACTIVE_EXCLUDED_FOLDER) return null;
+	if (!isReturnVisitNote((name) => readProperty(note, name), options.addressProperty)) return null;
 	if (!matchesReturnScope(options.returnScope, readProperty(note, 'Status'), priority)) return null;
 	if (!matchesGenderFilter(options.genderFilter, readProperty(note, 'Gender'))) return null;
 	const mark = options.campaignMark(file.path);
 	if (!matchesCampaign(options.campaignListFilter, mark)) return null;
 	const addressName = options.addressProperty.trim() || 'Address';
 	const locationName = options.locationProperty.trim() || 'Location';
-	const cityName = options.cityProperty.trim() || 'City';
+	const cityName = 'City';
 	const addressText = shown(readProperty(note, addressName));
 	const parsed = parseDisplayAddress(addressText);
 	const point = latLonFromUnknown(readProperty(note, locationName));

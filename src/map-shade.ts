@@ -1,11 +1,7 @@
 /** Card-list sorts that can color the map. Nearness is omitted on purpose. */
-export const MAP_SHADE_MODES = ['urgency', 'ideality', 'priority', 'spoke', 'attempted', 'met', 'city'] as const;
+export const MAP_SHADE_MODES = ['urgency', 'priority', 'spoke', 'attempted', 'met', 'city'] as const;
 
 export type MapShadeMode = (typeof MAP_SHADE_MODES)[number];
-
-export function sanitizeMapShade(value: unknown): MapShadeMode {
-	return MAP_SHADE_MODES.includes(value as MapShadeMode) ? value as MapShadeMode : 'urgency';
-}
 
 export interface ShadeRow {
 	priority: number;
@@ -13,7 +9,6 @@ export interface ShadeRow {
 	attemptedDays: number | null;
 	metDays: number | null;
 	city: string;
-	ideality: number | null;
 }
 
 /** 0 is the cool end of the palette, 1 is the hot end. Urgency keeps its own bands. */
@@ -36,7 +31,6 @@ function shadeRaw(mode: MapShadeMode, row: ShadeRow): number | null {
 	if (mode === 'spoke') return row.spokeDays;
 	if (mode === 'attempted') return row.attemptedDays;
 	if (mode === 'met') return row.metDays;
-	if (mode === 'ideality') return row.ideality;
 	return null;
 }
 

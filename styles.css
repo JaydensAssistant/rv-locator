@@ -6,19 +6,21 @@
 }
 
 .rv-locator-setup-nudge .rv-locator-setup-nudge-actions button {
-	color: var(--text-normal);
-	background-color: var(--background-modifier-hover);
-	border: 1px solid var(--background-modifier-border);
+	/* A notice is dark in both themes, so the quiet button takes the notice's own text color. */
+	color: inherit;
+	background: transparent;
+	border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
 	border-radius: var(--radius-s, 4px);
-	padding: 4px 8px;
+	box-shadow: none;
+	padding: 4px 10px;
 	font-size: var(--font-ui-small);
 	cursor: pointer;
 }
 
 .rv-locator-setup-nudge .rv-locator-setup-nudge-actions button.mod-cta {
-	color: var(--text-on-accent);
-	background-color: var(--interactive-accent);
-	border-color: var(--interactive-accent);
+	color: var(--rv-modal-ink, #ffffff);
+	background: var(--rv-modal-accent, var(--interactive-accent));
+	border-color: var(--rv-modal-accent, var(--interactive-accent));
 }
 
 .rv-locator-view {
@@ -860,8 +862,8 @@
 }
 
 .rv-locator-glancable .rv-locator-slot-icon svg {
-	width: round(nearest, calc(14px * var(--rv-font-scale, 1) * var(--rv-icon-scale, 1.2)), 1px);
-	height: round(nearest, calc(14px * var(--rv-font-scale, 1) * var(--rv-icon-scale, 1.2)), 1px);
+	width: round(nearest, calc(16.8px * var(--rv-font-scale, 1)), 1px);
+	height: round(nearest, calc(16.8px * var(--rv-font-scale, 1)), 1px);
 }
 
 .rv-locator-glancable .rv-locator-slot-text,
@@ -1156,42 +1158,155 @@
 	color: var(--text-normal);
 }
 
-.rv-locator-settings-tabs {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-	margin: 0 0 16px;
+.rv-locator-settings {
+	--interactive-accent: var(--rv-modal-accent);
+	--text-on-accent: var(--rv-modal-ink);
+	--slider-fill-background: var(--rv-modal-accent);
 }
 
-.rv-locator-settings-tab {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	margin: 0;
-	padding: 4px 10px;
+.rv-locator-settings-tabs {
+	display: flex;
+	gap: 4px;
+	margin: 0 0 16px;
+	padding: 4px;
 	border: 1px solid var(--background-modifier-border);
-	border-radius: 999px;
+	border-radius: 8px;
+	background: var(--background-secondary);
+}
+
+.rv-locator-settings button.rv-locator-settings-tab {
+	display: inline-flex;
+	flex: 1 1 0;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-width: 0;
+	height: auto;
+	min-height: 32px;
+	margin: 0;
+	padding: 4px 6px;
+	border: 0;
+	border-radius: 6px;
+	box-shadow: none;
 	background: transparent;
 	color: var(--text-muted);
 	font: inherit;
+	font-size: var(--font-ui-small);
 	cursor: pointer;
 }
 
-.rv-locator-settings-tab.is-active {
-	border-color: var(--interactive-accent);
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
+.rv-locator-settings button.rv-locator-settings-tab.is-active {
+	background: var(--rv-modal-accent);
+	color: var(--rv-modal-ink);
+	font-weight: var(--font-medium);
 }
 
-.rv-locator-settings-tab-icon {
+.is-phone .rv-locator-settings button.rv-locator-settings-tab {
+	flex-direction: column;
+	gap: 2px;
+	min-height: 48px;
+	padding: 6px 2px;
+	font-size: var(--font-ui-smaller);
+}
+
+.rv-locator-settings-tab-icon,
+.rv-locator-settings-tab-icon svg {
 	display: inline-flex;
 	width: 16px;
 	height: 16px;
 }
 
-.rv-locator-settings-tab-icon svg {
-	width: 16px;
-	height: 16px;
+.rv-locator-settings .setting-item-heading .rv-modal-icon,
+.rv-onboarding .rv-modal-icon {
+	color: var(--rv-modal-accent);
+}
+
+.rv-locator-settings .setting-item.is-off {
+	opacity: 0.5;
+}
+
+/* A saved entry with its buttons. The add field sits under the last one. */
+.rv-list-row.setting-item:not(#\#) {
+	flex-flow: row nowrap;
+	align-items: center;
+	gap: 8px;
+	padding-block: 8px;
+}
+
+.rv-list-row.setting-item:not(#\#) .setting-item-info {
+	flex: 1 1 auto;
+	align-self: center;
+	min-width: 0;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.modal .rv-list-row.setting-item:not(#\#):not(#\#) .setting-item-control {
+	flex: 0 0 auto;
+	flex-flow: row nowrap;
+	gap: 6px;
+	width: auto;
+}
+
+.rv-list-row.setting-item:not(#\#) .setting-item-control button {
+	width: auto;
+	height: auto;
+	min-height: 32px;
+	padding: 4px 10px;
+	border: 1px solid var(--background-modifier-border-hover);
+	border-radius: 6px;
+	box-shadow: none;
+	background: transparent;
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+}
+
+.is-phone .rv-list-row.setting-item:not(#\#) .setting-item-control button {
+	min-height: 40px;
+	padding: 4px 12px;
+}
+
+.rv-list-row.setting-item:not(#\#) .setting-item-control button:is(.mod-warning, .mod-destructive) {
+	border-color: currentColor;
+	color: var(--text-error);
+}
+
+/* The field and its chevron stay inside the row on every width. */
+.rv-list-add .setting-item-control.rv-suggest-host {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 40px;
+	gap: 0;
+	min-width: min(280px, 100%);
+}
+
+.rv-list-add .rv-suggest-host > input[type="text"]:not(#\#) {
+	width: 100%;
+	min-width: 0;
+	height: 40px;
+	margin: 0;
+	border: 1px solid var(--rv-modal-accent);
+	border-right: 0;
+	border-radius: 6px 0 0 6px;
+	box-shadow: none;
+	background: var(--background-primary);
+}
+
+.rv-list-add .rv-suggest-host > button.rv-suggest-chevron:not(#\#) {
+	width: 40px;
+	padding: 0;
+	border-color: var(--rv-modal-accent) !important;
+	color: var(--rv-modal-accent) !important;
+}
+
+.rv-locator-settings .setting-item-heading .setting-item-description {
+	margin-top: 4px;
+	font-size: var(--font-ui-smaller);
+	font-weight: 400;
+}
+
+.rv-list-row.is-invalid .setting-item-name,
+.rv-list-row.is-invalid .setting-item-description {
+	color: var(--text-error);
 }
 
 .rv-locator-digest-block table,
@@ -1363,7 +1478,13 @@ table.rv-locator-digest-table {
 }
 
 .rv-glancable-host[data-rv-hide-code] [data-rv-chrome="code"],
-.rv-glancable-host[data-rv-hide-code] .edit-block-button {
+.rv-hub-note-state {
+	margin-top: 4px;
+}
+
+.rv-glancable-host[data-rv-hide-code] .edit-block-button,
+/* A hub note in editing mode. The button sits on the first card's badges. */
+.rv-locator-full-base .internal-embed .edit-block-button {
 	display: none;
 }
 
@@ -1555,68 +1676,217 @@ table.rv-locator-digest-table {
 	}
 }
 
-.rv-locator-check-list {
-	margin: 0 0 12px;
-	padding-left: 0;
-	list-style: none;
+.modal.rv-onboarding {
+	--interactive-accent: var(--rv-modal-accent);
+	--text-accent: var(--rv-menu-ink, var(--rv-modal-accent));
+	--slider-fill-background: var(--rv-modal-accent);
+	width: min(520px, calc(100vw - 16px));
 }
 
-.rv-locator-check-list li {
-	margin: 0 0 10px;
+/* The step's own heading is the title. */
+.modal.rv-onboarding > .modal-header {
+	display: none;
 }
 
-.rv-locator-check-title {
-	font-weight: var(--font-medium);
+.rv-onboarding .setting-item-description {
+	overflow: visible;
+	white-space: normal !important;
 }
 
-.rv-locator-check-miss .rv-locator-check-title {
-	color: var(--text-warning);
+body:not(.is-phone) .modal.rv-onboarding {
+	height: min(660px, calc(100dvh - 32px)) !important;
+	min-height: 0 !important;
 }
 
-.rv-locator-check-detail {
+.modal.rv-locator-modal .rv-list-row.setting-item:not(#\#) {
+	flex-direction: row !important;
+	align-items: center !important;
+}
+
+.modal.rv-locator-modal .rv-list-row.setting-item:not(#\#) .setting-item-info {
+	flex: 1 1 auto;
+	width: auto;
+}
+
+.modal.rv-locator-modal .rv-list-row.setting-item:not(#\#) .setting-item-control {
+	flex: 0 0 auto;
+	width: auto !important;
+}
+
+.modal.rv-locator-modal .rv-list-row.setting-item:not(#\#) .setting-item-control > button {
+	border: 1px solid var(--text-error) !important;
+	box-shadow: none !important;
+	background: transparent !important;
+	color: var(--text-error) !important;
+}
+
+.rv-onboarding-dots {
+	display: flex;
+	flex: 0 0 auto;
+	justify-content: center;
+	gap: 6px;
+	padding: 4px 0 8px;
+}
+
+.rv-onboarding-dots > span {
+	width: 24px;
+	height: 4px;
+	border-radius: 2px;
+	background: var(--background-modifier-border-hover);
+}
+
+.rv-onboarding-dots > span.is-on {
+	background: var(--rv-modal-accent);
+}
+
+.rv-onboarding-body {
+	padding-top: 4px;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.rv-onboarding-head {
+	margin: 12px 0 20px;
+	text-align: center;
+}
+
+.rv-onboarding-mark {
+	display: inline-flex;
+	color: var(--rv-modal-accent);
+}
+
+.rv-onboarding-mark svg {
+	width: 36px;
+	height: 36px;
+}
+
+.rv-onboarding-head h2 {
+	margin: 8px 0 4px;
+	font-size: 20px;
+	font-weight: 600;
+	line-height: 1.25;
+}
+
+.rv-onboarding-head p {
+	margin: 0 auto;
+	max-width: 36ch;
 	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
+	font-size: var(--font-ui-medium);
+	line-height: 1.4;
+	text-wrap: balance;
+}
+
+.rv-onboarding-row {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding: 14px 4px;
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.rv-onboarding-row:first-child {
+	border-top: 0;
+}
+
+.rv-onboarding-icon {
+	display: inline-flex;
+	flex: 0 0 auto;
+	color: var(--rv-modal-accent);
+}
+
+.rv-onboarding-icon svg {
+	width: 24px;
+	height: 24px;
+}
+
+.rv-onboarding-name {
+	font-weight: 600;
+}
+
+.rv-onboarding-text,
+.rv-onboarding-note {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
 	line-height: 1.4;
 }
 
-/* Setup wizard. Page 2 stacks its actions and scrolls inside a typical modal. */
-.rv-locator-setup-wizard {
-	width: min(520px, calc(100vw - 32px));
-	max-height: min(85vh, 760px);
-}
-
-.rv-locator-setup-wizard .modal-content {
-	overflow-x: hidden;
-	overflow-y: auto;
-	max-height: min(70vh, 640px);
-	padding-bottom: 12px;
-}
-
-.rv-locator-setup-wizard .setting-item {
-	flex-wrap: wrap;
-	row-gap: 8px;
-}
-
-.rv-locator-setup-wizard .setting-item-control {
-	flex-wrap: wrap;
-	justify-content: flex-start;
-	gap: 8px;
-}
-
-.rv-locator-setup-actions {
-	display: flex;
-	flex-direction: column;
-	align-items: stretch;
-	gap: 8px;
-	margin-top: 4px;
-}
-
-.rv-locator-setup-actions button {
-	width: 100%;
-	height: auto;
-	min-height: var(--input-height);
-	white-space: normal;
+.rv-onboarding .rv-onboarding-note {
+	margin: 0;
 	text-align: center;
+}
+
+.rv-onboarding .rv-locator-availability {
+	grid-template-columns: auto repeat(3, minmax(0, 1fr));
+	margin-bottom: 12px;
+}
+
+.rv-onboarding .rv-locator-availability-head {
+	text-align: center;
+}
+
+.rv-onboarding .rv-may-cell {
+	min-height: 40px;
+}
+
+.rv-onboarding-pair {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+	width: 100%;
+}
+
+.rv-onboarding .rv-onboarding-pair button {
+	width: 100%;
+	height: 40px;
+	margin: 0;
+	border: 1px solid var(--background-modifier-border-hover);
+	border-radius: 6px;
+	box-shadow: none;
+	background: transparent;
+	color: var(--text-muted);
+}
+
+.rv-onboarding .rv-onboarding-pair button.is-on {
+	border-color: var(--rv-modal-accent);
+	background: var(--rv-modal-accent);
+	color: var(--rv-modal-ink);
+}
+
+.rv-onboarding-label.setting-item {
+	padding-bottom: 4px;
+}
+
+.rv-onboarding-steps {
+	margin: 0 0 12px;
+	padding-inline-start: 1.6em;
+	line-height: 1.5;
+}
+
+.rv-onboarding-steps li {
+	margin: 6px 0;
+}
+
+.rv-onboarding-steps li::marker {
+	color: var(--rv-modal-accent);
+	font-weight: 600;
+}
+
+.rv-onboarding a.rv-onboarding-link {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: 40px;
+	margin: 0 0 8px;
+	border: 1px solid var(--rv-modal-accent);
+	border-radius: 6px;
+	color: var(--rv-menu-ink, var(--rv-modal-accent));
+	text-decoration: none;
+}
+
+.rv-onboarding-link svg {
+	width: 16px;
+	height: 16px;
 }
 
 .rv-locator-about p {
@@ -2652,8 +2922,8 @@ body.rv-wide-hubs .rv-dashboard .callout[data-callout="quote"]:not(.rv-locator-r
 	align-items: center;
 	justify-content: center;
 	box-sizing: border-box;
-	width: round(nearest, calc(14px * var(--rv-font-scale, 1) * var(--rv-icon-scale, 1.2)), 1px);
-	height: round(nearest, calc(14px * var(--rv-font-scale, 1) * var(--rv-icon-scale, 1.2)), 1px);
+	width: round(nearest, calc(16.8px * var(--rv-font-scale, 1)), 1px);
+	height: round(nearest, calc(16.8px * var(--rv-font-scale, 1)), 1px);
 	margin: 0;
 }
 
@@ -2667,9 +2937,9 @@ body.rv-wide-hubs .rv-dashboard .callout[data-callout="quote"]:not(.rv-locator-r
 
 .rv-locator-glancable .rv-locator-status-icon svg,
 .rv-locator-glancable .rv-locator-place-earth svg {
-	width: round(nearest, calc(14px * var(--rv-font-scale, 1) * var(--rv-icon-scale, 1.2)), 1px);
-	height: round(nearest, calc(14px * var(--rv-font-scale, 1) * var(--rv-icon-scale, 1.2)), 1px);
-	--icon-size: round(nearest, calc(14px * var(--rv-font-scale, 1) * var(--rv-icon-scale, 1.2)), 1px);
+	width: round(nearest, calc(16.8px * var(--rv-font-scale, 1)), 1px);
+	height: round(nearest, calc(16.8px * var(--rv-font-scale, 1)), 1px);
+	--icon-size: round(nearest, calc(16.8px * var(--rv-font-scale, 1)), 1px);
 }
 
 .rv-locator-glancable .rv-locator-return-line {
@@ -3658,16 +3928,21 @@ a.rv-address-link.is-empty {
 	padding-left: 0.45em;
 }
 
-.rv-dashboard .rv-visit-line::before {
-	content: '';
-	position: absolute;
-	left: -0.95em;
-	top: 0.2em;
-	bottom: 0.2em;
-	width: 3px;
-	border-radius: 2px;
-	background: var(--rv-urgency-accent, transparent);
-	pointer-events: none;
+/* The outcome word carries the result. Fixed colors: urgency also uses green and red. */
+.rv-locator-attempt-log .rv-visit-line .rv-log-outcome.is-home {
+	color: #15803d;
+}
+
+.theme-dark .rv-locator-attempt-log .rv-visit-line .rv-log-outcome.is-home {
+	color: #44cf6e;
+}
+
+.rv-locator-attempt-log .rv-visit-line .rv-log-outcome.is-miss {
+	color: var(--text-muted);
+}
+
+.rv-log-identity {
+	display: none;
 }
 
 .rv-dashboard .callout.rv-locator-return-suggestions {
@@ -3858,8 +4133,7 @@ a.rv-address-link.is-empty {
 	.rv-hub-chip,
 	.rv-qf-when-ago,
 	.rv-locator-return-suggestions
-),
-.workspace-leaf-content:not(.is-urgency-ready) .rv-visit-line::before {
+) {
 	opacity: 0;
 }
 
@@ -4294,6 +4568,8 @@ body.rv-wide-hubs .rv-dashboard .callout[data-callout="quote"]:not(.rv-locator-r
 	cursor: ns-resize;
 	background: #000;
 	pointer-events: auto;
+	/* The drag resizes the map. It must not scroll the page too. */
+	touch-action: none;
 }
 
 .rv-map-shell > .rv-hub-map-handle::before {
@@ -4723,8 +4999,9 @@ body.is-phone :is(.markdown-source-view.mod-cm6, .markdown-reading-view) .bases-
 	z-index: 30;
 }
 
-.rv-map-hide.is-hidden {
-	display: none;
+/* A desktop full screen map runs behind the bar and the window's own buttons. */
+body:not(.is-mobile) .rv-map-shell .rv-map.is-fullscreen .rv-map-bar {
+	top: calc(var(--rv-map-floor, 0px) + 8px);
 }
 
 .rv-pin-fan-dot {
@@ -6807,6 +7084,23 @@ html body.is-phone {
 	--rv-scroll-top: var(--rv-hub-top);
 }
 
+/* Obsidian's round button on iPhone floats over the top right corner, on the first card's
+   badges. The list starts 44px lower. The space is inside the scroller, so it leaves with the
+   list. The quiet line above the list already takes 23px of it. */
+body.rv-iphone .rv-locator-view:not(.is-map-fullscreen) .rv-locator-scroll {
+	padding-top: 50px;
+}
+
+body.rv-iphone .rv-locator-view:not(.is-map-fullscreen) .rv-locator-banner.is-quiet ~ .rv-locator-stage .rv-locator-scroll {
+	padding-top: 27px;
+}
+
+/* In a hub note with something above the list, that row is what clears the button. */
+body.rv-iphone .rv-locator-view.is-under-lead:not(.is-map-fullscreen) .rv-locator-stage .rv-locator-scroll,
+body.rv-iphone .rv-locator-view.is-under-lead:not(.is-map-fullscreen) .rv-locator-banner.is-quiet ~ .rv-locator-stage .rv-locator-scroll {
+	padding-top: 6px;
+}
+
 /* One tab bar for the hub, bases, and notes. A view swap never detaches it.
    The leaf, tabs, and split trap a descendant z-index, so the bar uses the
    cover layer plus one: above those panes and the map, under the side drawer. */
@@ -7241,9 +7535,35 @@ html.theme-dark .workspace-leaf-content.is-rv-app > .view-header :is(
 }
 
 .theme-dark .rv-hub-map,
-.theme-dark .rv-map-stage,
 .theme-dark .leaflet-container {
 	background: var(--background-primary);
+}
+
+/* What shows where no tile has loaded. Fixed greys, not the theme's: on a black theme an
+   empty map looked like a map that was gone. */
+.rv-map-stage.rv-map-stage {
+	background: #e4e4e1;
+}
+
+.theme-dark .rv-map-stage.rv-map-stage {
+	background: #2b2b2e;
+}
+
+.rv-map-unavailable {
+	position: absolute;
+	z-index: 1;
+	inset: 0 60px;
+	display: none;
+	align-items: center;
+	justify-content: center;
+	color: var(--text-muted);
+	font-size: 13px;
+	text-align: center;
+	pointer-events: none;
+}
+
+.rv-map-stage.is-map-unavailable > .rv-map-unavailable {
+	display: flex;
 }
 
 .rv-locator-glancable,
@@ -7386,9 +7706,9 @@ html.theme-dark .workspace-leaf-content.is-rv-app > .view-header :is(
 
 .rv-locator-glancable .rv-locator-card-name .rv-locator-campaign-mark,
 .rv-locator-glancable .rv-locator-card-name .rv-locator-campaign-mark svg {
-	width: calc(14px * var(--rv-font-scale, 1) * var(--rv-icon-scale, 1.2));
-	height: calc(14px * var(--rv-font-scale, 1) * var(--rv-icon-scale, 1.2));
-	--icon-size: calc(14px * var(--rv-font-scale, 1) * var(--rv-icon-scale, 1.2));
+	width: calc(16.8px * var(--rv-font-scale, 1));
+	height: calc(16.8px * var(--rv-font-scale, 1));
+	--icon-size: calc(16.8px * var(--rv-font-scale, 1));
 	color: #fff;
 }
 
@@ -9739,6 +10059,14 @@ body.is-mobile .workspace-leaf-content :is(.markdown-preview-view, .markdown-sou
 	padding-right: 0 !important;
 }
 
+/* Obsidian writes half a screen of scroll-past-end room inline. Under a hub that is already
+   one screen tall, it is a black page you can scroll into with no cards on it. */
+.markdown-preview-view.rv-locator-full-base > .markdown-preview-sizer,
+.markdown-source-view.rv-locator-full-base .cm-content {
+	min-height: 0 !important;
+	padding-bottom: 0 !important;
+}
+
 .markdown-preview-view.rv-locator-full-base .markdown-preview-section,
 .markdown-reading-view.rv-locator-full-base .markdown-preview-section,
 .markdown-preview-view.rv-locator-full-base :is(.internal-embed, .markdown-embed, .bases-embed, .block-language-base),
@@ -9779,47 +10107,6 @@ body.is-mobile .workspace-leaf-content :is(.markdown-preview-view, .markdown-sou
    note 12px of horizontal scroll. */
 .markdown-source-view.rv-locator-full-base {
 	--metadata-display-editing: none;
-}
-
-.rv-county-chips {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-	width: 100%;
-	margin-bottom: 6px;
-}
-
-.rv-county-chip {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	padding: 2px 8px;
-	border-radius: 999px;
-	background: var(--background-modifier-hover);
-}
-
-.rv-county-chip.is-invalid {
-	color: var(--text-error);
-	box-shadow: inset 0 0 0 1px var(--text-error);
-}
-
-.rv-county-chip .rv-county-x {
-	border: 0;
-	background: transparent;
-	color: inherit;
-	cursor: pointer;
-	padding: 0 2px;
-}
-
-.rv-county-note {
-	width: 100%;
-	margin-top: 4px;
-	color: var(--text-error);
-	font-size: var(--font-ui-smaller);
-}
-
-.setting-item-control:has(.rv-county-chips) {
-	flex-wrap: wrap;
 }
 
 /* Title row: muted age and a muted restroom figure, same size as the status icon. */
@@ -10259,14 +10546,9 @@ body.rv-center-suggestions .rv-dashboard .callout.rv-locator-return-suggestions 
 	accent-color: var(--rv-modal-accent);
 	--slider-fill-background: var(--rv-modal-accent);
 	--slider-track-background: var(--background-modifier-border, #3f3f3f);
-	background-image: linear-gradient(to right, var(--rv-modal-accent) 0%, var(--rv-modal-accent) var(--slider-progress, 50%), var(--background-modifier-border, #3f3f3f) var(--slider-progress, 50%), var(--background-modifier-border, #3f3f3f) 100%) !important;
-}
-
-.modal.rv-modal-rv input[type="range"]:not(.rv-study-slider)::-webkit-slider-runnable-track,
-.modal.rv-modal-general input[type="range"]:not(.rv-study-slider)::-webkit-slider-runnable-track,
-.prompt.rv-modal-rv input[type="range"]:not(.rv-study-slider)::-webkit-slider-runnable-track,
-.prompt.rv-modal-general input[type="range"]:not(.rv-study-slider)::-webkit-slider-runnable-track {
-	background: linear-gradient(to right, var(--rv-modal-accent) 0%, var(--rv-modal-accent) var(--slider-progress, 50%), var(--background-modifier-border, #3f3f3f) var(--slider-progress, 50%), var(--background-modifier-border, #3f3f3f) 100%) !important;
+	/* The thumb travels inside the track, so its center is inset by half its own width at each end. Only the input is painted: iOS draws the inner track as tall as the thumb. */
+	--rv-slider-fill: calc(var(--slider-thumb-width, 18px) / 2 + (100% - var(--slider-thumb-width, 18px)) * var(--slider-fill-ratio, 0));
+	background-image: linear-gradient(to right, var(--rv-modal-accent) var(--rv-slider-fill), var(--background-modifier-border, #3f3f3f) var(--rv-slider-fill)) !important;
 }
 
 .modal.rv-modal-general .checkbox-container.is-enabled,
@@ -10364,8 +10646,8 @@ body.is-mobile.is-floating-nav .rv-study-change-modal .modal-header-button.mod-r
 body.is-mobile.is-floating-nav .modal.rv-locator-modal .modal-close-button.mod-raised,
 body.is-mobile.is-floating-nav .prompt.rv-locator-modal .modal-close-button.mod-raised,
 body.is-mobile.is-floating-nav .rv-study-change-modal .modal-close-button.mod-raised,
-body.is-mobile.is-floating-nav .rv-map-bar button,
-body.is-phone .rv-map-bar button,
+body.is-mobile.is-floating-nav:not(.rv-iphone) .rv-map-bar button,
+body.is-phone:not(.rv-iphone) .rv-map-bar button,
 body.is-mobile:not(.is-phone) .rv-map-bar button {
 	backdrop-filter: none !important;
 	-webkit-backdrop-filter: none !important;
@@ -10831,14 +11113,9 @@ h5.rv-visit-stamp + .rv-item-strip {
 }
 
 /* One filled primary, on the right. Every other action and every selected chip is an outline. */
-.rv-locator-setup-actions button.mod-cta {
-	order: 2;
-}
-
 .modal.rv-locator-modal .setting-item:not(.rv-gender-choice):not(.rv-status-choice):not(.rv-priority-nudge) .setting-item-control > button:not(.mod-cta):not(.rv-suggest-chevron),
 .modal.rv-locator-modal .rv-modal-actions:not(.rv-priority-nudge) button:not(.mod-cta),
-.modal.rv-locator-modal .modal-button-container button:not(.mod-cta),
-.rv-locator-setup-actions button:not(.mod-cta) {
+.modal.rv-locator-modal .modal-button-container button:not(.mod-cta) {
 	background: transparent !important;
 	background-color: transparent !important;
 	color: var(--rv-menu-ink) !important;
@@ -11145,7 +11422,7 @@ body.rv-hide-mobile-nav .mobile-navbar {
 	display: none !important;
 }
 
-body.rv-hub-swapping .mobile-navbar {
+body.rv-hub-swapping:not(.rv-phone-nav) .mobile-navbar {
 	display: none !important;
 }
 
@@ -11394,10 +11671,21 @@ html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-co
 	padding-top: var(--rv-scroll-top) !important;
 }
 
+/* A long name pushes the title's menu button to the right edge, under Obsidian's round button. */
+html body.is-phone.rv-iphone .workspace-leaf .workspace-leaf-content.is-rv-app.is-rv-note > .view-content > .markdown-reading-view > .markdown-preview-view:not(.rv-locator-full-base),
+html body.is-phone.rv-iphone .workspace-leaf .workspace-leaf-content.is-rv-app.is-rv-note > .view-content > .markdown-source-view.mod-cm6 > .cm-editor > .cm-scroller {
+	padding-top: calc(var(--rv-scroll-top) + 28px) !important;
+}
+
 /* RV-B121. Direct base: no top pad of its own, so it takes the scroller pad.
    data-type keeps this off bases embedded in the hub. */
 html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app[data-type="bases"] .bases-view {
 	padding-top: var(--rv-scroll-top) !important;
+}
+
+/* With the map open that list is absolute and skips the pad, so it slid under the status bar. */
+html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app[data-type="bases"] .rv-locator-glancable.is-hub-map.is-stacked:not(.is-map-fullscreen) {
+	top: var(--rv-scroll-top);
 }
 
 html body.is-phone .workspace-leaf .workspace-leaf-content.is-rv-app .markdown-preview-view.rv-dashboard .markdown-preview-sizer > .el-div:has(> .callout[data-callout="quote"]:not(.rv-locator-return-suggestions)) {
@@ -11786,33 +12074,6 @@ body.is-phone .workspace-leaf-content:has(.rv-locator-full-base) > .view-content
 	z-index: 50;
 	background: var(--background-primary);
 	pointer-events: auto;
-}
-
-.theme-dark .rv-locator-card.rv-card-land {
-	--rv-land: rgba(255, 255, 255, 0.09);
-}
-
-.theme-light .rv-locator-card.rv-card-land {
-	--rv-land: rgba(0, 0, 0, 0.07);
-}
-
-.rv-locator-card.rv-card-land {
-	position: relative;
-}
-
-.rv-locator-card.rv-card-land::after {
-	content: '';
-	position: absolute;
-	inset: 0;
-	pointer-events: none;
-	background: var(--rv-land, rgba(255, 255, 255, 0.09));
-	animation: rv-land-fade 2s linear forwards;
-	animation-delay: var(--rv-land-delay, 0ms);
-}
-
-@keyframes rv-land-fade {
-	0%, 70% { opacity: 1; }
-	100% { opacity: 0; }
 }
 
 .modal.rv-locator-modal .rv-share-list {
@@ -12233,4 +12494,572 @@ body.is-mobile .markdown-preview-view .rv-item-strip:not(.is-ghost) .rv-type {
 	.is-phone .rv-study-change-modal .rv-modal-actions {
 		padding-bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) - (100dvh - var(--rv-vvh, 100dvh))));
 	}
+}
+
+/* iPhone map buttons: glass circles. applyLayoutClasses sets `rv-iphone`. In a split map
+   they are 40px, inside the map. Split or full, one column: the center is 42px from the right,
+   the center of Obsidian's own top-right button. Here 22 + 40 / 2, in full screen 20 + 44 / 2. */
+body.rv-iphone .rv-map-bar {
+	right: calc(env(safe-area-inset-right, 0px) + 22px);
+}
+
+body.rv-iphone .rv-map-bar button {
+	border: 0;
+	border-radius: 50%;
+	color: #fff;
+}
+
+/* The smallest split. Four buttons only just clear Obsidian's own + below them. */
+body.rv-iphone .rv-map-shell.is-tight:not(.is-side) .rv-map:not(.is-fullscreen) .rv-map-bar,
+body.rv-iphone .rv-map-shell.is-tight:not(.is-side) .rv-hub-map:not(.is-fullscreen) > .rv-map-bar {
+	top: 4px;
+	gap: 2px;
+}
+
+body.rv-iphone .rv-map-bar button svg {
+	width: 22px;
+	height: 22px;
+}
+
+/* A map that reaches the top of the screen beside Obsidian's own buttons: ours start under its
+   top-right button, which is 44px, 20px from the right, and at the top safe area. */
+body.rv-iphone :is(.rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen, .workspace-leaf-content.is-note-map-side, .workspace-leaf-content[data-type="rv-locator-map"]) .rv-map-bar {
+	position: fixed;
+	top: calc(env(safe-area-inset-top, 0px) + 56px);
+	right: calc(env(safe-area-inset-right, 0px) + 20px);
+	gap: 12px;
+}
+
+/* Full screen hides that button, so the stack moves up one step and Exit full screen takes its place. */
+body.rv-iphone :is(.rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) .rv-map-bar {
+	top: max(env(safe-area-inset-top, 0px), 8px);
+}
+
+body.rv-iphone :is(.rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen, .workspace-leaf-content.is-note-map-side, .workspace-leaf-content[data-type="rv-locator-map"]) .rv-map-bar button {
+	width: 44px;
+	height: 44px;
+}
+
+/* iPhone glass: map buttons, the navigation capsule, its tray, and the search and sort strip.
+   Apple's guidance for the regular Liquid Glass variant is in words: keep it to controls that
+   float over content, blur what is behind and adjust its luminosity so symbols stay legible, and
+   answer a touch by growing and settling. Apple gives no numbers for blur, saturation, or opacity.
+   The numbers here are our own, to be tuned by eye against the native buttons. */
+body.rv-iphone {
+	--rv-glass-a: rgba(38, 38, 38, 0.74);
+	--rv-glass-b: rgba(47, 47, 47, 0.6);
+	--rv-glass-c: rgba(56, 56, 56, 0.5);
+	--rv-glass-e: rgba(60, 60, 60, 0.49);
+	--rv-glass-nav: var(--rv-glass-e);
+	--rv-glass-lit: rgba(70, 70, 75, 0.78);
+	--rv-glass-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+	--rv-glass-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+body.rv-iphone .rv-map-bar button,
+body.rv-iphone .rv-nav button.rv-nav-selector,
+body.rv-iphone .rv-nav .rv-nav-tray,
+body.rv-phone-nav.is-phone .rv-bar-shell {
+	background: var(--rv-glass-nav);
+	box-shadow: var(--rv-glass-shadow);
+	-webkit-backdrop-filter: blur(17px) saturate(180%);
+	backdrop-filter: blur(17px) saturate(180%);
+}
+
+/* E is for dark mode. On a white page its white text is 2.7:1, so light mode keeps A. */
+body.theme-light.rv-iphone {
+	--rv-glass-nav: var(--rv-glass-a);
+}
+
+body.theme-light.rv-iphone .rv-nav button.rv-nav-selector,
+body.theme-light.rv-iphone .rv-nav .rv-nav-tray,
+body.theme-light.rv-phone-nav.is-phone .rv-bar-shell {
+	-webkit-backdrop-filter: blur(20px) saturate(140%);
+	backdrop-filter: blur(20px) saturate(140%);
+}
+
+/* The capsule, tray, and strip are E, above. The map is a phone comparison, top to bottom: A, B,
+   C, and B again on Hide map. map-view.ts sets the classes. To finish, put the winner on every
+   button there. Filter values are written out, because older iOS ignores a variable in the
+   prefixed property. */
+body.rv-iphone .rv-map-bar button.rv-glass-a {
+	background: var(--rv-glass-a);
+	-webkit-backdrop-filter: blur(20px) saturate(140%);
+	backdrop-filter: blur(20px) saturate(140%);
+}
+
+body.rv-iphone .rv-map-bar button.rv-glass-b {
+	background: var(--rv-glass-b);
+	-webkit-backdrop-filter: blur(16px) saturate(180%);
+	backdrop-filter: blur(16px) saturate(180%);
+}
+
+body.rv-iphone .rv-map-bar button.rv-glass-c {
+	background: var(--rv-glass-c);
+	-webkit-backdrop-filter: blur(12px) saturate(180%);
+	backdrop-filter: blur(12px) saturate(180%);
+}
+
+/* The rim. On a map button it is brightest along the top and fades down the sides. */
+body.rv-iphone .rv-map-bar button::before,
+body.rv-iphone .rv-nav button.rv-nav-selector::before,
+body.rv-iphone .rv-nav .rv-nav-tray::before,
+body.rv-phone-nav.is-phone .rv-bar-shell::before {
+	content: '';
+	position: absolute;
+	inset: 0;
+	box-sizing: border-box;
+	padding: 1px;
+	border-radius: inherit;
+	background: linear-gradient(to bottom, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.12) 55%, rgba(255, 255, 255, 0.08));
+	-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+	-webkit-mask-composite: xor;
+	mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+	pointer-events: none;
+}
+
+/* The capsule, tray, and strip sit by the native pill, so their rim is fitted to its pixels: the
+   same light top and bottom, half gone within the first pixel, and almost none at the sides. */
+body.rv-iphone .rv-nav button.rv-nav-selector::before,
+body.rv-iphone .rv-nav .rv-nav-tray::before,
+body.rv-phone-nav.is-phone .rv-bar-shell::before {
+	background: linear-gradient(to bottom,
+		rgba(255, 255, 255, 0.31), rgba(255, 255, 255, 0.14) 1px, rgba(255, 255, 255, 0.13) 4px, rgba(255, 255, 255, 0.05) 12px, rgba(255, 255, 255, 0.02) 20px,
+		rgba(255, 255, 255, 0.02) calc(100% - 20px), rgba(255, 255, 255, 0.05) calc(100% - 12px), rgba(255, 255, 255, 0.13) calc(100% - 4px), rgba(255, 255, 255, 0.14) calc(100% - 1px), rgba(255, 255, 255, 0.31));
+}
+
+body.rv-iphone .rv-map-bar button,
+body.rv-iphone .rv-nav button.rv-nav-selector {
+	-webkit-tap-highlight-color: transparent;
+	touch-action: manipulation;
+}
+
+body.rv-iphone .rv-map-bar button {
+	transition: transform 350ms var(--rv-glass-spring), background-color 240ms ease-out;
+}
+
+/* The capsule's width follows the native pill, on its own clock beside the press. Shrinking
+   starts at once, to be clear before the pill arrives. Growing waits for the pill to leave.
+   The word and the chevron leave early and arrive late. With no motion class it is instant. */
+body.rv-iphone .rv-nav button.rv-nav-selector {
+	--rv-nav-ease: cubic-bezier(0.22, 1, 0.36, 1);
+	--rv-nav-move: 0ms;
+	--rv-nav-wait: 0ms;
+	--rv-nav-fade: 0ms;
+	--rv-nav-fade-wait: 0ms;
+	transition:
+		transform 350ms var(--rv-glass-spring),
+		background-color 240ms ease-out,
+		width var(--rv-nav-move) var(--rv-nav-ease) var(--rv-nav-wait),
+		padding-left var(--rv-nav-move) var(--rv-nav-ease) var(--rv-nav-wait),
+		opacity 200ms ease-in-out,
+		scale 300ms ease-out,
+		filter 300ms ease-out,
+		visibility 0s;
+}
+
+/* Leaves and comes back with Obsidian's own buttons: it fades out while it grows and blurs, and
+   comes back from there. `scale` is apart from the press, which uses `transform`. The times are
+   those of `.mobile-navbar` in Obsidian 1.15 app.css, the same both ways and with no delay:
+   opacity 0.2s ease-in-out, movement 0.3s ease-out. */
+body.rv-iphone .rv-nav.is-away button.rv-nav-selector {
+	opacity: 0;
+	scale: 1.14;
+	filter: blur(8px);
+	visibility: hidden;
+	transition:
+		transform 350ms var(--rv-glass-spring),
+		background-color 240ms ease-out,
+		width 0s,
+		padding-left 0s,
+		opacity 200ms ease-in-out,
+		scale 300ms ease-out,
+		filter 300ms ease-out,
+		visibility 0s linear 200ms;
+}
+
+.rv-nav.is-away,
+.rv-nav.is-away * {
+	pointer-events: none !important;
+}
+
+body.rv-iphone .rv-nav button.rv-nav-selector.is-shrinking {
+	--rv-nav-move: 180ms;
+	--rv-nav-fade: 100ms;
+}
+
+body.rv-iphone .rv-nav button.rv-nav-selector.is-growing {
+	--rv-nav-move: 300ms;
+	--rv-nav-wait: 60ms;
+	--rv-nav-fade: 100ms;
+	--rv-nav-fade-wait: 260ms;
+}
+
+body.rv-iphone .rv-map-bar button:is(:active, .is-pressed),
+body.rv-iphone .rv-nav button.rv-nav-selector:is(:active, .is-pressed) {
+	background: var(--rv-glass-lit);
+	transform: scale(1.1);
+	transition-duration: 160ms;
+	transition-timing-function: ease-out;
+}
+
+/* Wider than a map button, so it grows less: 6px a side at most, half the gap to its neighbors.
+   The width keeps its own time through a press. */
+body.rv-iphone .rv-nav button.rv-nav-selector:is(:active, .is-pressed) {
+	transform: scale(1.06);
+	transition-duration: 160ms, 160ms, var(--rv-nav-move), var(--rv-nav-move), 200ms, 300ms, 300ms, 0s;
+	transition-timing-function: ease-out, ease-out, var(--rv-nav-ease), var(--rv-nav-ease), ease-in-out, ease-out, ease-out, linear;
+}
+
+/* iPhone navigation (src/nav-selector.ts). The script sets right, bottom, width, height, and
+   --rv-nav-pad from the screen width and the native pill. The layer is the bar's: over the
+   map, under drawers and sheets. */
+.rv-nav-scrim {
+	position: fixed;
+	z-index: calc(var(--layer-cover, 5) + 1);
+	inset: 0;
+	display: none;
+	background: transparent;
+	touch-action: none;
+}
+
+.rv-nav.is-open .rv-nav-scrim {
+	display: block;
+}
+
+body.rv-iphone .rv-nav button.rv-nav-selector {
+	position: fixed;
+	z-index: calc(var(--layer-cover, 5) + 1);
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 6px;
+	box-sizing: border-box;
+	min-width: 0;
+	margin: 0;
+	padding: 0 0 0 var(--rv-nav-pad, 10px);
+	overflow: hidden;
+	border: 0;
+	border-radius: 999px;
+	color: #fff;
+	font-size: 15px;
+	font-weight: 500;
+	line-height: 1;
+	white-space: nowrap;
+}
+
+.rv-nav.is-typing .rv-nav-selector {
+	visibility: hidden;
+}
+
+.rv-nav-icon,
+.rv-nav-chevron {
+	display: inline-flex;
+	flex: 0 0 auto;
+}
+
+.rv-nav-icon svg {
+	width: 22px;
+	height: 22px;
+}
+
+/* Held to the right edge, which does not move, so the chevron stays still while the left edge does. */
+.rv-nav-chevron {
+	position: absolute;
+	top: 50%;
+	right: var(--rv-nav-pad, 10px);
+	color: rgba(255, 255, 255, 0.6);
+	transform: translateY(-50%);
+}
+
+.rv-nav-chevron svg {
+	width: 10px;
+	height: 10px;
+	transition: transform 240ms ease-out;
+}
+
+.rv-nav.is-open .rv-nav-chevron svg {
+	transform: rotate(180deg);
+}
+
+/* The chevron gives way first, then the word. The icon never does. Both keep their boxes so
+   they can fade, and the capsule clips them. */
+.rv-nav-label {
+	flex: 0 0 auto;
+	line-height: 1.3;
+}
+
+.rv-nav-label,
+.rv-nav-chevron {
+	transition: opacity var(--rv-nav-fade, 0ms) linear var(--rv-nav-fade-wait, 0ms);
+}
+
+.rv-nav-selector.is-round .rv-nav-label,
+.rv-nav-selector.is-short .rv-nav-chevron {
+	opacity: 0;
+}
+
+body.rv-iphone .rv-nav .rv-nav-tray {
+	position: fixed;
+	z-index: calc(var(--layer-cover, 5) + 1);
+	display: flex;
+	box-sizing: border-box;
+	height: 64px;
+	padding: 4px;
+	border-radius: 28px;
+	opacity: 0;
+	visibility: hidden;
+	pointer-events: none;
+	transform: translateY(10px) scale(0.94);
+	transform-origin: 50% 100%;
+	transition: transform 180ms ease-in, opacity 140ms ease-in, visibility 0s linear 180ms;
+}
+
+body.rv-iphone .rv-nav.is-open .rv-nav-tray {
+	opacity: 1;
+	visibility: visible;
+	pointer-events: auto;
+	transform: none;
+	transition: transform 340ms var(--rv-glass-spring), opacity 120ms ease-out, visibility 0s;
+}
+
+body.rv-iphone .rv-nav button.rv-nav-slot {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 3px;
+	box-sizing: border-box;
+	min-width: 0;
+	height: 56px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 24px;
+	background: transparent;
+	box-shadow: none;
+	color: #fff;
+	font-size: 10px;
+	font-weight: 500;
+	line-height: 12px;
+	white-space: nowrap;
+	-webkit-tap-highlight-color: transparent;
+	touch-action: manipulation;
+	transition: transform 350ms var(--rv-glass-spring), background-color 240ms ease-out;
+}
+
+.rv-nav-slot svg {
+	width: 22px;
+	height: 22px;
+}
+
+body.rv-iphone .rv-nav button.rv-nav-slot.is-on {
+	background-color: color-mix(in srgb, var(--rv-nav-accent, var(--rv-hub-accent)) 22%, transparent);
+}
+
+body.rv-iphone .rv-nav button.rv-nav-slot:is(:active, .is-pressed) {
+	background-color: rgba(255, 255, 255, 0.12);
+	transform: scale(1.04);
+	transition-duration: 160ms;
+	transition-timing-function: ease-out;
+}
+
+body.rv-iphone .rv-nav button:is(.rv-nav-selector, .rv-nav-slot):focus-visible {
+	outline: 2px solid #fff;
+	outline-offset: -3px;
+}
+
+/* A side drawer pushes the page aside. Obsidian's own buttons ride with the page and stay in
+   sight, so ours do too, by the offset the script reads each frame. None of them takes a touch
+   until the drawer is closed, so Obsidian's own tap and swipe to close work on the strip. */
+.rv-nav > *,
+.rv-bar-shell,
+.rv-map-shell .rv-map.is-fullscreen {
+	translate: var(--rv-pane-x, none);
+}
+
+body.rv-sidebar-open :is(.rv-nav, .rv-bar-shell, .rv-map-shell),
+body.rv-sidebar-open :is(.rv-nav, .rv-bar-shell, .rv-map-shell) * {
+	pointer-events: none !important;
+}
+
+/* The bar's tabs are gone here. Its shell still holds search and sort, in the tray's place,
+   so it never covers Obsidian's own row. */
+body.rv-phone-nav {
+	--rv-bar-band: var(--rv-nav-band, 88px);
+}
+
+body.rv-phone-nav .rv-bar-shell:not(.is-sort-open, .is-search-open) {
+	display: none;
+}
+
+body.rv-phone-nav.is-phone .rv-bar-shell {
+	right: var(--rv-nav-side, 28px) !important;
+	bottom: var(--rv-nav-strip, 88px) !important;
+	left: var(--rv-nav-side, 28px) !important;
+	justify-content: center;
+	height: 64px !important;
+	max-height: 64px !important;
+	padding: 0;
+	overflow: hidden;
+	border-radius: 28px;
+	/* Rides on the keyboard with the time and curve of Obsidian's own editing toolbar. */
+	transition: bottom 300ms cubic-bezier(0.12, 0, 0.44, 0.99);
+}
+
+/* Android and iPad keep the bar. Search and sort in it go above the keyboard too. */
+body.is-mobile:not(.rv-phone-nav) .rv-bar-shell:is(.is-search-open, .is-sort-open) {
+	bottom: var(--keyboard-height, 0px) !important;
+}
+
+body.rv-phone-nav.rv-nav-open .rv-bar-shell {
+	visibility: hidden;
+}
+
+body.rv-phone-nav .rv-bar-shell .rv-app-slot:not(.is-on, .has-dot) {
+	color: rgba(255, 255, 255, 0.8);
+}
+
+/* With no map under the list, cards and notes run to the bottom of the screen behind the glass.
+   The scrolling element carries the room that the bar's empty row used to take. */
+body.rv-phone-nav:not(.rv-map-open) .rv-locator-glancable.is-stacked .rv-locator-sortbar:has(> .rv-bar-spacer) {
+	height: 0;
+	min-height: 0;
+	overflow: hidden;
+}
+
+body.rv-phone-nav:not(.rv-map-open) .rv-locator-glancable.is-stacked .rv-locator-scroll {
+	padding-bottom: calc(var(--rv-bar-band) + 12px);
+}
+
+body.rv-phone-nav:not(.rv-map-open) .workspace-leaf > .rv-hub-swap-cover {
+	bottom: 0 !important;
+}
+
+body.rv-phone-nav .workspace-leaf-content.is-rv-note:not(.is-note-map) > .view-content {
+	padding-bottom: 0;
+}
+
+body.rv-phone-nav .workspace-leaf-content.is-rv-note:not(.is-note-map) > .view-content > .markdown-reading-view > .markdown-preview-view,
+body.rv-phone-nav .workspace-leaf-content.is-rv-note:not(.is-note-map) > .view-content > .markdown-source-view.mod-cm6 > .cm-editor > .cm-scroller {
+	padding-bottom: calc(var(--rv-bar-band) + 12px) !important;
+}
+
+/* The map runs to the bottom of the screen, split or full. Its credit and scale sit in the gap
+   under the native row and the capsule, clear of the screen's round corners. The open tray is
+   see-through and sits lower than the row, so they go while it is open. */
+body.rv-phone-nav :is(.rv-map-shell, .rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) :is(.rv-map-credit, .rv-map-scale) {
+	bottom: 13px;
+}
+
+body.rv-phone-nav :is(.rv-map-shell, .rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) .rv-map-scale {
+	left: 24px;
+}
+
+body.rv-phone-nav :is(.rv-map-shell, .rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) .rv-map-credit {
+	right: 24px;
+}
+
+/* No room for both on one line. The credit is the one that has to show. */
+@media (max-width: 359px) {
+	body.rv-phone-nav :is(.rv-map-shell, .rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) .rv-map-credit {
+		max-width: none;
+		white-space: nowrap;
+	}
+
+	body.rv-phone-nav :is(.rv-map-shell, .rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) .rv-map-scale {
+		display: none;
+	}
+}
+
+body.rv-phone-nav.rv-nav-open :is(.rv-map-credit, .rv-map-scale) {
+	visibility: hidden;
+}
+
+/* The bar's empty row still holds the list and the drag handle in place. The map covers it. */
+body.rv-phone-nav.rv-map-open .rv-locator-glancable.is-stacked .rv-locator-sortbar:has(> .rv-bar-spacer) {
+	visibility: hidden;
+}
+
+/* With a map open, a drag past the end of the list or the note stops there. */
+body.rv-phone-nav.rv-map-open :is(.rv-locator-scroll, .workspace-leaf-content.is-note-map > .view-content) {
+	overscroll-behavior: contain;
+}
+
+html:has(> body.rv-phone-nav.rv-map-open),
+body.rv-phone-nav.rv-map-open {
+	overscroll-behavior: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	body.rv-iphone .rv-map-bar button,
+	body.rv-iphone .rv-nav button.rv-nav-selector,
+	body.rv-iphone .rv-nav button.rv-nav-slot,
+	body.rv-iphone .rv-nav .rv-nav-tray,
+	body.rv-iphone .rv-nav.is-open .rv-nav-tray,
+	body.rv-phone-nav.is-phone .rv-bar-shell,
+	.rv-nav-chevron svg {
+		transform: none;
+		transition: none;
+	}
+
+	body.rv-iphone .rv-nav.is-away button.rv-nav-selector {
+		scale: none;
+		filter: none;
+		transition: none;
+	}
+
+	body.rv-iphone .rv-map-bar button:is(:active, .is-pressed),
+	body.rv-iphone .rv-nav button:is(.rv-nav-selector, .rv-nav-slot):is(:active, .is-pressed) {
+		transform: none;
+	}
+}
+
+@media (prefers-reduced-transparency: reduce) {
+	body.rv-iphone {
+		--rv-glass-a: rgb(50, 50, 53);
+		--rv-glass-b: rgb(50, 50, 53);
+		--rv-glass-c: rgb(50, 50, 53);
+		--rv-glass-e: rgb(50, 50, 53);
+		--rv-glass-lit: rgb(74, 74, 79);
+	}
+}
+
+/* A hub note and its list are one page. No box around the list, and the cards run to the margin
+   the note already has. A theme or a snippet may give the note one. Without one, the list keeps
+   its own 10px, or the cards would touch the edge of the screen. */
+body .rv-locator-full-base .bases-embed:has(.rv-locator-glancable),
+body .rv-locator-full-base .bases-embed .bases-view:has(.rv-locator-glancable) {
+	border: 0 !important;
+	border-radius: 0 !important;
+	background: transparent !important;
+	box-shadow: none !important;
+}
+
+.rv-locator-glancable.is-in-margin .rv-locator-scroll {
+	padding-left: 0;
+	padding-right: 0;
+}
+
+/* The row above the list, at the top of the list. src/hub-lead.ts */
+.rv-hub-lead-source {
+	display: none !important;
+}
+
+/* The dashboard is one gray box with no line around it. Obsidian on a phone draws a 1px callout
+   border in the text color, so a color alone is not enough: the border has to be off. */
+.rv-dashboard .callout[data-callout="quote"]:not(.rv-locator-return-suggestions) {
+	padding: 12px;
+	border: 0;
+	border-radius: 12px;
+	background: color-mix(in srgb, var(--text-normal) 7%, var(--background-primary));
+	box-shadow: none;
+}
+
+/* Visit Facts is a box in that box. */
+.rv-dashboard .callout[data-callout="quote"]:not(.rv-locator-return-suggestions) .callout[data-callout="rv"] {
+	border: 1px solid color-mix(in srgb, var(--text-normal) 22%, transparent);
+	border-radius: 12px;
+	background: var(--background-primary);
 }

@@ -173,12 +173,10 @@ describe('RV-B52 hub landing', () => {
 		assert.match(land, /landingScrollExact/);
 		assert.match(css, /\.workspace-leaf > \.rv-hub-swap-cover > \.view-header \{[^}]*position:\s*relative !important/);
 		assert.match(css, /body\.is-phone \.workspace-leaf > \.rv-hub-swap-cover > \.view-header::after/);
-		assert.match(css, /animation-delay:\s*var\(--rv-land-delay, 0ms\)/);
 		assert.match(css, /\.view-header-title-parent/);
 		assert.match(css, /aria-label\*="bookmark" i/);
 		assert.match(coverSource, /fitHubCoverHeader\(header\)/);
-		assert.match(css, /\.theme-dark \.rv-locator-card\.rv-card-land \{[^}]*rgba\(255, 255, 255, 0\.09\)/);
-		assert.match(css, /\.theme-light \.rv-locator-card\.rv-card-land \{[^}]*rgba\(0, 0, 0, 0\.07\)/);
+		assert.doesNotMatch(css, /rv-card-land|rv-land-fade/, 'the card a return lands on does not flash');
 	});
 
 	it('paints the hub header on the cover for a subfolder note and a root note', () => {

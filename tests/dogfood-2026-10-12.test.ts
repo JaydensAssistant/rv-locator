@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { buildMapPins, groupPinStacks, pinUrgencyZ } from '../src/map-pins';
 import { SNOOZE_SLATE, snoozeCardCaption } from '../src/snooze';
 import { mountStudyPanel } from '../src/study-panel';
-import { DEFAULT_SETTINGS } from '../src/types';
+import { DEFAULT_SETTINGS, FRESH_VISIT_DAYS } from '../src/types';
 import type { App } from 'obsidian';
 import { clearVisitNoteCaches, mountVisitNotesInSection, rawVisitNoteKey } from '../src/visit-notes-field';
 import { bindVisitNoteFlush } from '../src/visit-notes-store';
@@ -70,7 +70,7 @@ describe('2026-10-12 dogfood round 2', () => {
 				media: '',
 				lessons: [],
 			},
-		}], DEFAULT_SETTINGS.idealityFloorDays, DEFAULT_SETTINGS.urgencyThresholdDays, ['#1f8a4c', '#d6a100', '#e06a00', '#d63c3c'], 'urgency');
+		}], FRESH_VISIT_DAYS, DEFAULT_SETTINGS.urgencyThresholdDays, ['#1f8a4c', '#d6a100', '#e06a00', '#d63c3c'], 'urgency');
 		assert.ok(pin);
 		assert.equal(pin.snoozed, true);
 		assert.equal(pin.stateIcon, 'moon');

@@ -5,7 +5,7 @@ import { decorateAttemptLog, isLogCalloutTitle } from '../src/attempt-digest';
 import { GLANCE_MATCH_SCOPE, glanceRecordFromNote, matchesGlanceQuery, parseGlanceQuery } from '../src/glance-search';
 import { refillKeepingFocus } from '../src/keep-focus';
 import { EditAttributesModal, NewRvIdentityModal, type NewRvIdentity } from '../src/new-rv-modal';
-import { applyReadingPlace, keepReadingPlace, noteReadingScroller } from '../src/reading-anchor';
+import { applyReadingPlace, noteReadingScroller } from '../src/reading-anchor';
 import { stampAgeCount } from '../src/dates';
 import { applyLiveUrgency, decorateNoteChrome, revealAttemptLogWhenReady, type NoteChromeHost } from '../src/note-chrome';
 import { shouldHideStatusBar } from '../src/status-bar';
@@ -913,7 +913,7 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		assert.doesNotMatch(main, /querySelector(?:All)?\([^)]*inline-title/);
 		assert.equal(main.includes('view-header-title'), false);
 		assert.equal(main.includes('view-header-breadcrumb'), false);
-		assert.match(main, /collisionSuffixOnly/);
+		assert.match(main, /uniqueNewRvTitle\(nativeRvTitle/);
 		const script = readFileSync('extras/templater-metabind/newRv.js', 'utf8');
 		assert.match(script, /alreadyStamped/);
 		assert.match(script, /if \(alreadyStamped\)/);
@@ -2306,8 +2306,9 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 			get: () => top,
 			set: (value: number) => { top = value; },
 		});
+		view.style.overflowY = 'auto';
 		assert.equal(noteReadingScroller(leaf), view);
-		const restore = keepReadingPlace(view);
+		const restore = (): void => applyReadingPlace(view, 876);
 		content = 935;
 		restore();
 		const spacer = view.querySelector('.rv-reading-anchor');

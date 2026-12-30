@@ -1,12 +1,11 @@
 /** RV-78A. A New RV note, its buttons, and setup without Templater or Meta Bind. */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { readAttemptLog } from '../src/schedule';
 import { renderNativeVisitButtons } from '../src/native-buttons';
 import { nativeRvNote, nativeRvTitle, RETURN_VISITS_BASE_BODY, VISIT_BUTTON_COMMANDS, type NativeRvDraft } from '../src/native-note';
-import { requiredSetupGaps, setupChecklist, type SetupSnapshot } from '../src/setup-check';
 
 const NOW = new Date(2026, 9, 1, 16, 32, 5);
 
@@ -41,22 +40,28 @@ const DRAFTS: NativeRvDraft[] = [
 ];
 
 describe('RV-78A native New RV note', () => {
-	it('writes the same note the Templater template writes, except what the first two buttons run', async () => {
+	it('writes what the Templater template wrote, without the Meta Bind blocks and fields', async () => {
 		for (const draft of DRAFTS) {
 			const templated = await templaterNote(draft);
-			const title = nativeRvTitle(draft, NOW, true);
-			assert.equal(title, templated.title);
-			const expected = templated.text
-				.replace('  - type: runTemplaterFile\n    templateFile: Templates/RV Log Home.md', '  - type: command\n    command: rv-locator:log-home')
-				.replace('  - type: runTemplaterFile\n    templateFile: Templates/RV Log Miss.md', '  - type: command\n    command: rv-locator:log-not-home');
-			assert.equal(nativeRvNote(draft, title, NOW), expected);
+			assert.equal(nativeRvTitle(draft, NOW), templated.title);
+			const facts = templated.text.indexOf('> > [!rv]- Visit Facts\n') + '> > [!rv]- Visit Facts\n'.length;
+			const expected = (templated.text.slice(0, facts)
+				+ '> > RV Locator shows status, dates, and visits here from this note’s properties.\n'
+				+ templated.text.slice(templated.text.indexOf('\n---\n### Recent Notes:')))
+				.replace(/```meta-bind-button\n[\s\S]*?\n```\n\n/g, '')
+				.replace('>**Hub:** `INPUT[inlineList:Hub]`', '>**Hub:**')
+				.replace('>**Address:** `INPUT[text:Address]` [', '>**Address:** [');
+			const note = nativeRvNote(draft, NOW);
+			assert.equal(note, expected);
+			assert.doesNotMatch(note, /meta-bind|runTemplaterFile|templateFile|VIEW\[/);
+			assert.deepEqual([...note.matchAll(/`(INPUT|BUTTON)\[/g)].map((hit) => hit[1]), ['BUTTON', 'INPUT'], 'only the two lines the plugin finds its place by');
 		}
 	});
 
 	it('leaves a log the visit reader understands', () => {
 		const [draft] = DRAFTS;
 		assert.ok(draft);
-		const log = readAttemptLog(nativeRvNote(draft, 'Ada on Test Oak Ln', NOW));
+		const log = readAttemptLog(nativeRvNote(draft, NOW));
 		assert.equal(log.entries.length, 1);
 	});
 
@@ -113,30 +118,32 @@ describe('RV-78A / RV-B115 note buttons without Meta Bind', () => {
 	});
 });
 
-describe('RV-78A setup without the other plugins', () => {
-	const alone: SetupSnapshot = {
-		templaterEnabled: false,
-		metaBindEnabled: false,
-		templatesFolder: '',
-		scriptsFolder: '',
-		resolvedTemplatesFolder: 'Templates',
-		resolvedScriptsFolder: 'Scripts',
-		files: [{ path: 'Templates/99 New RV.md', exists: false }],
-		defaultNewRvPriority: 4,
-		homeCounties: [],
-		geoapifyConfigured: true,
-		newRvTemplateFile: '99 New RV.md',
-		homeLogTemplateFile: '99 RV Log Home.md',
-		missLogTemplateFile: '99 RV Log Miss.md',
-	};
+describe('native only', () => {
+	const main = readFileSync('src/main.ts', 'utf8');
 
-	it('has no gap in a vault with RV Locator alone, and lists no template or script', () => {
-		assert.deepEqual(requiredSetupGaps(alone, 'key'), []);
-		assert.deepEqual(requiredSetupGaps(alone, ''), ['geoapify']);
-		assert.equal(setupChecklist(alone).some((check) => /folder|extras/.test(check.id)), false);
+	it('has no Templater route, template setting, or download left', () => {
+		for (const gone of ['extras-sync', 'template-rename', 'new-rv-launch', 'rename-guard']) assert.equal(existsSync(`src/${gone}.ts`), false, gone);
+		for (const file of ['main', 'settings-tab', 'types']) {
+			assert.doesNotMatch(readFileSync(`src/${file}.ts`, 'utf8'), /create_new_note_from_template|TemplateFile\b|raw\.githubusercontent|user_scripts_folder/, file);
+		}
 	});
 
-	it('still checks the template files in a vault that runs Templater', () => {
-		assert.deepEqual(requiredSetupGaps({ ...alone, templaterEnabled: true }, 'key'), ['templates-folder', 'scripts-folder', 'extras']);
+	it('draws the buttons in every note, before another plugin can read the line', () => {
+		assert.match(main, /renderNativeVisitButtons\(element, [^\n]*\n\t\t\}, -100\);/);
+	});
+
+	it('never rewrites a file in a templates folder, or one with template code', () => {
+		const folder = /const TEMPLATE_FOLDER = \/(.+)\/i;/.exec(main)?.[1] ?? '';
+		const pattern = new RegExp(folder.replace(/\\\//g, '/'), 'i');
+		for (const path of ['Templates/A.md', '+/Templates/99 New RV.md', 'a/b/templates/c/d.md']) assert.equal(pattern.test(path), true, path);
+		for (const path of ['Return Visits/Ada.md', 'My Templates notes/Ada.md', 'Templates.md']) assert.equal(pattern.test(path), false, path);
+		assert.match(main, /if \(data\.includes\('<%'\)\) return data;/);
+	});
+
+	it('keeps the hub note picker, now in Everyday', () => {
+		const tab = readFileSync('src/settings-tab.ts', 'utf8');
+		const everyday = tab.slice(tab.indexOf('private paintEveryday'), tab.indexOf('private paintLists'));
+		assert.match(everyday, /this\.hubNoteSetting\(containerEl\)/);
+		assert.doesNotMatch(tab, /'templates'/);
 	});
 });

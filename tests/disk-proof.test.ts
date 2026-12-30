@@ -598,7 +598,7 @@ describe('disk proof', () => {
 		assert.equal(createdText.includes('%% rv-locator-digest %%'), false);
 		assert.equal(createdText.includes('%% /rv-locator-digest %%'), false);
 		assert.equal(createdText.includes('<!-- rv-locator-digest -->'), false);
-		const firstLog = `> >- ${stamp} — success${rv.identitySuffix}`;
+		const firstLog = `> >- ${stamp} — success`;
 		assert.ok(createdText.indexOf('> No May-go-out days') < createdText.indexOf('> > [!note]- Log'));
 		assert.ok(createdText.indexOf('> > [!note]- Log') < createdText.indexOf(firstLog));
 		assert.equal(createdText.includes(firstLog), true);

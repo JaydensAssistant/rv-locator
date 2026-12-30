@@ -1,7 +1,6 @@
-import { IDEALITY_COLUMN_ID, URGENCY_COLUMN_ID } from './constants';
-import { idealityScore, likelihoodMultiplier, urgencyAccentColor, urgencyBand, urgencyMark, urgencyScore } from './scoring';
+import { URGENCY_COLUMN_ID } from './constants';
+import { urgencyAccentColor, urgencyBand, urgencyMark, urgencyScore } from './scoring';
 import { snoozeActive } from './snooze';
-import { availabilityKey, daypartAt, type AttemptBuckets } from './schedule';
 import type { RowModel } from './model';
 import type { Sortable } from './sort';
 import type { RVLocatorSettings } from './types';
@@ -74,35 +73,15 @@ export function rowPriority(row: RowModel): number | null {
 	return rank;
 }
 
-/** Current weekday × daypart only. A missing log leaves the multiplier at 1. */
-export function likelihoodForNow(buckets: AttemptBuckets | null, now: Date): number {
-	if (!buckets) return 1;
-	const key = availabilityKey(now.getDay(), daypartAt(now));
-	const count = buckets[key] ?? { homes: 0, trials: 0 };
-	return likelihoodMultiplier(count.homes, count.trials);
-}
-
 export function annotateRowScores(
 	row: RowModel,
-	miles: number | null,
 	settings: RVLocatorSettings,
-	buckets: AttemptBuckets | null,
 	now: Date,
 	snoozeUntil: Date | null = null,
 ): RowModel {
 	const days = rowSpokeDays(row);
 	const priority = rowPriority(row);
 	const urgency = displayedUrgency(days, priority, settings, snoozeUntil, now);
-	const base = idealityScore({
-		days,
-		priority,
-		miles,
-		thresholds: settings.urgencyThresholdDays,
-		floors: settings.idealityFloorDays,
-		territorySpan: settings.territorySpanMiles,
-	});
-	const factor = settings.homeLikelihoodEnabled ? likelihoodForNow(buckets, now) : 1;
-	const ideality = base == null ? null : base * factor;
 	const snoozed = snoozeActive(snoozeUntil, now);
 	return {
 		...row,
@@ -111,7 +90,6 @@ export function annotateRowScores(
 		sortKeys: {
 			...row.sortKeys,
 			[URGENCY_COLUMN_ID]: numberKey(urgency),
-			[IDEALITY_COLUMN_ID]: numberKey(ideality),
 		},
 	};
 }

@@ -12,9 +12,9 @@ function ownBlockId(text: string): string | null {
 }
 
 /**
- * Draws the five note buttons when Meta Bind is not running. Without it, the
- * hidden button blocks print as code above the callouts and push them down.
- * The markup is Meta Bind's, so the same styles and long press apply.
+ * Draws the five note buttons, in new notes and in older ones. An older note
+ * also has hidden button blocks at the top, which would print as code. They stay
+ * in the file and are hidden here. The class names are the ones the styles use.
  */
 export function renderNativeVisitButtons(root: HTMLElement, run: (id: string) => void): void {
 	root.querySelectorAll(FENCE).forEach((code) => {

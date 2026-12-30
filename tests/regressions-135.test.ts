@@ -135,14 +135,6 @@ describe('logged paths', () => {
 		assert.match(body.slice(call, insert), /return;/);
 	});
 
-	it('snapshots the New RV draft before Templater create', () => {
-		const source = readFileSync('src/main.ts', 'utf8');
-		const body = source.slice(source.indexOf('private async launchNewRvTemplate'));
-		const draft = body.indexOf('const draft = this.newRvDraft');
-		const create = body.indexOf('await create.call');
-		assert.ok(draft > 0 && draft < create);
-	});
-
 	it('opens a suggester on a user focus, not when the modal mounts', () => {
 		const source = readFileSync('src/suggest-field.ts', 'utf8');
 		assert.match(source, /addEventListener\('focus'/);

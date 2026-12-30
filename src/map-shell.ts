@@ -4,6 +4,8 @@ export const MAP_SHELL_CLASS = 'rv-map-shell';
 export const MAP_SPACER_CLASS = 'rv-map-spacer';
 
 const GRIP_PX = 3;
+/** Four 40px buttons with their usual gaps. Less map than this above the phone navigation packs them closer. */
+export const TIGHT_MAP_PX = 204;
 const MIN_BOX = 2;
 
 export interface MapShell {
@@ -66,6 +68,32 @@ export function armMapSwipeGuard(nodes: readonly (HTMLElement | null | undefined
 		if (!node || typeof node.setAttribute !== 'function') continue;
 		node.dataset.ignoreSwipe = 'true';
 	}
+}
+
+/**
+ * One grip drag, for the pointer that started it. A lift and a cancel both end
+ * it at the last size. Without the cancel, the next touch anywhere kept
+ * resizing the map.
+ */
+export function trackGripDrag(grip: HTMLElement, start: PointerEvent, move: (event: PointerEvent) => void, done: () => void): () => void {
+	const doc = grip.ownerDocument;
+	const mine = (event: PointerEvent): boolean => event.pointerId === start.pointerId;
+	const onMove = (event: PointerEvent): void => { if (mine(event)) move(event); };
+	const stop = (): void => {
+		doc.removeEventListener('pointermove', onMove);
+		doc.removeEventListener('pointerup', onEnd, true);
+		doc.removeEventListener('pointercancel', onEnd, true);
+		doc.removeEventListener('pointerdown', onDown, true);
+		done();
+	};
+	const onEnd = (event: PointerEvent): void => { if (mine(event)) stop(); };
+	/** A new first finger means the old one is gone, even if nothing said so. */
+	const onDown = (event: PointerEvent): void => { if (event !== start && event.isPrimary) stop(); };
+	doc.addEventListener('pointermove', onMove);
+	doc.addEventListener('pointerup', onEnd, true);
+	doc.addEventListener('pointercancel', onEnd, true);
+	doc.addEventListener('pointerdown', onDown, true);
+	return stop;
 }
 
 /** The one pixel band. Both custom properties stay equal. */
@@ -200,14 +228,16 @@ export function visibleMapSpacer(doc: Document): HTMLElement | null {
 /**
  * Move the shell onto the spacer's box. A spacer without a box leaves the
  * shell where it was. The shell's parent does not change. `floor` is the
- * bottom of a bar at the top of the pane. The map starts below it.
+ * bottom of a bar at the top of the pane. The map starts below it. `reach` is
+ * how far down the map runs when the row under the spacer is empty.
  */
-export function placeShellOver(shell: HTMLElement, spacer: HTMLElement | null, floor = 0): boolean {
+export function placeShellOver(shell: HTMLElement, spacer: HTMLElement | null, floor = 0, reach = 0): boolean {
 	if (!(spacer instanceof HTMLElement) || !spacer.isConnected) return false;
 	const rect = spacer.getBoundingClientRect();
 	const top = Math.max(rect.top, floor);
-	const height = rect.top + rect.height - top;
-	if (rect.width < MIN_BOX || height < MIN_BOX) return false;
+	const own = rect.top + rect.height;
+	if (rect.width < MIN_BOX || own - top < MIN_BOX) return false;
+	const height = Math.max(own, reach) - top;
 	shell.style.left = `${rect.left}px`;
 	shell.style.top = `${top}px`;
 	shell.style.width = `${rect.width}px`;
@@ -215,6 +245,22 @@ export function placeShellOver(shell: HTMLElement, spacer: HTMLElement | null, f
 	shell.style.minHeight = `${height}px`;
 	shell.style.maxHeight = `${height}px`;
 	return true;
+}
+
+const UNDER_VAR = '--rv-map-under';
+
+/** The part of the map, from its bottom edge, that sits behind the iPhone navigation. */
+export function writeShellUnder(shell: HTMLElement, px: number): void {
+	const value = px > 0 ? `${px}px` : '';
+	if (shell.style.getPropertyValue(UNDER_VAR) === value) return;
+	if (value) shell.style.setProperty(UNDER_VAR, value);
+	else shell.style.removeProperty(UNDER_VAR);
+}
+
+export function shellUnderPx(node: Element | null): number {
+	const shell = typeof node?.closest === 'function' ? node.closest<HTMLElement>(`.${MAP_SHELL_CLASS}`) : null;
+	const parsed = Number.parseFloat(shell?.style.getPropertyValue(UNDER_VAR) ?? '');
+	return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
 export function hideMapShell(shell: HTMLElement | null): void {

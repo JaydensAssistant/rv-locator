@@ -97,13 +97,12 @@ export function paintSurfaceAccent(bar: HTMLElement, surface: BarSurface, color:
 	});
 }
 
-/** Map slot stays the same button. Only its lit state and accent class change. */
+/** Map slot stays the same button. An open map does not light it. Screen readers still hear that it is on. */
 export function paintBarEarth(bar: HTMLElement, surface: BarSurface, on: boolean, path = ''): void {
 	const map = bar.querySelector('.rv-bar-tab-map');
 	if (!(map instanceof HTMLElement)) return;
 	map.classList.toggle('rv-note-bar-earth', surface === 'note');
 	map.classList.toggle('rv-hub-earth', surface !== 'note');
-	map.classList.toggle('is-on', on);
 	map.setAttribute('aria-pressed', on ? 'true' : 'false');
 	if (surface === 'note' && path) map.dataset.rvPath = path;
 	else delete map.dataset.rvPath;

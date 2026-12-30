@@ -19,7 +19,7 @@ import { createMapShell, placeShellOver } from '../src/map-shell';
 import { buildMapPins, type MapPinCard, type MapPinSource } from '../src/map-pins';
 import { applyLiveUrgency, type NoteChromeHost } from '../src/note-chrome';
 import { urgencyFromSpoke } from '../src/row-score';
-import { DEFAULT_SETTINGS, DEFAULT_URGENCY_THRESHOLD_DAYS, mergeSettings, type SettingsInput } from '../src/types';
+import { DEFAULT_SETTINGS, FRESH_VISIT_DAYS, DEFAULT_URGENCY_THRESHOLD_DAYS, mergeSettings, type SettingsInput } from '../src/types';
 import { defaultUrgencyColors } from '../src/urgency-palette';
 import { applyVisitBody, applyVisitFrontmatter, appendShareToFirstStamp } from '../src/visit-log';
 import { visitExtraMarkup } from '../src/visit-share';
@@ -394,7 +394,7 @@ describe('RV-B110 Last Spoke is the only urgency input', () => {
 			inactive: false,
 			card: pinCard(),
 		};
-		const pin = buildMapPins([row], DEFAULT_SETTINGS.idealityFloorDays, DEFAULT_URGENCY_THRESHOLD_DAYS, colors)[0];
+		const pin = buildMapPins([row], FRESH_VISIT_DAYS, DEFAULT_URGENCY_THRESHOLD_DAYS, colors)[0];
 		assert.ok(pin);
 		assert.equal(pin.glyph, '!!!');
 		assert.equal(pin.color.toLowerCase(), '#d63c3c');

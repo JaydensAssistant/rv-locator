@@ -149,7 +149,7 @@ describe('RV-B44 general modal band', () => {
 			assert.match(source(file), /generalModalAccent\(/);
 		}
 		assert.match(source('src/new-rv-modal.ts'), /markModalTone\(this\.modalEl, 'general', this\.options\.priorityAccent/);
-		assert.match(source('src/setup-wizard.ts'), /urgencyColorsFor\(this\.colorsDraft\.palette, this\.colorsDraft\.custom\)/);
+		assert.match(source('src/onboarding.ts'), /markModalTone\(this\.modalEl, 'general', generalModalAccent\(this\.plugin\.settings\)\)/);
 	});
 
 	it('paints a general modal with that color and readable ink', () => {

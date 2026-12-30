@@ -6,7 +6,7 @@ import { VisitEditModal } from '../src/visit-modals';
 import { RvMapView } from '../src/map-view';
 import { buildMapPins, fanRadius, layoutIdenticalPins, PEEK_PX, type LayoutPin } from '../src/map-pins';
 import { SNOOZE_SLATE } from '../src/snooze';
-import { DEFAULT_SETTINGS } from '../src/types';
+import { DEFAULT_SETTINGS, FRESH_VISIT_DAYS } from '../src/types';
 
 function source(file: string): string {
 	return readFileSync(file, 'utf8');
@@ -70,7 +70,7 @@ describe('locked pack', () => {
 				media: '',
 				lessons: [],
 			},
-		}], DEFAULT_SETTINGS.idealityFloorDays, DEFAULT_SETTINGS.urgencyThresholdDays, ['#111111', '#222222', '#333333', '#444444'], 'urgency');
+		}], FRESH_VISIT_DAYS, DEFAULT_SETTINGS.urgencyThresholdDays, ['#111111', '#222222', '#333333', '#444444'], 'urgency');
 		assert.equal(pins[0]?.color, '#6b7a99');
 		assert.equal(SNOOZE_SLATE, '#6b7a99');
 	});

@@ -1,5 +1,7 @@
 # RV-78A plan: RV Locator without other plugins
 
+**Closed 2026-12-30: native only.** Jayden decided that RV Locator no longer uses Templater or Meta Bind. The plugin always draws the buttons (item 2), Live Preview shows them (item 1), the template settings are gone (item 3), new notes carry no button blocks (item 5), and extras sync, template rename, and the Templater hooks are deleted (item 6). Item 4, the snippet classes, is still open. The rest of this page is history.
+
 Goal: a fresh vault with only RV Locator enabled can set up, create, open, and log return visits. A vault that runs Templater and Meta Bind keeps working as it does now.
 
 ## Where it stands

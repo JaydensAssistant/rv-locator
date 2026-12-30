@@ -124,7 +124,7 @@ describe('new note identity and card fit', () => {
 
 	it('labels both axes of every settings graph', () => {
 		const graphs = settingsGraphs(DEFAULT_SETTINGS);
-		for (const svg of [graphs.ladder, graphs.ramp, graphs.ideality, graphs.floors, graphs.suggester]) {
+		for (const svg of [graphs.ladder, graphs.ramp, graphs.suggester]) {
 			assert.match(svg, /class="rv-graph-tick"/);
 			assert.match(svg, /class="rv-graph-axis"/);
 			assert.match(svg, /class="rv-graph-label"/);

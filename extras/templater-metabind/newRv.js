@@ -590,7 +590,8 @@ async function newRv(tp) {
     priority,
     companionYaml: companionFrontmatterBlock(companion),
     companionSuffix: companion ? ` with ${companion}` : "",
-    identitySuffix: ` — ${name || title} — ${address}`,
+    // The entry no longer carries the name and address. An older template still asks for this.
+    identitySuffix: "",
     gender,
   };
 }

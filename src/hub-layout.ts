@@ -195,7 +195,10 @@ export function revealHubCard(scrollEl: HTMLElement, card: HTMLElement): void {
 		const room = Math.max(0, (container.clientHeight || 0) - (card.offsetHeight || 0));
 		container.scrollTop = Math.max(0, top - room / 2);
 	}
-	if (typeof card.scrollIntoView === 'function') {
+	// It also scrolls ancestors that only clip. On an iPhone that slides the page behind an open map.
+	const body = card.ownerDocument?.body;
+	const pageHeld = body?.classList?.contains('rv-phone-nav') === true && body.classList.contains('rv-map-open');
+	if (!pageHeld && typeof card.scrollIntoView === 'function') {
 		try {
 			card.scrollIntoView({ block: 'center', inline: 'nearest' });
 		} catch {
@@ -205,7 +208,7 @@ export function revealHubCard(scrollEl: HTMLElement, card: HTMLElement): void {
 	shadeHubCard(card);
 }
 
-/** The RV-188 full-card shade. A jump never draws an outline. */
+/** Marks the card a return landed on, so the cover and the live list agree on it. Nothing is drawn: no flash. */
 export function shadeHubCard(card: HTMLElement): void {
 	card.classList.remove('rv-card-flash');
 	if (!card.dataset.rvLandAt) card.dataset.rvLandAt = String(Date.now());

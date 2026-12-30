@@ -1,4 +1,4 @@
-import { DISTANCE_COLUMN_ID, IDEALITY_COLUMN_ID, URGENCY_COLUMN_ID } from './constants';
+import { DISTANCE_COLUMN_ID, URGENCY_COLUMN_ID } from './constants';
 import { interpolatePalette, type MapShadeMode } from './map-shade';
 import { SNOOZE_SLATE } from './snooze';
 import { STUDY_STATUS_COLOR } from './urgency-palette';
@@ -104,7 +104,7 @@ export function pinLookForHub(property: string, scope: ReturnScope, gender: Gend
 	if (scope === 'studies' || scope === 'rvs' || scope === 'archive') return 'status';
 	const key = property.trim().toLowerCase();
 	if (key === 'note.priority') return 'priority';
-	if (key === 'note.last spoke' || key === 'note.last attempted' || key === 'note.met' || key === 'note.city' || key === 'rv-locator.ideality') {
+	if (key === 'note.last spoke' || key === 'note.last attempted' || key === 'note.met' || key === 'note.city') {
 		return 'heat';
 	}
 	return 'urgency';
@@ -117,7 +117,6 @@ export function heatModeForSort(property: string): MapShadeMode {
 	if (key === 'note.last attempted') return 'attempted';
 	if (key === 'note.met') return 'met';
 	if (key === 'note.city') return 'city';
-	if (key === 'rv-locator.ideality') return 'ideality';
 	return 'urgency';
 }
 
@@ -476,7 +475,6 @@ export interface PinSortFacts {
 	attemptedDays: number | null;
 	metDays: number | null;
 	city: string;
-	ideality: number | null;
 	/** Active snooze. Absent means awake, so older callers keep their order. */
 	snoozed?: boolean;
 	snoozeEndMs?: number | null;
@@ -507,7 +505,6 @@ function pinSortKeys(row: PinSortFacts, thresholds: PriorityDays): Record<string
 	const urgency = row.snoozed === true && row.priority > 0 ? 0 : urgencyScore(row.days, row.priority, thresholds);
 	return {
 		[URGENCY_COLUMN_ID]: numberKey(urgency),
-		[IDEALITY_COLUMN_ID]: numberKey(row.ideality),
 		'note.Priority': numberKey(row.priority),
 		'note.Last Spoke': olderDateKey(row.days),
 		'note.Last Attempted': olderDateKey(row.attemptedDays),

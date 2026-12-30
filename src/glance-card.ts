@@ -50,7 +50,6 @@ export function paintNoteGlanceCard(parent: HTMLElement, path: string, host: Not
 	const viewW = parent.ownerDocument.defaultView?.innerWidth ?? 0;
 	const fitted = fittedFontScale(viewW, settings, settings.glancableFitCount);
 	parent.style.setProperty('--rv-font-scale', String(fitted));
-	parent.style.setProperty('--rv-icon-scale', String(settings.glancableIconScale));
 	parent.style.setProperty('--rv-control-size', `${Math.round(28 * fitted)}px`);
 	parent.style.setProperty('--rv-pad-y', `${settings.glancablePaddingY}px`);
 	parent.style.setProperty('--rv-pad-x', `${settings.glancablePaddingX}px`);
@@ -105,7 +104,7 @@ export function paintNoteGlanceCard(parent: HTMLElement, path: string, host: Not
 		);
 	}
 	const address = textOf(readProperty(note, settings.addressProperty.trim() || 'Address'));
-	const cityName = settings.cityProperty.trim() || 'City';
+	const cityName = 'City';
 	const city = displayCity(textOf(readProperty(note, cityName)), address) ?? '';
 	const street = parseDisplayAddress(address)?.street || address;
 	const showStreet = show('street') && Boolean(street);

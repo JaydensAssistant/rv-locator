@@ -1,5 +1,6 @@
 import { Modal, Setting, type App } from 'obsidian';
 import { iconizeModal, markModalTone } from './modal-chrome';
+import { trackSliderFill } from './slider-fill';
 
 /** Change priority with a slider. 0 archives. Above 0 on an inactive note restores Active. */
 export class PrioritySliderModal extends Modal {
@@ -31,6 +32,7 @@ export class PrioritySliderModal extends Modal {
 				slider.onChange((value) => {
 					this.value = value;
 				});
+				trackSliderFill(slider.sliderEl);
 			});
 		new Setting(contentEl)
 			.setClass('rv-modal-actions')

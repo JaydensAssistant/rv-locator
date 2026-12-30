@@ -32,6 +32,36 @@ Urgency comes from days since Last Spoke divided by the priority's threshold.
 | Idle / on | `--text-muted` / the surface's urgency color |
 | Position | phone: bottom of the screen. Desktop: under the view header, the pane's width |
 
+On an iPhone a capsule and a tray take the place of the bar's tabs (`src/nav-selector.ts`):
+
+| Part | Value |
+|---|---|
+| Capsule | 88px from the right, 28px from the bottom, 48px tall. It fills the room beside the native pill, 12px off it: the screen less 134px, less 52px for each button in the pill, up to 204px. On a 430px screen that is 192, 140, or 88px for 2, 3, or 4 buttons. On a 393px screen, 155, 103, or 51px |
+| Tight screens | the gap to the pill closes to 6px before the capsule goes under 48px. Where less than 36px is left (4 buttons under 372px wide), a 48px capsule sits above the row, 88px up, and the tray above it |
+| Pill buttons | 2, and 1 more when the tab can go back. Forward counts as 4 until it is checked on a phone. So does a history that cannot be read (`src/nav-history.ts`) |
+| Capsule content | 22px icon, 6px gap, 15px label at weight 500, and a 10px chevron at 60% white on the right. From 96px all three, from 78px no chevron, below that the icon alone in the middle. Side padding 16px, easing to 10px |
+| Capsule motion | the right edge stays, the left one moves. Shrinks at once in 180ms. Grows after 60ms, in 300ms. Slows to a stop, no bounce. Label and chevron fade in 100ms, first out and last in. None on first appearance, on a new screen size, or with Reduce Motion |
+| Hide and show | opacity 0, 8px blur, scale 1.14 when away. Both ways: opacity 200ms ease-in-out, scale and blur 300ms ease-out, no delay, the times of Obsidian's own bar. The same when the page is left. No motion with Reduce Motion |
+| Full screen map | the stack starts at the top safe area, 20px from the right (22px in a split, where the buttons are 40px, so both center on 42px), 44px buttons, 12px apart: the box of Obsidian's own top right button, measured on a phone |
+| Tray | 64px tall, 28px radius, 28px from each side, 88px from the bottom |
+| Lit slot | 4px inset, 24px radius, the hub color at 22%, white text. A visit lights none, and Map never lights |
+| Glass A | `rgba(38, 38, 38, 0.74)`, 20px blur, 140% saturation. The first map button |
+| Glass B | `rgba(47, 47, 47, 0.60)`, 16px blur, 180% saturation. The second and fourth map buttons |
+| Glass C | `rgba(56, 56, 56, 0.50)`, 12px blur, 180% saturation. The third map button |
+| Glass E | `rgba(60, 60, 60, 0.49)`, 17px blur, 180% saturation. The capsule, the tray, and the search and sort strip, in dark mode. Jayden's pick, 2026-12-30 |
+| Glass, light mode | the capsule, the tray, and the strip use Glass A. White text on E over a white page is 2.7:1, under the 4.5:1 floor. Jayden's decision, 2026-12-30 |
+| Hub note | no box around the list. Cards run to the note's margin, or keep 10px where the note has none. The row above the list scrolls away with it |
+| Visit dashboard | one box: 7% of the text color over the page, 12px radius, 12px padding, no line. Visit Facts inside it: page color, 1px line at 22% of the text color, 12px radius |
+| Glass, all | pressed `rgba(70, 70, 75, 0.78)`, shadow `0 4px 16px` at 22%, white text |
+| Rim, map buttons | 1px, white: 35% on top, 12% at the middle, 8% at the bottom |
+| Rim, Glass E | 1px, white, the same from the top and from the bottom: 31% at the edge, 14% at 1px, 13% at 4px, 5% at 12px, 2% from 20px in. Fitted to the native pill in Jayden's screenshots of 2026-12-30 |
+| Glass comparison | A, B, and C are on the map until Jayden picks one on his phone. Then every map button gets that class in `src/map-view.ts` |
+| Press | capsule 1.06, map button 1.10, tray slot 1.04. Grows in 160ms, settles in 350ms with a small overshoot. Still with Reduce Motion |
+| Split map | runs to the bottom of the screen. The credit, the scale, and the map's center stay above the lowest 88px |
+| `--rv-bar-band` | 88px |
+
+The glass follows Apple's written guidance for the regular Liquid Glass variant. Apple gives no numbers for it, so these are our own, to be tuned by eye against the native buttons. Sources: [Materials](https://developer.apple.com/design/human-interface-guidelines/materials), [Applying Liquid Glass to custom views](https://developer.apple.com/documentation/SwiftUI/Applying-Liquid-Glass-to-custom-views), and WWDC25 sessions [219](https://developer.apple.com/videos/play/wwdc2025/219/) and [323](https://developer.apple.com/videos/play/wwdc2025/323/).
+
 `--rv-top-band` is the shared top band. `--rv-hub-top` is the top safe area plus 6px.
 
 ## Cards
@@ -72,6 +102,29 @@ Urgency comes from days since Last Spoke divided by the priority's threshold.
 | Bottom inset | `--rv-sheet-safe` only | 12px |
 
 Cancel is left, a 1px outline in the band color. The main action is right and filled.
+
+## Settings
+
+| Part | Phone | Desktop |
+|---|---|---|
+| Accent | band 0 of the urgency colors (`--rv-modal-accent`), also for sliders and toggles | same |
+| Tab row | one bordered row, 8px radius, equal parts, icon over label, 48px tall | same row, icon beside label, 32px tall |
+| Section heading | 16px Lucide icon in the accent, then the name | same |
+| Saved entry row | name left, outlined buttons right, 40px tall, 6px radius | 32px tall buttons |
+| County field | field and 40px chevron joined, 1px accent border, 6px radius | same |
+
+Settings and onboarding draw counties, the key field, and the schedule with the same code.
+
+## Setup guide
+
+| Part | Phone | Desktop |
+|---|---|---|
+| Sheet | same full height sheet as other modals, no title strip | 640px wide, up to 660px tall |
+| Progress | five short bars, on in the accent | same |
+| Head | Lucide icon in the accent, 20px title, one or two lines of muted text, centered | same |
+| Rows | icon left, name over text, 1px divider | same |
+| Miles and Kilometers | two equal buttons, the chosen one filled | same |
+| Footer | Back or Not now outlined on the left, the next action filled on the right, 44px tall | 40px tall |
 
 ## Inconsistencies
 

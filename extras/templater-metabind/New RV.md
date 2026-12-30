@@ -135,4 +135,4 @@ actions:
 > >| Fri | 0/0 | 0/0 | 0/0 |
 > >| Sat | 0/0 | 0/0 | 0/0 |
 > >
-> >- <% rv.stamp %> — success<% rv.companionSuffix %><% rv.identitySuffix %>
+> >- <% rv.stamp %> — success<% rv.companionSuffix %>

@@ -1,5 +1,6 @@
 import { Modal, Setting, setIcon, type App } from 'obsidian';
 import { iconizeModal, markModalTone } from './modal-chrome';
+import { paintSliderFill } from './slider-fill';
 import { sliderToSnoozeDays, snoozeDaysToSlider } from './lesson-stops';
 import {
 	snoozeDaysFromUntil,
@@ -101,7 +102,8 @@ export class UrgencySnoozeModal extends Modal {
 			this.close();
 		});
 		const sync = (): void => {
-			(slider as HTMLInputElement).value = String(snoozeDaysToSlider(this.days));
+			slider.value = String(snoozeDaysToSlider(this.days));
+			paintSliderFill(slider);
 			preview.setText(snoozePreview(this.days, new Date()));
 			presetButtons.forEach((button, index) => {
 				button.classList.toggle('is-selected', presets[index]?.[0] === this.days);
@@ -111,7 +113,7 @@ export class UrgencySnoozeModal extends Modal {
 			save.classList.toggle('mod-cta', !save.disabled);
 		};
 		slider.addEventListener('input', () => {
-			this.days = sliderToSnoozeDays(Number((slider as HTMLInputElement).value) || 0);
+			this.days = sliderToSnoozeDays(Number(slider.value) || 0);
 			sync();
 		});
 		sync();

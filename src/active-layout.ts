@@ -1,6 +1,7 @@
-import { DISTANCE_COLUMN_ID, IDEALITY_COLUMN_ID, URGENCY_COLUMN_ID } from './constants';
+import { isBackupFolder } from './backup-folder';
+import { DISTANCE_COLUMN_ID, URGENCY_COLUMN_ID } from './constants';
 import type { ActiveSort } from './sort';
-import type { SortChipFlags, SortChipId } from './types';
+import type { SortChipId } from './types';
 
 /**
  * Active RVs in Return Visits.base. Nearby views mirror this layout in memory.
@@ -45,17 +46,9 @@ export const NEARBY_COLUMN_ORDER = [
 
 /**
  * Sort chips, in bar order. First tap uses `defaultDirection`.
- * A second tap on the same chip flips it. Hidden chips stay out of this list
- * via {@link visibleSortPresets}; the relative order does not change.
+ * A second tap on the same chip flips it.
  */
 export const SORT_PRESETS = [
-	{
-		id: 'ideality',
-		property: IDEALITY_COLUMN_ID,
-		defaultDirection: 'DESC',
-		short: 'Score',
-		labels: { ASC: 'Ideality (beta) · low', DESC: 'Ideality (beta) · high' },
-	},
 	{
 		id: 'urgency',
 		property: URGENCY_COLUMN_ID,
@@ -116,11 +109,6 @@ export const SORT_PRESETS = [
 
 export type SortPreset = (typeof SORT_PRESETS)[number];
 
-/** Chips the user left on. Ideality stays hidden until that chip is enabled. */
-export function visibleSortPresets(chips: SortChipFlags): SortPreset[] {
-	return SORT_PRESETS.filter((preset) => chips[preset.id] === true);
-}
-
 /**
  * Chip text. An idle chip shows the direction the next tap will apply.
  * The selected chip shows the direction that is on now.
@@ -168,11 +156,12 @@ export interface ActiveFilterInput {
 }
 
 /**
- * Hub contains a link to "Return Visits Hub", and the folder is not "+/Templates".
+ * Hub contains a link to "Return Visits Hub", and the folder is not "+/Templates" or a backup.
+ * A base's own filters have already run, so this only narrows what it returned.
  * Priority is applied separately by {@link matchesNearbyScope}.
  */
 export function passesHubGuard(input: ActiveFilterInput): boolean {
-	if (input.folder.trim() === ACTIVE_EXCLUDED_FOLDER) return false;
+	if (input.folder.trim() === ACTIVE_EXCLUDED_FOLDER || isBackupFolder(input.folder)) return false;
 	return input.hubTexts.some((text) => linkNamesNote(text, ACTIVE_HUB_NOTE));
 }
 

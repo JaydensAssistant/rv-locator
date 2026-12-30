@@ -13,7 +13,6 @@ export const DISTANCE_COLUMN_ID = 'rv-locator.distance';
 
 /** Virtual sort ids. Scores stay in the view and are never written to notes. */
 export const URGENCY_COLUMN_ID = 'rv-locator.urgency';
-export const IDEALITY_COLUMN_ID = 'rv-locator.ideality';
 
 /**
  * Global Geoapify host. It is the default because it is closer for most
