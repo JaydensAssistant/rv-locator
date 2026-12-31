@@ -82,7 +82,7 @@ import { cacheStats, clearTileIndex, HOME_PAD_DEG, loadTileIndex } from './tile-
 import { AccentDriftGate, calloutTypeForChoice, readAccentHsl } from './suggestion-callout';
 import { forcedOutOfReading, navigatingToFile, withReadingPreview } from './reading-open';
 import { readLocationFix } from './location-fix';
-import { isHubPage } from './rv-identity';
+import { isHubPage, isReturnVisitRecord } from './rv-identity';
 import { isRvDashboardNote, isRvHubNote, isRvLocatorSurface, refreshStampAgeLabels } from './rv-note-view';
 import { applyHeadPin, storeFrontmatter } from './visit-paint-guard';
 import { clearBadgeStrokeCache, NearbyGlancableView } from './glancable-view';
@@ -90,7 +90,7 @@ import { BulkGeocodeModal, CompanionSuggestModal, GeocodeSuggestModal, Successfu
 import { PriorityNudgeModal, UrgencySnoozeModal } from './score-modals';
 import { fillToastText, watchBottomToast } from './chrome-inset';
 import { basenameHasStamp, maskTitleElement, rvDisplayTitle } from './stamp-mask';
-import { currentReturnBucket, coveredCampaignFor, daypartAt, headingNewestIndex, readAttemptLog, stampDateTime, suggestReturnDigest, type AttemptBuckets } from './schedule';
+import { currentReturnBucket, coveredCampaignFor, daypartAt, headingNewestIndex, parseLogBullet, readAttemptLog, stampDateTime, suggestReturnDigest, type AttemptBuckets } from './schedule';
 import { SNOOZE_LABEL_PROPERTY, SNOOZE_SLATE, SNOOZE_START_PROPERTY, URGENCY_SNOOZE_PROPERTY, delayUntilNextLocalDay, formatSnoozeStart, formatSnoozeUntil, parseSnoozeUntil, snoozeActive, snoozeDaysLeft, type SnoozeChoice, type SnoozeWrite } from './snooze';
 import { OnboardingModal, shouldOpenOnboarding, shouldRemindAboutKey, type OnboardingStep } from './onboarding';
 import { latLonFromUnknown, validLatLon } from './distance';
@@ -348,7 +348,7 @@ export default class RVLocatorPlugin extends Plugin {
 			id: 'log-past-visit',
 			name: 'Log past visit',
 			checkCallback: (checking) => {
-				const file = this.activeMarkdownFile();
+				const file = this.activeReturnVisit();
 				if (file && !checking) this.promptPastVisit(file);
 				return file != null;
 			},
@@ -358,7 +358,7 @@ export default class RVLocatorPlugin extends Plugin {
 			id: 'edit-visit',
 			name: 'Edit or delete a visit',
 			checkCallback: (checking) => {
-				const file = this.activeMarkdownFile();
+				const file = this.activeReturnVisit();
 				if (file && !checking) void this.pickVisit(file);
 				return file != null;
 			},
@@ -368,7 +368,7 @@ export default class RVLocatorPlugin extends Plugin {
 			id: 'archive-rv',
 			name: 'Archive or unarchive RV',
 			checkCallback: (checking) => {
-				const file = this.activeMarkdownFile();
+				const file = this.activeReturnVisit();
 				if (file && !checking) this.confirmArchive(file);
 				return file != null;
 			},
@@ -384,7 +384,7 @@ export default class RVLocatorPlugin extends Plugin {
 			id: 'add-housemate',
 			name: 'Add a housemate',
 			checkCallback: (checking) => {
-				const file = this.activeMarkdownFile();
+				const file = this.activeReturnVisit();
 				if (file && !checking) void this.addHousemate(file);
 				return file != null;
 			},
@@ -2195,7 +2195,27 @@ export default class RVLocatorPlugin extends Plugin {
 		return (this.app.vault.getMarkdownFiles?.() ?? []).filter((file) => !isBackupPath(file.path));
 	}
 
-	/** Rename a custom catalog entry and every note that already stores that name. */
+	/** The one check before the plugin changes a note the person did not pick. */
+	private isReturnVisit(frontmatter: Record<string, unknown> | null | undefined): boolean {
+		return isReturnVisitRecord(frontmatter, this.settings.addressProperty);
+	}
+
+	/** The same check on a note's text. Properties that cannot be read, such as half of a Sync, are not a yes. */
+	private textIsReturnVisit(text: string): boolean {
+		try {
+			return this.isReturnVisit(frontmatterFromMarkdown(text));
+		} catch {
+			return false;
+		}
+	}
+
+	/** False when the cache already says it is some other note. The text still decides before a write. */
+	private mayBeReturnVisit(file: TFile): boolean {
+		const cache = this.app.metadataCache.getFileCache(file);
+		return !this.isTemplateNote(file) && (!cache || this.isReturnVisit(cache.frontmatter));
+	}
+
+	/** Rename a custom catalog entry, and that name in every return visit that stores it. */
 	async renameCatalogEntry(key: 'customPublications' | 'customMedia' | 'customLessons', from: string, to: string): Promise<void> {
 		const nextName = to.trim();
 		const previous = from.trim();
@@ -2203,9 +2223,11 @@ export default class RVLocatorPlugin extends Plugin {
 		this.settings[key] = renameCustom(this.settings[key], previous, nextName);
 		await this.saveSettings();
 		for (const file of this.liveNotes()) {
+			if (!this.mayBeReturnVisit(file)) continue;
 			let markdown = '';
 			try {
 				markdown = await this.app.vault.read(file);
+				if (!this.textIsReturnVisit(markdown)) continue;
 			} catch {
 				continue;
 			}
@@ -5089,7 +5111,8 @@ export default class RVLocatorPlugin extends Plugin {
 			const lines = body.split('\n');
 			for (let index = lines.length - 1; index >= 0; index -= 1) {
 				const line = lines[index] ?? '';
-				if (!/not home/i.test(line) || /covered /i.test(line)) continue;
+				const visit = parseLogBullet(line);
+				if (!visit || visit.home || visit.covered) continue;
 				lines[index] = `${line.replace(/\s+$/, '')} — covered ${name}`;
 				return data.slice(0, info.contentStart) + lines.join('\n');
 			}
@@ -5291,6 +5314,12 @@ export default class RVLocatorPlugin extends Plugin {
 		const current = await this.app.vault.read(file);
 		const linked = this.stabilizeCompanionFrontmatter(current);
 		if (linked !== current) await this.app.vault.modify(file, linked);
+	}
+
+	/** The open note, when it is a return visit. The visit commands are not offered anywhere else. */
+	private activeReturnVisit(): TFile | null {
+		const file = this.activeMarkdownFile();
+		return file && this.isReturnVisit(this.noteFrontmatter(file.path)) ? file : null;
 	}
 
 	private activeMarkdownFile(): TFile | null {
@@ -5965,7 +5994,7 @@ export default class RVLocatorPlugin extends Plugin {
 	/** One-time pass for notes that already share an address. */
 	private async linkAllHouseholds(): Promise<void> {
 		const property = this.settings.addressProperty;
-		const notes = this.liveNotes().map((file) => {
+		const notes = this.liveNotes().filter((file) => this.mayBeReturnVisit(file)).map((file) => {
 			const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
 			const address = readAddress(frontmatter, property) ?? '';
 			return { path: file.path, name: file.basename, addressKey: normalizeAddress(address), hub: readProperty(frontmatter, 'Hub') };
@@ -5994,6 +6023,7 @@ export default class RVLocatorPlugin extends Plugin {
 		const key = normalizeAddress(address);
 		const files = key
 			? this.liveNotes().filter((file) => {
+				if (!this.mayBeReturnVisit(file)) return false;
 				const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
 				const noteAddress = readAddress(frontmatter, this.settings.addressProperty) ?? '';
 				return normalizeAddress(noteAddress) === key;
@@ -6149,6 +6179,7 @@ export default class RVLocatorPlugin extends Plugin {
 	private async rewriteVaultDigests(collapseLog = false): Promise<void> {
 		for (const file of this.liveNotes()) {
 			if (this.unloaded) return;
+			if (!this.mayBeReturnVisit(file)) continue;
 			await this.rewriteDigestFile(file, collapseLog);
 			if (collapseLog) await this.polishStatusAndHub(file);
 		}
@@ -6189,7 +6220,7 @@ export default class RVLocatorPlugin extends Plugin {
 				void this.openInReadingView(current, true);
 				this.armNewRvFocus(current);
 			}
-			if (hasLog && hasVisit) {
+			if (hasLog && hasVisit && this.textIsReturnVisit(text)) {
 				await this.refreshAttemptDigest(current);
 				return;
 			}
@@ -6197,14 +6228,20 @@ export default class RVLocatorPlugin extends Plugin {
 		}
 	}
 
+	/**
+	 * Every digest write ends here, whatever asked for it. Another note is not
+	 * written at all, and a return visit keeps each line the plugin did not write.
+	 */
 	private async rewriteDigestFile(file: TFile, collapseLog = false, overrides?: readonly SlotOverride[]): Promise<void> {
 		if (file.extension !== 'md') return;
 		if (this.isTemplateNote(file)) return;
 		const current = this.app.vault.getFileByPath(file.path);
 		if (!current) return;
 		try {
+			if (!this.textIsReturnVisit(await this.app.vault.read(current))) return;
 			await this.app.vault.process(current, (data) => {
 				if (data.includes('<%')) return data;
+				if (!this.textIsReturnVisit(data)) return data;
 				const info = getFrontMatterInfo(data);
 				let next = data.slice(0, info.contentStart) + ensureVisitButtons(ensureDashboardLeadBlank(unfoldDashboard(data.slice(info.contentStart))));
 				next = restoreExactVisitClocks(next, frontmatterFromMarkdown(data));

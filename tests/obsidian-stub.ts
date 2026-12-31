@@ -448,8 +448,36 @@ export class Plugin {
 }
 export class MarkdownView {}
 export class WorkspaceLeaf {}
-export function getFrontMatterInfo(_text?: string): { contentStart: number } { return { contentStart: 0 }; }
-export function parseYaml(_text?: string): Record<string, unknown> { return {}; }
+export function getFrontMatterInfo(text = ''): { exists: boolean; frontmatter: string; contentStart: number } {
+	const match = /^---\r?\n([\s\S]*?)(?:\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(text);
+	return match ? { exists: true, frontmatter: match[1] ?? '', contentStart: match[0].length } : { exists: false, frontmatter: '', contentStart: 0 };
+}
+/** Flat keys, quoted or plain scalars, and block lists. That is all a note in these tests uses. */
+export function parseYaml(text = ''): Record<string, unknown> {
+	const scalar = (raw: string): unknown => {
+		const value = raw.trim();
+		if (/^["[]/.test(value)) return JSON.parse(value) as unknown;
+		if (/^-?\d+(?:\.\d+)?$/.test(value)) return Number(value);
+		if (value === 'true' || value === 'false') return value === 'true';
+		return value;
+	};
+	const data: Record<string, unknown> = {};
+	let key = '';
+	for (const line of text.split(/\r?\n/)) {
+		const item = /^\s+-\s+(.*)$/.exec(line);
+		if (item && key) {
+			const list = Array.isArray(data[key]) ? data[key] as unknown[] : [];
+			list.push(scalar(item[1] ?? ''));
+			data[key] = list;
+			continue;
+		}
+		const pair = /^([^:\s][^:]*):(.*)$/.exec(line);
+		if (!pair) continue;
+		key = pair[1] ?? '';
+		data[key] = (pair[2] ?? '').trim() === '' ? null : scalar(pair[2] ?? '');
+	}
+	return data;
+}
 export class ItemView {}
 export class BasesView {
 	private loaded = false;

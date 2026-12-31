@@ -8,6 +8,7 @@
  */
 
 import { domInstanceOf } from './dom';
+import { parseLogBullet } from './schedule';
 
 /**
  * Older builds wrapped the digest in markers. Both forms are stripped on
@@ -82,29 +83,32 @@ export interface DigestWriteOptions {
  * outer callout. The daypart table and the dated bullets stay inside the
  * nested Attempt Log. A flat 1.2.11 quote-plus-log is wrapped on rewrite.
  * Marker regions are stripped. Null when the note has no Attempt Log.
+ * Only what the plugin wrote is replaced: the box title, its voice lines, and
+ * the day table. Every other line stays, in order, as it was typed.
  */
 export function upsertAttemptDigest(markdown: string, parts: DigestNoteParts, options?: DigestWriteOptions): string | null {
 	const newline = markdown.includes('\r\n') ? '\r\n' : '\n';
 	const lines = removeDigestRegions(markdown.split(/\r?\n/));
-	const logIndex = lines.findIndex((line) => ATTEMPT_LOG_CALLOUT.test(line));
-	if (logIndex < 0) return null;
-	const start = suggestionsRegionStart(lines, logIndex);
-	const end = calloutEnd(lines, start);
-	const logAt = lines.findIndex((line, index) => index >= start && index < end && ATTEMPT_LOG_CALLOUT.test(line));
+	const logAt = lines.findIndex((line) => ATTEMPT_LOG_CALLOUT.test(line));
 	if (logAt < 0) return null;
+	const header = lines[logAt] ?? '';
+	const start = suggestionsRegionStart(lines, logAt);
+	const end = quoteEnd(lines, logAt);
 	const before = lines.slice(0, start);
 	while (before.length > 0 && (before[before.length - 1] ?? '').trim() === '') before.pop();
 	const rest = lines.slice(end);
 	const suggestionFold = isReturnSuggestionsLine(lines[start] ?? '') ? foldMark(lines[start] ?? '') : '';
-	const logFold = options?.collapse ? '-' : foldMark(lines[logAt] ?? '');
+	const logFold = options?.collapse ? '-' : foldMark(header);
+	const depth = quoteDepth(header);
 	const block = buildSuggestionsBlock({
 		type: sanitizeSuggestionType(options?.suggestionType),
 		suggestionFold,
 		logFold,
-		logTitle: /Attempt Log/i.test(lines[logAt] ?? '') ? 'Attempt Log' : 'Log',
+		logTitle: /Attempt Log/i.test(header) ? 'Attempt Log' : 'Log',
 		sentences: quoteLines(parts),
+		above: ownLines(lines.slice(start, logAt), true).map((line) => line.trim() === '' ? '>' : line),
 		table: parts.table,
-		bullets: extractBullets(lines.slice(logAt + 1, end)),
+		entries: ownLines(lines.slice(logAt + 1, end), false).map((line) => nestLogLine(line, depth)),
 	});
 	const lead = before.length > 0 ? [''] : [];
 	return [...before, ...lead, ...block, ...rest].join(newline);
@@ -220,14 +224,24 @@ function quoteLines(parts: DigestNoteParts): string[] {
 	return lines.filter((line) => line.trim().length > 0).map((line) => `> ${line}`);
 }
 
+const DAY_WORD = '(?:Sun|Mon|Tues?|Wed(?:nes)?|Thu(?:rs)?|Fri|Sat(?:ur)?)(?:day)?';
+const PART_WORD = '(?:(?:early|late)[ -])?(?:morning|afternoon|evening|mor|aft|eve)';
+/** A bucket name, then nothing but days, dayparts, counts, and punctuation. `Try calling first` is a person's. */
+const VOICE_LINE = new RegExp(`^\\**(?:Avoid|Try|Unsure|Untried)\\b(?:[\\s\\d*·,/().:—–-]|\\b(?:${DAY_WORD}|${PART_WORD})\\b)*$`, 'i');
+
 function isSuggesterText(text: string): boolean {
 	const body = text.replace(/^[-*]\s+/, '').trim();
-	return /^(?:Avoid|Try|Unsure|Untried)\b/.test(body) || body === 'No May-go-out days';
+	return VOICE_LINE.test(body) || body === 'No May-go-out days' || body === '**Avoid** Nothing stands out';
+}
+
+/** A line's text without its quote marks. */
+function unquoted(line: string): string {
+	return line.replace(/^(?:>\s*)+/, '').trim();
 }
 
 function isVoiceQuoteLine(line: string): boolean {
 	if (!/^>/.test(line) || /\[!/.test(line)) return false;
-	return isSuggesterText(line.replace(/^(?:>\s*)+/, '').trim());
+	return isSuggesterText(unquoted(line));
 }
 
 export function isReturnSuggestionsLine(line: string): boolean {
@@ -236,6 +250,11 @@ export function isReturnSuggestionsLine(line: string): boolean {
 
 function suggestionsRegionStart(lines: readonly string[], logIndex: number): number {
 	let index = logIndex;
+	if (quoteDepth(lines[logIndex] ?? '') > 1) {
+		for (let at = logIndex - 1; at >= 0 && /^>/.test(lines[at] ?? ''); at -= 1) {
+			if (isReturnSuggestionsLine(lines[at] ?? '')) return at;
+		}
+	}
 	while (index > 0) {
 		const prev = lines[index - 1] ?? '';
 		if (prev.trim() === '') {
@@ -260,9 +279,92 @@ function isDigestFurniture(line: string): boolean {
 	if (!/^>/.test(line)) return false;
 	if (isReturnSuggestionsLine(line) || ATTEMPT_LOG_CALLOUT.test(line) || isVoiceQuoteLine(line)) return false;
 	if (isDigestStartLine(line) || isDigestEndLine(line)) return true;
-	const text = line.replace(/^(?:>\s*)+/, '').trim();
-	if (text === '') return true;
-	return text.startsWith('|') && text.endsWith('|');
+	const text = unquoted(line);
+	return text === '' || isDayTableHead(text) || isTableRule(text) || isDayTableRow(text);
+}
+
+const DAY_CELL = new RegExp(`^${DAY_WORD}$`, 'i');
+const PART_CELL = new RegExp(`^${PART_WORD}$`, 'i');
+
+/** The cells of `| a | b |`, or null when the text is not a table row. */
+function tableCells(text: string): string[] | null {
+	if (text.length < 2 || !text.startsWith('|') || !text.endsWith('|')) return null;
+	return text.slice(1, -1).split('|').map((cell) => cell.trim());
+}
+
+/** `| | Mor | Aft | Eve |` or `| | Sun | Mon |`. A person's own table has other headings. */
+function isDayTableHead(text: string): boolean {
+	const [corner, ...names] = tableCells(text) ?? ['-'];
+	return corner === '' && names.length > 0
+		&& (names.every((name) => DAY_CELL.test(name)) || names.every((name) => PART_CELL.test(name)));
+}
+
+function isTableRule(text: string): boolean {
+	return tableCells(text)?.every((cell) => /^:?-+:?$/.test(cell)) ?? false;
+}
+
+/** `| Tue | 0/0 | 1/2 | — |`. A row somebody wrote in does not match, and is kept. */
+function isDayTableRow(text: string): boolean {
+	const [name, ...counts] = tableCells(text) ?? [''];
+	return (DAY_CELL.test(name ?? '') || PART_CELL.test(name ?? ''))
+		&& counts.length > 0 && counts.every((cell) => /^(?:\d+\/\d+|[—–-])$/.test(cell));
+}
+
+/** Which lines sit in a closed code fence. An open one does not count, or it would hide the rest of the Log. */
+function fencedLines(lines: readonly string[]): boolean[] {
+	const inside = lines.map(() => false);
+	for (let index = 0; index < lines.length; index += 1) {
+		const mark = /^(`{3,}|~{3,})/.exec(unquoted(lines[index] ?? ''))?.[1];
+		if (!mark) continue;
+		const close = lines.findIndex((line, at) => {
+			const text = unquoted(line);
+			return at > index && text.length >= mark.length && text === (mark[0] ?? '').repeat(text.length);
+		});
+		if (close < 0) continue;
+		inside.fill(true, index, close + 1);
+		index = close;
+	}
+	return inside;
+}
+
+/**
+ * The lines a person wrote, and the visit entries, as they are in the note. Left
+ * out: the day table with the blank line under it, blank lines at either end,
+ * and with `box`, the Return Suggestions title and voice.
+ */
+function ownLines(lines: readonly string[], box: boolean): string[] {
+	const fenced = fencedLines(lines);
+	const own: string[] = [];
+	for (let index = 0; index < lines.length; index += 1) {
+		const line = lines[index] ?? '';
+		if (fenced[index]) {
+			own.push(line);
+			continue;
+		}
+		if (box && (isReturnSuggestionsLine(line) || isVoiceQuoteLine(line))) continue;
+		if (!isDayTableHead(unquoted(line)) || !isTableRule(unquoted(lines[index + 1] ?? ''))) {
+			own.push(line);
+			continue;
+		}
+		index += 2;
+		for (; unquoted(lines[index] ?? '').startsWith('|'); index += 1) {
+			if (!isDayTableRow(unquoted(lines[index] ?? ''))) own.push(lines[index] ?? '');
+		}
+		if (index >= lines.length || unquoted(lines[index] ?? '') !== '') index -= 1;
+	}
+	while (own.length > 0 && unquoted(own[0] ?? '') === '') own.shift();
+	while (own.length > 0 && unquoted(own[own.length - 1] ?? '') === '') own.pop();
+	return own;
+}
+
+/** The Log sits two quote marks deep. A line already there is not touched. */
+function nestLogLine(line: string, depth: number): string {
+	if (quoteDepth(line) < 2 && parseLogBullet(line)) return `> >- ${unquoted(line).replace(/^[-*]\s+/, '')}`;
+	if (depth > 2) return line.replace(new RegExp(`^(?:>[\\t ]*){0,${depth - 2}}(?=>)`), '');
+	if (depth === 2) return line;
+	const bullet = /^> ?- (.*)$/.exec(line);
+	if (bullet) return `> >- ${bullet[1] ?? ''}`;
+	return line.trim() === '>' ? '> >' : `> ${line}`;
 }
 
 function foldMark(line: string): '' | '+' | '-' {
@@ -285,77 +387,59 @@ function sanitizeSuggestionType(value: string | undefined): string {
 	return /^[a-z0-9-]+$/.test(text) ? text : 'example';
 }
 
-function extractBullets(lines: readonly string[]): string[] {
-	const bullets: string[] = [];
-	for (const line of lines) {
-		const text = line.replace(/^(?:>\s*)+/, '').trim();
-		const match = /^[-*]\s+(.+)$/.exec(text);
-		if (match?.[1]) bullets.push(match[1].trim());
-	}
-	return bullets;
-}
-
 function buildSuggestionsBlock(args: {
 	type: string;
 	suggestionFold: '' | '+' | '-';
 	logFold: '' | '+' | '-';
 	logTitle?: 'Log' | 'Attempt Log';
 	sentences: readonly string[];
+	/** A person's lines in the box, above the Log. */
+	above: readonly string[];
 	table: string;
-	bullets: readonly string[];
+	/** Visit entries, and a person's lines among them. */
+	entries: readonly string[];
 }): string[] {
 	const lines = [`> [!${args.type}]${args.suggestionFold} Return Suggestions`, ...args.sentences];
+	if (args.above.length > 0) lines.push(...(args.sentences.length > 0 ? ['>'] : []), ...args.above);
 	lines.push('>');
 	lines.push(`> > [!note]${args.logFold} ${args.logTitle ?? 'Log'}`);
 	lines.push('> >');
 	const table = args.table.split('\n').map((row) => row.trim()).filter((row) => row.length > 0).map((row) => `> >${row}`);
 	lines.push(...table);
-	if (table.length > 0 && args.bullets.length > 0) lines.push('> >');
-	for (const bullet of args.bullets) lines.push(`> >- ${bullet}`);
+	if (table.length > 0 && args.entries.length > 0) lines.push('> >');
+	lines.push(...args.entries);
 	return lines;
 }
 
+/** Drops the old markers and the digest between them. A line somebody typed in between stays, and so does everything after a marker that was never closed. */
 function removeDigestRegions(lines: readonly string[]): string[] {
 	const next: string[] = [];
-	let skipping = false;
-	for (const line of lines) {
-		if (!skipping && isDigestStartLine(line)) {
-			skipping = !isDigestEndLine(line);
+	for (let index = 0; index < lines.length; index += 1) {
+		const line = lines[index] ?? '';
+		if (!isDigestStartLine(line)) {
+			if (!isDigestEndLine(line)) next.push(line);
 			continue;
 		}
-		if (skipping) {
-			if (isDigestEndLine(line)) skipping = false;
-			continue;
-		}
-		next.push(line);
+		if (isDigestEndLine(line)) continue;
+		const end = lines.findIndex((other, at) => at > index && isDigestEndLine(other));
+		if (end < 0) continue;
+		next.push(...lines.slice(index + 1, end).filter((other) => !isOldDigestLine(other)));
+		index = end;
 	}
 	return next;
 }
 
-function calloutEnd(lines: readonly string[], start: number): number {
+function isOldDigestLine(line: string): boolean {
+	const text = unquoted(line);
+	return text === '' || isSuggesterText(text) || /^(?:Avoid|Try|Unsure|Untried|Strongest|Also)(?::| ·)/.test(text)
+		|| isDayTableHead(text) || isTableRule(text) || isDayTableRow(text)
+		|| /^(?:[-*]\s+)?.*\d{4} — (?:Home|Not home)$/.test(text);
+}
+
+/** The first line after the quote that `start` is in. */
+function quoteEnd(lines: readonly string[], start: number): number {
 	let end = start + 1;
-	while (end < lines.length) {
-		const line = lines[end] ?? '';
-		if (/^>/.test(line)) {
-			end += 1;
-			continue;
-		}
-		if (line.trim() === '') {
-			let next = end + 1;
-			while (next < lines.length && (lines[next] ?? '').trim() === '') next += 1;
-			const following = lines[next] ?? '';
-			if (
-				isReturnSuggestionsLine(following)
-				|| ATTEMPT_LOG_CALLOUT.test(following)
-				|| isVoiceQuoteLine(following)
-				|| isDigestFurniture(following)
-			) {
-				end = next;
-				continue;
-			}
-		}
-		break;
-	}
+	while (end < lines.length && /^>/.test(lines[end] ?? '')) end += 1;
 	return end;
 }
 

@@ -240,6 +240,8 @@ export function refreshHomeStampAges(body: string, today: Date): string {
 	return joined;
 }
 
+/** A visit heading or a Log entry starts with its stamp. The same words inside a sentence are a person's. */
+const STAMP_LEAD = /^(?:>[\t ]*)*(?:#{2,6}|[-*])[\t ]+(?:\*\*)?/;
 const DATED_STAMP = /(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat),?\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\s+[—–-]\s+[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}/gi;
 
 /**
@@ -276,7 +278,10 @@ export function restoreExactVisitClocks(markdown: string, frontmatter?: Record<s
 	let next = markdown;
 	for (const [rounded, exact] of replacements) {
 		if (!exact || !next.includes(rounded)) continue;
-		next = next.replaceAll(rounded, exact);
+		next = next.split('\n').map((line) => {
+			const lead = STAMP_LEAD.exec(line)?.[0] ?? '';
+			return lead && line.startsWith(rounded, lead.length) ? `${lead}${exact}${line.slice(lead.length + rounded.length)}` : line;
+		}).join('\n');
 	}
 	return next;
 }
@@ -463,8 +468,13 @@ function migrateHeadingToCallout(lines: string[], start: number): string[] {
 	return [...lines.slice(0, start), ...callout, ...lines.slice(end)];
 }
 
+/** Drops the blank lines at the end. Spaces that end the last line stay. */
+function withoutEndBlanks(text: string): string {
+	return text.trim() === '' ? '' : text.replace(/\r?\n\s*$/, '');
+}
+
 export function ensureAttemptLog(body: string): string {
-	const normalized = body.replace(/\s*$/, '');
+	const normalized = withoutEndBlanks(body);
 	const lines = normalized.split('\n');
 	const found = findAttemptLog(lines);
 	if (!found) {
@@ -525,7 +535,20 @@ export function appendShareToFirstStamp(body: string, share: VisitShare): string
 	return lines.join('\n');
 }
 
-export function appendLogLine(body: string, line: string): string {
+/**
+ * Where the Log's own lines stop. Text in the Return Suggestions box under a
+ * nested Log is one quote mark shallower, after a blank line.
+ */
+function logLinesEnd(lines: readonly string[], start: number, end: number): number {
+	const depth = quoteDepth(lines[start] ?? '');
+	let last = end;
+	while (last > start + 1 && quoteDepth(lines[last - 1] ?? '') < depth) last -= 1;
+	while (last < end && !/^(?:>\s*)+$/.test(lines[last] ?? '')) last += 1;
+	return lines.slice(last, end).some((line) => !/^(?:>\s*)+$/.test(line)) ? last : end;
+}
+
+/** `under` goes below the new entry as written. */
+export function appendLogLine(body: string, line: string, under: readonly string[] = []): string {
 	let lines = body.split('\n');
 	let found = findAttemptLog(lines);
 	if (!found) return body;
@@ -534,7 +557,7 @@ export function appendLogLine(body: string, line: string): string {
 		found = findAttemptLog(lines);
 		if (!found || found.kind !== 'callout') return body;
 	}
-	const end = sectionEnd(lines, found.index, 'callout');
+	const end = logLinesEnd(lines, found.index, sectionEnd(lines, found.index, 'callout'));
 	const section = lines.slice(found.index, end);
 	while (section.length > 1 && /^>\s*$/.test(section[section.length - 1] ?? '')) section.pop();
 	while (section.length > 0 && section[section.length - 1] === '') section.pop();
@@ -542,10 +565,10 @@ export function appendLogLine(body: string, line: string): string {
 	if (section.length > 1 && /^(?:>\s*)+\|/.test(section[section.length - 1] ?? '')) {
 		section.push(depth >= 2 ? '> >' : '>');
 	}
-	section.push(formatLogBullet(section[0] ?? '', line));
+	section.push(formatLogBullet(section[0] ?? '', line), ...under);
 	const rest = lines.slice(end);
-	const gap = rest.length > 0 && rest[0] !== '' ? [''] : [];
-	return [...lines.slice(0, found.index), ...section, ...gap, ...rest].join('\n').replace(/\s*$/, '') + '\n';
+	const gap = rest.length > 0 && rest[0] !== '' && !rest[0]?.startsWith('>') ? [''] : [];
+	return `${withoutEndBlanks([...lines.slice(0, found.index), ...section, ...gap, ...rest].join('\n'))}\n`;
 }
 
 function quoteDepth(line: string): number {

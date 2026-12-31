@@ -168,6 +168,8 @@ export interface InsertVisitOptions {
 	notesProperty?: string | null;
 	/** Lines kept under the stamp on an edit. The first line is replaced by the new stamp. */
 	notesBlock?: readonly string[];
+	/** Lines written under the Log entry. They go under the new one. */
+	entryLines?: readonly string[];
 }
 
 /**
@@ -238,9 +240,9 @@ export function insertVisit(body: string, facts: VisitFacts, options: InsertVisi
 		}
 	}
 	if (region && laterBullet >= 0) {
-		next = [...lines.slice(0, laterBullet), formatLogBullet(region.header, text), ...lines.slice(laterBullet)].join('\n');
+		next = [...lines.slice(0, laterBullet), formatLogBullet(region.header, text), ...(options.entryLines ?? []), ...lines.slice(laterBullet)].join('\n');
 	} else {
-		next = appendLogLine(next, `> - ${text}`);
+		next = appendLogLine(next, `> - ${text}`, options.entryLines);
 	}
 	next = refreshHomeStampAges(next, options.now ?? new Date());
 	next = ensureVisitNotesHeading(next);
@@ -257,16 +259,32 @@ function replaceInsertedBlock(body: string, heading: string, field: string, bloc
 	return body;
 }
 
+/** The end (exclusive) of the lines indented under a Log entry in the callout. */
+function entryEnd(lines: readonly string[], bulletLine: number): number {
+	const marks = /^(?:>[\t ]*)*>/.exec(lines[bulletLine] ?? '')?.[0].replace(/[^>]/g, '').length ?? 0;
+	const under = new RegExp(`^(?:>[ ]?){${marks - 1}}>(?: {3,}|[ ]?\\t)[\\t ]*\\S`);
+	let end = bulletLine + 1;
+	while (marks > 0 && under.test(lines[end] ?? '')) end += 1;
+	return end;
+}
+
 /**
  * Move or change one visit. A Home that stays a Home keeps its notes box and
- * what was written under the stamp.
+ * what was written under the stamp. Lines indented under the Log entry go with it.
  */
 export function editVisit(body: string, entry: VisitEntry, facts: VisitFacts, now: Date = new Date()): string {
 	const keep = entry.home && facts.home;
 	const notesBlock = keep ? visitNotesBlock(body, entry) : [];
-	const removed = removeVisit(body, entry);
+	const lines = body.split('\n');
+	const from = entry.bulletLine == null ? 0 : entry.bulletLine + 1;
+	const to = entry.bulletLine == null ? 0 : entryEnd(lines, entry.bulletLine);
+	const entryLines = lines.slice(from, to);
+	const without = [...lines.slice(0, from), ...lines.slice(to)].join('\n');
+	const heading = entry.headingLine != null && entry.headingLine >= to ? entry.headingLine - entryLines.length : entry.headingLine;
+	const removed = removeVisit(without, { ...entry, headingLine: heading });
 	return insertVisit(removed, facts, {
 		now,
+		entryLines,
 		notesProperty: keep ? entry.notesProperty : null,
 		notesBlock,
 	});
