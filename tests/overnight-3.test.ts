@@ -135,10 +135,6 @@ describe('capsule follows the bars', () => {
 		assert.match(css, /body\.rv-iphone :is\(\.rv-map\.is-fullscreen, \.rv-locator-view\.is-map-fullscreen\) \.rv-map-bar \{\s*top: max\(env\(safe-area-inset-top, 0px\), 8px\);/);
 	});
 
-	it('fades the capsule with a blur and a scale, apart from the press', () => {
-		const css = readFileSync('styles.css', 'utf8');
-		assert.match(css, /\.rv-nav\.is-away button\.rv-nav-selector \{\s*opacity: 0;\s*scale: 1\.14;\s*filter: blur\(8px\);\s*visibility: hidden;/);
-	});
 
 	it('restores on unload', () => {
 		const main = readFileSync('src/main.ts', 'utf8');

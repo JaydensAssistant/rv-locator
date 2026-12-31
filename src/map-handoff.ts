@@ -1,4 +1,4 @@
-import { hostIsHidden } from './hub-cover';
+import { hostIsHidden } from './hub-surface';
 
 /** Fixed holder that keeps a map on screen while its view is swapped. */
 export const MAP_PARK_CLASS = 'rv-map-park';
@@ -19,20 +19,6 @@ export function mapStayForOpen(current: MapStay, destination: 'hub' | 'note' | '
 	return { hubMapOpen: false, noteMapOpen: true };
 }
 
-/** The map that is still in a live view, not the one already parked or inside the hub cover. */
-export function visibleMapNode(doc: Document): HTMLElement | null {
-	const nodes = doc.querySelectorAll('.rv-note-map, .rv-hub-map');
-	for (let index = 0; index < nodes.length; index += 1) {
-		const node = nodes[index];
-		if (!(node instanceof HTMLElement)) continue;
-		if (node.classList.contains('rv-map-spacer')) continue;
-		if (node.closest('.rv-hub-swap-cover')) continue;
-		if (hostIsHidden(node)) continue;
-		return node;
-	}
-	return null;
-}
-
 /**
  * The hub stage the user is looking at. A hidden markdown mode also has cards,
  * and handing the map to that stage leaves the visible band as an empty spacer.
@@ -43,7 +29,7 @@ export function shownHubStage(doc: Document): HTMLElement | null {
 	let fallback: HTMLElement | null = null;
 	for (let index = 0; index < cards.length; index += 1) {
 		const card = cards[index];
-		if (!(card instanceof HTMLElement) || card.closest('.rv-hub-swap-cover')) continue;
+		if (!(card instanceof HTMLElement)) continue;
 		const stage = card.closest('.rv-locator-stage');
 		if (!(stage instanceof HTMLElement) || hostIsHidden(stage)) continue;
 		if (!fallback) fallback = stage;
@@ -54,35 +40,12 @@ export function shownHubStage(doc: Document): HTMLElement | null {
 	const spacers = doc.querySelectorAll('.rv-map-spacer');
 	for (let index = 0; index < spacers.length; index += 1) {
 		const spacer = spacers[index];
-		if (!(spacer instanceof HTMLElement) || spacer.closest('.rv-hub-swap-cover')) continue;
+		if (!(spacer instanceof HTMLElement)) continue;
 		if (hostIsHidden(spacer)) continue;
 		const stage = spacer.closest('.rv-locator-stage');
 		if (stage instanceof HTMLElement) return stage;
 	}
 	return null;
-}
-
-/** The painted map the cover or the park is showing. A spacer is not a map. */
-export function paintedHandoffMap(doc: Document): HTMLElement | null {
-	const nodes = doc.querySelectorAll('.rv-hub-swap-cover .rv-hub-map, .rv-hub-swap-cover .rv-note-map, .rv-map-park .rv-hub-map, .rv-map-park .rv-note-map');
-	let fallback: HTMLElement | null = null;
-	for (let index = 0; index < nodes.length; index += 1) {
-		const node = nodes[index];
-		if (!(node instanceof HTMLElement) || node.classList.contains('rv-map-spacer')) continue;
-		if (!fallback) fallback = node;
-		if (node.querySelector('.rv-map-stage')) return node;
-	}
-	return fallback;
-}
-
-/** Drop the blank reservation and put the painted map in the stage the user sees. */
-export function placeHandedMap(map: HTMLElement, stage: HTMLElement): void {
-	map.classList.remove('rv-note-map', 'rv-map-spacer');
-	map.classList.add('rv-hub-map');
-	const spacers = stage.querySelectorAll(':scope > .rv-map-spacer');
-	for (let index = 0; index < spacers.length; index += 1) spacers[index]?.remove();
-	stage.appendChild(map);
-	seatMapGrip(stage, map);
 }
 
 function isMapGrip(node: Element | null): node is HTMLElement {
@@ -183,7 +146,7 @@ export function ensureHubMapHandle(stage: HTMLElement): HTMLElement {
 }
 
 /**
- * Keep the band the cover just showed. A percent height on the live stage
+ * Keep the band that was on screen. A percent height on the live stage
  * collapses, and the band is then only the theme background.
  */
 export function lockHandedMapBand(map: HTMLElement, heightPx: number): void {
@@ -206,26 +169,8 @@ export function lockHandedMapBand(map: HTMLElement, heightPx: number): void {
 	map.style.setProperty('flex', `0 0 ${px}`, 'important');
 }
 
-/** The live hub has to be a map hub before the cover leaves, or the moved node stays `display: none`. */
-export function markHandedMapHost(stage: HTMLElement): void {
-	const view = stage.closest('.rv-locator-glancable') ?? stage.closest('.rv-locator-view');
-	if (!(view instanceof HTMLElement)) return;
-	view.classList.add('is-hub-map');
-	const body = stage.ownerDocument?.body;
-	const phone = body?.classList.contains('is-phone') === true || body?.classList.contains('is-mobile') === true;
-	if (phone || view.classList.contains('is-stacked')) view.classList.add('is-stacked');
-}
-
-/** True when an ancestor would hide the map: opacity 0, display none, or the cover hold. */
+/** True when an ancestor would hide the map: opacity 0 or display none. */
 export function mapAncestorHidden(node: HTMLElement): boolean {
-	const held = node.closest?.('.is-rv-cover-held');
-	if (held instanceof HTMLElement && held !== node && !node.closest('.rv-hub-swap-cover')) {
-		const map = node.classList.contains('rv-hub-map') || node.classList.contains('rv-note-map')
-			? node
-			: node.closest('.rv-hub-map, .rv-note-map');
-		const onLeaf = map instanceof HTMLElement && map.parentElement === held;
-		if (!onLeaf) return true;
-	}
 	if (node.style?.display === 'none' || node.style?.opacity === '0') return true;
 	if (node.classList?.contains('is-hidden') === true) return true;
 	if (typeof node.hasAttribute === 'function' && node.hasAttribute('hidden')) return true;

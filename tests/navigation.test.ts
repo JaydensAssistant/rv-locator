@@ -37,12 +37,13 @@ class FakeMenu {
 
 type Bar = { createNewMenu: (...args: unknown[]) => unknown } & Record<string, unknown>;
 
-function setup(navbar: unknown, options: { ios?: boolean; on?: boolean } = {}) {
+function setup(navbar: unknown, options: { ios?: boolean; on?: boolean; chrome?: unknown } = {}) {
 	const state = { on: options.on ?? true, created: 0 };
 	const hook = new PlusMenuHook({
 		ios: () => options.ios ?? true,
 		enabled: () => state.on,
 		navbar: () => navbar,
+		nativeChrome: () => options.chrome,
 		createNewRv: () => { state.created += 1; },
 	});
 	return { hook, state };
@@ -62,7 +63,7 @@ describe('plus menu hook', () => {
 		hook.sync();
 		assert.equal(hook.status().state, 'active');
 		const menu = bar.createNewMenu() as FakeMenu;
-		assert.deepEqual(menu.items.map((item) => [item.title, item.icon, item.section]), [['Return visit', 'user-plus', 'rv-locator']]);
+		assert.deepEqual(menu.items.map((item) => [item.title, item.icon]), [['Return visit', 'user-plus']]);
 		menu.items[0]?.click();
 		assert.equal(state.created, 1);
 	});
@@ -206,6 +207,16 @@ describe('plus menu hook', () => {
 		hook.destroy();
 		assert.equal(refreshed, 2);
 	});
+
+	it('finds the refresh method where Obsidian 1.16 keeps it', () => {
+		let refreshed = 0;
+		const chrome = { isShown: () => true, menus: { refreshBarMenus: () => { refreshed += 1; } } };
+		const { hook } = setup(inheritedBar(), { chrome });
+		hook.sync();
+		assert.deepEqual([refreshed, hook.status().refreshers], [1, ['refreshBarMenus']]);
+		hook.destroy();
+		assert.equal(refreshed, 2);
+	});
 });
 
 describe('New has exactly one home', () => {
@@ -231,7 +242,7 @@ describe('New has exactly one home', () => {
 		let menu: unknown = undefined;
 		let changes = 0;
 		const bar = inheritedBar(() => menu);
-		const hook = new PlusMenuHook({ ios: () => true, enabled: () => true, navbar: () => bar, createNewRv: () => {}, changed: () => { changes += 1; } });
+		const hook = new PlusMenuHook({ ios: () => true, enabled: () => true, navbar: () => bar, nativeChrome: () => null, createNewRv: () => {}, changed: () => { changes += 1; } });
 		hook.sync();
 		bar.createNewMenu();
 		assert.equal(hook.offersCreate(), false);
@@ -589,11 +600,8 @@ describe('the iPhone navigation leaves the native row alone', () => {
 	it('is limited to iPhone, and never hides the native row or its +', () => {
 		const main = readFileSync('src/main.ts', 'utf8');
 		const css = readFileSync('styles.css', 'utf8');
-		const cover = readFileSync('src/hub-cover.ts', 'utf8');
 		assert.match(main, /Platform\.isIosApp && Platform\.isPhone/);
 		assert.match(main, /'rv-hide-mobile-nav', on && !this\.phoneNavOn\(\) &&/);
-		assert.match(css, /body\.rv-hub-swapping:not\(\.rv-phone-nav\) \.mobile-navbar/);
-		assert.match(cover, /if \(!body\.classList\.contains\('rv-phone-nav'\)\) body\.classList\.add\('rv-hide-mobile-nav'\)/);
 		assert.match(css, /body\.rv-phone-nav \.rv-bar-shell:not\(\.is-sort-open, \.is-search-open\) \{\s*display: none;/);
 		assert.match(css, /prefers-reduced-motion: reduce/);
 	});
@@ -612,22 +620,24 @@ describe('iPhone glass', () => {
 		for (const name of ['\\t-webkit-backdrop-filter', '\\tbackdrop-filter']) assert.match(body, new RegExp(`${name}: blur\\(${blur}px\\) saturate\\(${saturate}%\\);`));
 	};
 
-	it('uses fill E in dark mode and A in light mode for the capsule, tray, and strip, and compares A, B, and C on the map', () => {
-		assert.match(css, /--rv-glass-a: rgba\(38, 38, 38, 0\.74\);\s*--rv-glass-b: rgba\(47, 47, 47, 0\.6\);\s*--rv-glass-c: rgba\(56, 56, 56, 0\.5\);\s*--rv-glass-e: rgba\(60, 60, 60, 0\.49\);\s*--rv-glass-nav: var\(--rv-glass-e\);/);
+	it('gives the capsule, tray, strip, and every map button the same glass: E in dark mode, A in light mode', () => {
+		assert.match(css, /--rv-glass-a: rgba\(38, 38, 38, 0\.74\);\s*--rv-glass-e: rgba\(60, 60, 60, 0\.49\);\s*--rv-glass-nav: var\(--rv-glass-e\);/);
 		const shared = /([^}]*)\{(\s*background: var\(--rv-glass-nav\);[^}]*)\}/.exec(css);
 		for (const part of ['.rv-map-bar button', 'button.rv-nav-selector', '.rv-nav-tray', '.rv-bar-shell']) assert.ok(shared?.[1]?.includes(part), part);
 		fill(shared?.[2] ?? '', 'nav', 17, 180);
 		assert.match(css, /body\.theme-light\.rv-iphone \{\s*--rv-glass-nav: var\(--rv-glass-a\);/);
-		const light = /(body\.theme-light\.rv-iphone \.rv-nav button\.rv-nav-selector,[^{]*)\{([^}]*)\}/.exec(css);
-		assert.ok(light?.[1]?.includes('.rv-nav-tray') && light[1].includes('.rv-bar-shell') && !light[1].includes('.rv-map-bar'));
+		const light = /(body\.theme-light\.rv-iphone \.rv-map-bar button,[^{]*)\{([^}]*)\}/.exec(css);
+		for (const part of ['.rv-map-bar button', '.rv-nav-selector', '.rv-nav-tray', '.rv-bar-shell']) assert.ok(light?.[1]?.includes(part), part);
 		assert.match(light?.[2] ?? '', /\tbackdrop-filter: blur\(20px\) saturate\(140%\);/);
-		fill(rule('.rv-map-bar button.rv-glass-a'), 'a', 20, 140);
-		fill(rule('.rv-map-bar button.rv-glass-b'), 'b', 16, 180);
-		fill(rule('.rv-map-bar button.rv-glass-c'), 'c', 12, 180);
-		const map = readFileSync('src/map-view.ts', 'utf8');
-		assert.deepEqual([...map.matchAll(/cls: '[^']*rv-glass-([abc])'/g)].map((hit) => hit[1]), ['a', 'b', 'c', 'b'], 'top to bottom');
+		for (const file of ['styles.css', 'src/map-view.ts']) assert.doesNotMatch(readFileSync(file, 'utf8'), /rv-glass-[bc]\b|button\.rv-glass-/, file);
 		const solid = css.slice(css.lastIndexOf('@media (prefers-reduced-transparency: reduce)'));
-		for (const token of ['a', 'b', 'c', 'e']) assert.match(solid, new RegExp(`--rv-glass-${token}: rgb\\(50, 50, 53\\);`));
+		for (const token of ['a', 'e']) assert.match(solid, new RegExp(`--rv-glass-${token}: rgb\\(50, 50, 53\\);`));
+	});
+
+	it('keeps the map stack 12px from the screen edge, split and full screen', () => {
+		assert.match(css, /--rv-map-stack-gap: 12px;/);
+		const rights = [...css.matchAll(/body\.rv-iphone[^{}]*\.rv-map-bar \{([^}]*)\}/g)].map((hit) => /right: ([^;]*);/.exec(hit[1] ?? '')?.[1]).filter(Boolean);
+		assert.deepEqual(rights, Array(2).fill('calc(env(safe-area-inset-right, 0px) + var(--rv-map-stack-gap))'));
 	});
 
 	it('has a rim on every glass control, brightest on top for the map buttons', () => {
@@ -655,7 +665,7 @@ describe('iPhone glass', () => {
 		assert.match(rule('is-shrinking'), /--rv-nav-move: 180ms;\s*--rv-nav-fade: 100ms;/);
 		assert.doesNotMatch(rule('is-shrinking'), /wait/);
 		assert.match(rule('is-growing'), /--rv-nav-move: 300ms;\s*--rv-nav-wait: 60ms;\s*--rv-nav-fade: 100ms;\s*--rv-nav-fade-wait: 260ms;/);
-		assert.match(css, /transition-duration: 160ms, 160ms, var\(--rv-nav-move\), var\(--rv-nav-move\), 200ms, 300ms, 300ms, 0s;/);
+		assert.match(css, /transition-duration: 160ms, 160ms, var\(--rv-nav-move\), var\(--rv-nav-move\);/);
 	});
 
 	it('grows under a finger, and holds still with Reduce Motion', () => {
@@ -725,7 +735,7 @@ describe('the map behind the iPhone navigation', () => {
 	it('keeps the credit clear of the row, contains a drag, and is wired only for the iPhone navigation', () => {
 		const css = readFileSync('styles.css', 'utf8');
 		const main = readFileSync('src/main.ts', 'utf8');
-		assert.match(css, /body\.rv-phone-nav :is\(\.rv-map-shell,[^{]*:is\(\.rv-map-credit, \.rv-map-scale\) \{\s*bottom: 13px;/);
+		assert.match(css, /body\.rv-phone-nav :is\(\.rv-map-shell,[^{]*:is\(\.rv-map-credit, \.rv-map-scale\) \{\s*bottom: 8\.4px;/);
 		assert.match(css, /body\.rv-phone-nav\.rv-map-open :is\(\.rv-locator-scroll, \.workspace-leaf-content\.is-note-map > \.view-content\) \{\s*overscroll-behavior: contain;/);
 		assert.match(main, /const under = this\.phoneNavOn\(\) && !this\.hubMapFullscreen \? NAV_BAND_PX : 0;/);
 	});
@@ -830,8 +840,6 @@ describe('return visit entry points and phone map buttons', () => {
 		const main = readFileSync('src/main.ts', 'utf8');
 		assert.match(main, /toggleClass\('rv-iphone', on && Platform\.isIosApp && Platform\.isPhone\)/);
 		assert.match(css, /body\.rv-iphone \.rv-map-bar button,[^{]*\{[^}]*backdrop-filter: blur\(17px\) saturate\(180%\)/);
-		assert.equal(css.match(/button\.rv-glass-[abc] \{/g)?.length, 3);
-		assert.equal(css.match(/^body\.rv-iphone \.rv-map-bar button\.rv-glass-[abc] \{/gm)?.length, 3);
 		assert.doesNotMatch(css, /body\.is-phone \.rv-map-bar/);
 		assert.match(css, /body\.is-phone:not\(\.rv-iphone\) \.rv-map-bar button,[^{]*\{[^}]*backdrop-filter: none !important;/);
 	});

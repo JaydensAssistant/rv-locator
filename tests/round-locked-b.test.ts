@@ -13,7 +13,6 @@ import { placeFilterParam } from '../src/home-base';
 import { holdMapHeight, pinHeldMapBand, seatMapGrip } from '../src/map-handoff';
 import { createMapShell, ensureMapSpacer, placeShellOver, shellBandPx, sizeMapSpacer, writeShellBand } from '../src/map-shell';
 import { BAR_MIN_PX, createBarShell, dispatchBarTab, ensureBarSpacer, paintBarEarth, paintBarLead, placeBarOver, type BarTabHost } from '../src/bar-shell';
-import { alignHubCover, holdLeafForHubPaint, releaseHubSwapCover } from '../src/hub-cover';
 import { applyVisitChangeFrontmatter, editVisit, listVisits, removeVisit, visitFacts, visitWhenFrom } from '../src/visit-editor';
 import { applyVisitBody, applyVisitFrontmatter, type VisitOutcome } from '../src/visit-log';
 import { readVisitControls } from '../src/visit-modals';
@@ -212,7 +211,6 @@ describe('RV-B62 the note map stays on the note, at the hub\'s pixel height', ()
 		assert.match(main, /leafHoldsHub\(content\)/);
 		assert.match(main, /this\.noteMapHost\(\) !== content/);
 		assert.match(main, /paintNoteMapBand\(content\)/);
-		assert.match(glanceSrc, /querySelector\('\.rv-hub-swap-cover'\)/);
 		assert.match(glanceSrc, /copyShellBand\(this\.root/);
 		assert.match(source('src/map-shell.ts'), /setProperty\('--rv-map-size', value\)/);
 		assert.match(source('src/map-shell.ts'), /setProperty\('--rv-note-map', value\)/);
@@ -586,22 +584,19 @@ describe('phone smoke after 0db3626', () => {
 		assert.ok(top + box.height <= 801 - 12);
 	});
 
-	it('stops the hub cover from taking taps and from offsetting a second card', () => {
+	it('drops a second card and keeps search inside the open list', () => {
 		const css = source('styles.css');
-		const cover = css.slice(css.indexOf('.workspace-leaf > .rv-hub-swap-cover {'), css.indexOf('.workspace-leaf > .rv-hub-swap-cover > .view-header'));
-		assert.match(cover, /pointer-events:\s*none !important/);
-		const snapshot = css.slice(css.indexOf('.rv-hub-snapshot-body {'), css.indexOf('.rv-hub-snapshot-body > .rv-locator-view'));
-		assert.match(snapshot, /padding-top:\s*var\(--rv-scroll-top, var\(--rv-hub-top\)\)/);
-		assert.doesNotMatch(snapshot, /padding-top:\s*env\(safe-area-inset-top/);
 		assert.match(source('src/glancable-view.ts'), /dropDuplicateCards/);
 		assert.match(css, /\.rv-closed-title \{[^}]*color:\s*var\(--text-faint\)/);
 		assert.match(css, /\.rv-closed-title \{[^}]*font-weight:\s*400/);
 		assert.match(css, /list-style-position:\s*inside !important/);
-		assert.match(css, /\.rv-qf-value\.is-overflow \.rv-qf-search-wrap/);
+		// G7: search belongs to the open list only.
+		assert.match(css, /\.rv-qf-value\.is-open \.rv-qf-search-wrap/);
+		assert.doesNotMatch(css, /\.rv-qf-value\.is-overflow/);
 		assert.match(css, /\.rv-qf-search-wrap,\s*\n\.rv-qf-search-wrap:focus-within \{[^}]*border:\s*0 !important/);
 		assert.match(css, /\.rv-qf-search-wrap,\s*\n\.rv-qf-search-wrap:focus-within \{[^}]*border-radius:\s*0 !important/);
 		assert.match(css, /\.rv-qf-search-wrap,\s*\n\.rv-qf-search-wrap:focus-within \{[^}]*box-shadow:\s*none !important/);
-		assert.match(css, /\.rv-qf-label \.rv-qf-plus,\s*\n\.rv-qf-label \.rv-qf-chevron \{[^}]*min-height:\s*28px !important/);
+		assert.doesNotMatch(css, /\.rv-qf-label \.rv-qf-(?:plus|chevron)/, 'neither is in the label, which sets the width of the column');
 		assert.match(source('src/glancable-view.ts'), /borderTopWidth/);
 		assert.match(source('src/note-chrome.ts'), /:scope > \.rv-qf-row/);
 		assert.match(source('src/app-bar.ts'), /const margin = 12/);
@@ -661,33 +656,6 @@ describe('phone smoke after d0b76ff', () => {
 		assert.doesNotMatch(next, /##### Sat, 10am — Sep 26, 2026/);
 		assert.match(next, /Kept note\./);
 		assert.match(source('src/visit-modals.ts'), /readVisitControls\(this\.contentEl/);
-	});
-
-	it('lines the cover card up with the live card and lets the tap through', () => {
-		const dom = new JSDOM('<!doctype html><body></body>');
-		globalThis.HTMLElement = dom.window.HTMLElement;
-		globalThis.Element = dom.window.Element;
-		const doc = dom.window.document;
-		const cover = doc.createElement('div');
-		cover.className = 'rv-hub-swap-cover';
-		const body = doc.createElement('div');
-		body.className = 'rv-hub-snapshot-body';
-		const coverCard = doc.createElement('div');
-		coverCard.className = 'rv-locator-card';
-		coverCard.setAttribute('data-rv-path', 'Red Lane.md');
-		coverCard.getBoundingClientRect = () => ({ top: 105, bottom: 180, left: 0, right: 0, width: 0, height: 75, x: 0, y: 105, toJSON() { return {}; } });
-		body.appendChild(coverCard);
-		cover.appendChild(body);
-		const live = doc.createElement('div');
-		live.className = 'rv-locator-card';
-		live.setAttribute('data-rv-path', 'Red Lane.md');
-		live.getBoundingClientRect = () => ({ top: 117, bottom: 192, left: 0, right: 0, width: 0, height: 75, x: 0, y: 117, toJSON() { return {}; } });
-		body.style.transform = 'translateY(12px)';
-		doc.body.append(cover, live);
-		alignHubCover(doc);
-		assert.equal(body.style.transform, '');
-		const css = source('styles.css');
-		assert.match(css, /\.workspace-leaf > \.rv-hub-swap-cover,\s*\n\.workspace-leaf > \.rv-hub-swap-cover \* \{[^}]*pointer-events:\s*auto !important/);
 	});
 
 	it('puts Return Suggestions bullets on the 12px content edge', () => {
@@ -805,19 +773,10 @@ describe('phone smoke after d0b76ff', () => {
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
-		assert.match(source('extras/templater-metabind/New RV.md'), /Met: "<% rv\.created %>"/);
 		assert.doesNotMatch(source('src/visit-editor.ts'), /syncMet|earliestNonFutureVisit/);
 		assert.doesNotMatch(source('src/main.ts'), /syncMet|Met becomes/);
 		assert.match(source('src/main.ts'), /Met is not changed\. Met With is not changed\./);
 		assert.match(source('src/note-chrome.ts'), /factDateRow\(content, 'home', 'Met', readProperty\(data, 'Met'\)\)/);
-	});
-
-	it('leaves the body Last Attempted line to the template', () => {
-		const template = source('extras/templater-metabind/New RV.md');
-		assert.match(template, /\*\*Last Attempted\*\*/);
-		assert.match(template, /INPUT\[dateTime:\["Last Attempted"\]\]/);
-		const src = ['src/visit-log.ts', 'src/visit-editor.ts', 'src/main.ts', 'src/note-chrome.ts'].map((file) => source(file)).join('\n');
-		assert.doesNotMatch(src, /\*\*Last Attempted\*\*/);
 	});
 });
 
@@ -876,41 +835,6 @@ describe('phone smoke of f78cc45', () => {
 		assert.doesNotMatch(park, /parkMapNode\(/);
 		assert.doesNotMatch(source('src/glancable-view.ts'), /pinHeldMapBand\(/);
 		assert.match(source('src/map-shell.ts'), /function writeShellBand/);
-	});
-
-	it('hides the live list while the hub cover is up and still lets a card take the tap', () => {
-		const dom = new JSDOM('<!doctype html><body></body>');
-		const win = dom.window;
-		globalThis.HTMLElement = win.HTMLElement;
-		globalThis.Element = win.Element;
-		globalThis.MutationObserver = win.MutationObserver;
-		const doc = win.document;
-		const leaf = doc.createElement('div');
-		leaf.className = 'workspace-leaf';
-		leaf.textContent = 'Return Visits';
-		leaf.getBoundingClientRect = () => ({ top: 0, bottom: 799, left: 0, right: 390, width: 390, height: 799, x: 0, y: 0, toJSON() { return {}; } });
-		const live = doc.createElement('div');
-		live.className = 'workspace-leaf-content';
-		const card = doc.createElement('button');
-		card.className = 'rv-locator-card';
-		card.textContent = 'Red Lane';
-		card.setAttribute('data-rv-path', 'People/Red Lane.md');
-		live.appendChild(card);
-		leaf.appendChild(live);
-		doc.body.appendChild(leaf);
-		holdLeafForHubPaint(leaf);
-		assert.equal(leaf.classList.contains('is-rv-cover-held'), true);
-		assert.ok(leaf.querySelector(':scope > .rv-hub-swap-cover'));
-		releaseHubSwapCover(doc);
-		assert.equal(leaf.classList.contains('is-rv-cover-held'), false);
-		assert.equal(leaf.querySelector('.rv-hub-swap-cover'), null);
-		const css = source('styles.css');
-		const selector = '.workspace-leaf.is-rv-cover-held > :not(.rv-hub-swap-cover)';
-		const rule = css.slice(css.indexOf(selector), css.indexOf('}', css.indexOf(selector)));
-		assert.match(rule, /opacity:\s*0 !important/);
-		assert.match(rule, /pointer-events:\s*none !important/);
-		assert.match(css, /\.workspace-leaf > \.rv-hub-swap-cover,\s*\n\.workspace-leaf > \.rv-hub-swap-cover \* \{[^}]*pointer-events:\s*auto !important/);
-		assert.doesNotMatch(css, /\.workspace-leaf > \.rv-hub-swap-cover \.rv-locator-card \* \{[^}]*pointer-events:\s*auto !important/);
 	});
 
 	it('keeps one stage in the shell when Obsidian detaches the leaf', () => {
@@ -1062,58 +986,6 @@ describe('phone smoke of f78cc45', () => {
 		assert.match(source('src/bar-shell.ts'), /bar\.style\.left/);
 		assert.doesNotMatch(source('src/bar-shell.ts').slice(source('src/bar-shell.ts').indexOf('export function placeBarOver')), /style\.height/);
 		assert.match(source('src/nearby-view.ts'), /ensureBarSpacer\(this\.sortEl\)/);
-	});
-
-	it('opens a cover card when the live list has no file link yet', () => {
-		const dom = new JSDOM('<!doctype html><body></body>');
-		const win = dom.window;
-		globalThis.HTMLElement = win.HTMLElement;
-		globalThis.Element = win.Element;
-		globalThis.MutationObserver = win.MutationObserver;
-		const doc = win.document;
-		const leaf = doc.createElement('div');
-		leaf.className = 'workspace-leaf';
-		leaf.textContent = 'Return Visits Hub';
-		leaf.getBoundingClientRect = () => ({ top: 0, bottom: 797, left: 0, right: 390, width: 390, height: 797, x: 0, y: 0, toJSON() { return {}; } });
-		let under = 0;
-		leaf.addEventListener('click', () => { under += 1; });
-		doc.body.appendChild(leaf);
-		let opened = '';
-		holdLeafForHubPaint(leaf, {
-			mount: (host) => {
-				const actions = doc.createElement('div');
-				actions.className = 'rv-locator-toolbar-actions';
-				actions.appendChild(doc.createElement('button'));
-				const yellow = doc.createElement('div');
-				yellow.className = 'rv-locator-card';
-				yellow.setAttribute('data-rv-path', 'People/Yellow Lane.md');
-				yellow.textContent = 'Yellow Lane';
-				const red = doc.createElement('div');
-				red.className = 'rv-locator-card';
-				red.setAttribute('data-rv-path', 'People/Red Lane.md');
-				red.textContent = 'Red Lane';
-				host.append(actions, yellow, red);
-				return () => {};
-			},
-			openCard: (path) => { opened = path; },
-		});
-		const liveCard = doc.createElement('div');
-		liveCard.className = 'rv-locator-card';
-		liveCard.setAttribute('data-rv-path', 'People/Red Lane.md');
-		leaf.appendChild(liveCard);
-		const cover = leaf.querySelector(':scope > .rv-hub-swap-cover');
-		assert.ok(cover);
-		assert.equal(doc.querySelectorAll('a.rv-locator-file-link').length, 0);
-		const yellow = cover?.querySelector('[data-rv-path="People/Yellow Lane.md"]');
-		assert.ok(yellow);
-		yellow?.dispatchEvent(new win.MouseEvent('click', { bubbles: true, clientX: 40, clientY: 160 }));
-		assert.equal(opened, 'People/Yellow Lane.md');
-		assert.equal(under, 0);
-		opened = '';
-		cover?.dispatchEvent(new win.MouseEvent('click', { bubbles: true, clientX: 12, clientY: 12 }));
-		assert.equal(opened, '');
-		liveCard.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
-		assert.equal(opened, '');
 	});
 });
 

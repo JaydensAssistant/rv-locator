@@ -529,53 +529,7 @@ export function notesBoxAfterStamp(root: HTMLElement, stamp: string, ordinal: nu
 }
 
 /**
- * New RV from the ribbon focuses the note title and renders the Meta Bind
- * textarea later. Keep pulling the caret into the first visit note until it
- * exists, and again whenever the title takes it back.
- */
-export function watchVisitNoteFocus(root: HTMLElement, ms = 12000): void {
-	const stopAt = Date.now() + ms;
-	const doc = root.ownerDocument;
-	const pull = (): void => {
-		if (!root.isConnected || Date.now() > stopAt) return;
-		const preview = root.querySelector('.markdown-preview-view, .markdown-reading-view');
-		let area = root.querySelector('textarea');
-		if (!isVisitTextArea(area) && preview instanceof HTMLElement) {
-			const heading = Array.from(preview.querySelectorAll('h3, h4, h5')).find((node) => /(?:visit|recent) notes/i.test(node.textContent ?? ''));
-			if (heading instanceof HTMLElement && typeof heading.scrollIntoView === 'function') {
-				heading.scrollIntoView({ block: 'center' });
-			}
-			area = root.querySelector('textarea');
-		}
-		if (!isVisitTextArea(area)) return;
-		const active = doc.activeElement;
-		if (active !== area && isFocusThief(active)) {
-			try {
-				area.focus({ preventScroll: true });
-			} catch {
-				area.focus();
-			}
-		}
-	};
-	const onFocus = (): void => {
-		if (Date.now() > stopAt || !root.isConnected) {
-			doc.removeEventListener('focusin', onFocus, true);
-			return;
-		}
-		pull();
-	};
-	doc.addEventListener('focusin', onFocus, true);
-	const tick = (): void => {
-		if (!root.isConnected || Date.now() > stopAt) return;
-		pull();
-		window.setTimeout(tick, 250);
-	};
-	tick();
-}
-
-/**
- * Focus the first visit textarea after Templater finishes, including the
- * Householder name prompt. The prompt blocks focus. The waiter ends at the
+ * Focus the first visit textarea once no sheet is open. The waiter ends at the
  * first successful placement, on any pointerdown outside that box, or when
  * the caller stops it. It does not keep pulling the caret back.
  * `scrollOnce` scrolls the new box into view one time (a Home visit). Later
@@ -612,7 +566,7 @@ export function armVisitNoteFocus(
 		observed = host;
 		observer.observe(host, { childList: true, subtree: true });
 	};
-	const promptOpen = (): boolean => doc.querySelector('input.templater-prompt-input, textarea.templater-prompt-input, .modal-container') != null;
+	const promptOpen = (): boolean => doc.querySelector('.modal-container') != null;
 	const shown = (area: HTMLElement): boolean => {
 		if (!area.isConnected || area.hidden) return false;
 		try {
@@ -644,7 +598,6 @@ export function armVisitNoteFocus(
 		if (!(node instanceof HTMLElement)) return false;
 		// The note title is contenteditable, and it is where Obsidian leaves the caret.
 		if (isFocusThief(node)) return false;
-		if (node.classList.contains('templater-prompt-input')) return true;
 		const tag = node.tagName;
 		const field = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || node.isContentEditable;
 		if (!field) return false;

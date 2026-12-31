@@ -1,8 +1,8 @@
-import { BasesView, HoverPopover, Keymap, Platform, setIcon, type HoverParent, type QueryController } from 'obsidian';
+import { BasesView, HoverPopover, Keymap, Platform, setIcon, type BasesQueryResult, type HoverParent, type QueryController } from 'obsidian';
 import { nextPresetSort, sortDirectionArrow, sortPresetChipLabel, sortPresetShortLabel, SORT_PRESETS, type NearbyScope } from './active-layout';
 import { refillKeepingFocus } from './keep-focus';
 import { applyControlSizedPills, equalizeSortPills, horizontalScrollDelta } from './sort-pills';
-import { GENDER_FILTER_LABEL, RETURN_SCOPE_LABEL, SNOOZE_FILTER_LABEL, nextCampaignListFilter, nextGenderFilter, nextReturnScope, nextSnoozeListFilter, type CampaignListFilter } from './status';
+import { GENDER_FILTER_LABEL, RETURN_SCOPE_LABEL, SNOOZE_FILTER_LABEL, nextCampaignListFilter, nextGenderFilter, nextReturnScope, nextSnoozeListFilter, type CampaignListFilter, type ReturnScope } from './status';
 import { DISTANCE_COLUMN_ID, GEOAPIFY_ATTRIBUTION, HOVER_SOURCE, NON_AFFILIATION_NOTICE, OSM_ATTRIBUTION } from './constants';
 import { formatGlanceableCounter } from './dates';
 import { Notice } from 'obsidian';
@@ -10,13 +10,13 @@ import { domInstanceOf } from './dom';
 import { formatDistance, haversineMeters, validLatLon } from './distance';
 import { LivePosition, type GeoState } from './live-position';
 import { readProperty } from './frontmatter';
-import { buildViewModel, iconForColumn, type CellModel, type ColumnModel, type GroupModel, type RowModel } from './model';
+import { buildViewModel, iconForColumn, type CellModel, type ColumnModel, type GroupModel, type RowModel, type ViewModel } from './model';
 import type RVLocatorPlugin from './main';
 import { heldGlanceColumns, heldGlanceGroups } from './glance-hold';
 import { hubCacheColumns } from './hub-cache';
 import { annotateRowScores } from './row-score';
 import { APP_TABS, appendAppSlot, dismissOpenMenus, keepMenuOnScreen } from './app-bar';
-import { hostIsHidden } from './hub-cover';
+import { hostIsHidden } from './hub-surface';
 import { ensureBarSpacer } from './bar-shell';
 import { armHoverTooltip } from './title-fit';
 import { cycleSort, sortRowsBy, type ActiveSort } from './sort';
@@ -26,6 +26,8 @@ import type { LatLon } from './types';
 const GEO_PAINT_MS = 400;
 /** Longer than the gap between two scroll events of one flick. */
 const SCROLL_QUIET_MS = 200;
+/** Bases took about 300 ms to report an edit after a return. */
+const BASES_CATCH_UP_MS = 3000;
 
 export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	hoverPopover: HoverPopover | null = null;
@@ -69,6 +71,11 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	private glanceFromCache = false;
 	private sortPaintStampSeen = '';
 	private dropSort: (() => void) | null = null;
+	/** Set aside while a note is open in this tab. Nothing is read or painted until it is back. */
+	protected resting = false;
+	/** Notes that changed while this view was set aside, until Bases reports again. */
+	private touched: ReadonlySet<string> = new Set();
+	private touchedUntil = 0;
 
 	protected constructor(
 		controller: QueryController,
@@ -89,7 +96,7 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 		this.syncPositionSource();
 		this.register(() => this.stopLiveUpdates());
 		this.unsubSettings = this.plugin.subscribeViewRefresh(() => {
-			if (!this.root?.isConnected) return;
+			if (!this.root?.isConnected || this.resting) return;
 			this.localSort = { ...this.plugin.nearbySort };
 			this.syncPositionSource();
 			if (this.data) this.onDataUpdated();
@@ -108,7 +115,6 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 			const stopSort = this.plugin.registerHubSortOpener?.(this.root, () => {
 				const root = this.root;
 				if (!root?.isConnected || root.ownerDocument == null || hostIsHidden(root)) return false;
-				if (typeof root.closest === 'function' && root.closest('.rv-hub-swap-cover')) return false;
 				if (!this.chromeReady) this.ensureChrome();
 				if (!this.sortEl?.isConnected) return false;
 				this.closeGlanceSearch();
@@ -133,6 +139,7 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 
 	onDataUpdated(): void {
 		this.glanceDataSeen = true;
+		if (this.resting) return;
 		this.rebuildModel();
 		this.renderChrome();
 	}
@@ -305,21 +312,37 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	/**
 	 * Full list in the persisted sort, including B53 snooze order. Search and
 	 * the snooze filter are applied later. The vault-cache open uses this so
-	 * the cover and the live hub paint the same order.
+	 * the cache and Bases paint the same order.
 	 */
 	protected rankedGroups(): GroupModel[] {
 		const sorts = this.effectiveSorts();
 		const fix = this.positionFix();
 		const now = new Date();
-		return this.groups.map((group) => ({
-			label: group.label,
-			rows: sortRowsBy(
-				group.rows.map((row) => this.withScores(row, now)),
-				sorts,
-				fix,
-				DISTANCE_COLUMN_ID,
-			),
-		}));
+		return this.groups.map((group) => ({ label: group.label, rows: this.rankRows(group.rows, sorts, fix, now) }));
+	}
+
+	private rankRows(rows: readonly RowModel[], sorts = this.effectiveSorts(), fix = this.positionFix(), now = new Date()): RowModel[] {
+		return sortRowsBy(rows.map((row) => this.withScores(row, now)), sorts, fix, DISTANCE_COLUMN_ID);
+	}
+
+	private outside: RowModel[] | null = null;
+
+	/**
+	 * Archived visits in this base. The hub lists active ones, and an archived
+	 * one can still be searched for. A Status filter someone picked is left alone.
+	 */
+	protected rowsOffList(): RowModel[] {
+		if (!this.data || this.plugin.settings.returnScope !== 'active') return [];
+		if (!this.outside) {
+			const listed = new Set(this.groups.flatMap((group) => group.rows.map((row) => row.path)));
+			try {
+				this.outside = this.buildModel('archive').groups.flatMap((group) => group.rows).filter((row) => !listed.has(row.path));
+			} catch (error) {
+				console.error('RV Locator: could not read the archived visits.', error);
+				this.outside = [];
+			}
+		}
+		return this.rankRows(this.outside);
 	}
 
 	protected sortedGroups(): GroupModel[] {
@@ -458,22 +481,67 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 
 	private applyModel(): void {
 		if (!this.data) return;
-		const model = buildViewModel({
-			result: this.data,
+		const model = this.buildModel(this.plugin.settings.returnScope);
+		this.outside = null;
+		this.columns = model.columns;
+		this.groups = this.withTouched(model.groups);
+	}
+
+	/**
+	 * Bases stops reading while its view is off the page. Back on it, it reports
+	 * the old rows once more before the new ones. Until it has caught up, the
+	 * notes that changed are read here.
+	 */
+	private withTouched(groups: GroupModel[]): GroupModel[] {
+		if (this.touched.size === 0) return groups;
+		if (Date.now() > this.touchedUntil) {
+			this.touched = new Set();
+			return groups;
+		}
+		const fresh = new Map((this.readHubCache()?.groups ?? []).flatMap((group) => group.rows).map((row) => [row.path, row]));
+		return groups
+			.map((group) => ({ label: group.label, rows: group.rows.flatMap((row) => {
+				if (!this.touched.has(row.path)) return [row];
+				if (!this.app.vault.getFileByPath(row.path)) return [];
+				return [fresh.get(row.path) ?? row];
+			}) }))
+			.filter((group) => group.rows.length > 0);
+	}
+
+	protected wasTouched(path: string): boolean {
+		return this.touched.has(path);
+	}
+
+	/** Off the page: no location watch, no timers. */
+	protected pauseLiveUpdates(): void {
+		this.stopLiveUpdates();
+	}
+
+	/** Back on the page. The sort, the filters, and the notes may all have changed. */
+	protected resumeLiveUpdates(touched: ReadonlySet<string>): void {
+		this.touched = touched;
+		this.touchedUntil = Date.now() + BASES_CATCH_UP_MS;
+		this.localSort = { ...this.plugin.nearbySort };
+		this.syncPositionSource();
+		if (this.data) this.onDataUpdated();
+		else if (this.chromeReady) this.renderBody();
+	}
+
+	private buildModel(returnScope: ReturnScope): ViewModel {
+		return buildViewModel({
+			result: this.data as BasesQueryResult,
 			order: this.readOrder(),
 			allProperties: this.allProperties ?? [],
 			displayName: (id) => this.config.getDisplayName(id),
 			settings: this.plugin.settings,
 			mode: this.mode,
 			scope: this.scope,
-			returnScope: this.mode === 'glancable' ? this.plugin.settings.returnScope : undefined,
+			returnScope: this.mode === 'glancable' ? returnScope : undefined,
 			genderFilter: this.mode === 'glancable' ? this.plugin.settings.genderFilter : undefined,
 			campaignListFilter: this.mode === 'glancable' ? this.plugin.settings.campaignListFilter : undefined,
 			campaignMark: (path) => this.plugin.campaignMark(path),
 			noteValue: (file, name) => readProperty(this.plugin.noteFrontmatter(file.path), name),
 		});
-		this.columns = model.columns;
-		this.groups = model.groups;
 	}
 
 	private renderChrome(): void {
@@ -751,11 +819,6 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	/** The shared bar stays outside this view. Sort options fill its one row. */
 	private paintGlancableTabs(): void {
 		if (!this.sortEl?.isConnected || this.sortEl.ownerDocument == null) return;
-		// The cover stops above the real bar. A spacer here is a second empty band.
-		if (typeof this.root.closest === 'function' && this.root.closest('.rv-hub-swap-cover')) {
-			this.sortEl.querySelector(':scope > .rv-bar-spacer')?.remove();
-			return;
-		}
 		ensureBarSpacer(this.sortEl);
 		if (!this.sortMenuOpen) {
 			const file = this.plugin.app.workspace.getActiveFile?.();

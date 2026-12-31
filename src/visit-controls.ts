@@ -1276,7 +1276,7 @@ export function decorateMapLink(root: HTMLElement, onOpen?: () => void): void {
 
 /** Archive shows Unarchive once the note is inactive. The command does the switch. */
 export function decorateArchiveButton(root: HTMLElement, inactive: boolean): void {
-	root.querySelectorAll('.mb-button.rv-visit-btn button').forEach((node) => {
+	root.querySelectorAll('.rv-visit-btn button').forEach((node) => {
 		if (!domInstanceOf(node, HTMLElement)) return;
 		const label = node.getAttribute('aria-label') ?? '';
 		if (label !== 'Archive' && label !== 'Unarchive') return;
@@ -1289,7 +1289,7 @@ export function decorateArchiveButton(root: HTMLElement, inactive: boolean): voi
 	});
 }
 
-const VISIT_BUTTON = '.mb-button.rv-visit-btn button';
+const VISIT_BUTTON = '.rv-visit-btn button';
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_CLICK_GRACE_MS = 900;
 
@@ -1301,8 +1301,7 @@ function visitButtonAt(target: EventTarget | null): HTMLElement | null {
 
 /**
  * Icon-only visit buttons show their name on desktop hover. Holding one on
- * a touch screen shows the name and does not press it. Meta Bind puts the
- * tooltip in aria-label, which Obsidian does not show on its own.
+ * a touch screen shows the name and does not press it.
  */
 export class VisitButtonLongPress {
 	private timer: number | null = null;

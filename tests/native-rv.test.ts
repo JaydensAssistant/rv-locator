@@ -1,6 +1,6 @@
 /** RV-78A. A New RV note, its buttons, and setup without Templater or Meta Bind. */
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { readAttemptLog } from '../src/schedule';
@@ -13,7 +13,7 @@ type Rendered = Record<string, string | number>;
 
 /** Runs the shipped Templater script and fills the shipped template, the way Templater does. */
 async function templaterNote(draft: NativeRvDraft): Promise<{ text: string; title: string }> {
-	const source = readFileSync('extras/templater-metabind/newRv.js', 'utf8');
+	const source = readFileSync('tests/fixtures/old-note/newRv.js', 'utf8');
 	const load = new Function('module', 'exports', 'app', 'Notice', `${source}\nreturn module.exports;`) as (
 		...args: unknown[]
 	) => (tp: unknown) => Promise<Rendered>;
@@ -27,7 +27,7 @@ async function templaterNote(draft: NativeRvDraft): Promise<{ text: string; titl
 	});
 	// The age is counted from the real clock in the script, so pin it to the same day.
 	rv.ago = 'Today';
-	const text = readFileSync('extras/templater-metabind/New RV.md', 'utf8')
+	const text = readFileSync('tests/fixtures/old-note/New RV.md', 'utf8')
 		.replace(/^<%\*[\s\S]*?-%>\n/, '')
 		.replace(/<% rv\.(\w+) %>/g, (_all, key: string) => String(rv[key]));
 	return { text, title: String(rv.title) };
@@ -40,7 +40,7 @@ const DRAFTS: NativeRvDraft[] = [
 ];
 
 describe('RV-78A native New RV note', () => {
-	it('writes what the Templater template wrote, without the Meta Bind blocks and fields', async () => {
+	it('writes what the Templater template wrote, with its own two marks in place of the old blocks and fields', async () => {
 		for (const draft of DRAFTS) {
 			const templated = await templaterNote(draft);
 			assert.equal(nativeRvTitle(draft, NOW), templated.title);
@@ -50,11 +50,12 @@ describe('RV-78A native New RV note', () => {
 				+ templated.text.slice(templated.text.indexOf('\n---\n### Recent Notes:')))
 				.replace(/```meta-bind-button\n[\s\S]*?\n```\n\n/g, '')
 				.replace('>**Hub:** `INPUT[inlineList:Hub]`', '>**Hub:**')
-				.replace('>**Address:** `INPUT[text:Address]` [', '>**Address:** [');
+				.replace('>**Address:** `INPUT[text:Address]` [', '>**Address:** [')
+				.replace(/`BUTTON\[[^\]]*\]`/, '`rv-buttons`')
+				.replace('`INPUT[textArea:sVisit1Notes]`', '`rv-notes:sVisit1Notes`');
 			const note = nativeRvNote(draft, NOW);
 			assert.equal(note, expected);
-			assert.doesNotMatch(note, /meta-bind|runTemplaterFile|templateFile|VIEW\[/);
-			assert.deepEqual([...note.matchAll(/`(INPUT|BUTTON)\[/g)].map((hit) => hit[1]), ['BUTTON', 'INPUT'], 'only the two lines the plugin finds its place by');
+			assert.doesNotMatch(note, /meta-bind|runTemplaterFile|templateFile|(?:VIEW|INPUT|BUTTON)\[/);
 		}
 	});
 
@@ -101,12 +102,21 @@ describe('RV-78A / RV-B115 note buttons without Meta Bind', () => {
 		const ran: string[] = [];
 		renderNativeVisitButtons(root, (id) => { ran.push(id); });
 		assert.equal(root.querySelectorAll('pre:not(.rv-native-hidden)').length, 0);
-		const buttons = [...root.querySelectorAll<HTMLElement>('.mb-button.rv-visit-btn > button.mb-button-inner')];
+		const buttons = [...root.querySelectorAll<HTMLElement>('.rv-visit-btns > .rv-visit-btn > button.rv-visit-btn-face')];
 		assert.deepEqual(buttons.map((el) => el.getAttribute('aria-label')), ['Home', 'Not home', 'Log past visit', 'Add a housemate', 'Archive']);
 		for (const button of buttons) button.click();
 		assert.deepEqual(ran, ids);
 		renderNativeVisitButtons(root, () => {});
 		assert.equal(root.querySelectorAll('.rv-visit-btn').length, 5);
+	});
+
+	it('draws the same five from the mark in a new note', () => {
+		const root = page('<p><code>rv-buttons</code> <code>rv-buttons are here</code></p>');
+		const ran: string[] = [];
+		renderNativeVisitButtons(root, (id) => { ran.push(id); });
+		for (const button of root.querySelectorAll<HTMLElement>('button')) button.click();
+		assert.deepEqual(ran, Object.keys(VISIT_BUTTON_COMMANDS));
+		assert.equal(root.querySelectorAll('.rv-visit-btns').length, 1, 'text that only starts like the mark stays text');
 	});
 
 	it('leaves someone else\'s Meta Bind button and other code alone', () => {
@@ -126,6 +136,17 @@ describe('native only', () => {
 		for (const file of ['main', 'settings-tab', 'types']) {
 			assert.doesNotMatch(readFileSync(`src/${file}.ts`, 'utf8'), /create_new_note_from_template|TemplateFile\b|raw\.githubusercontent|user_scripts_folder/, file);
 		}
+	});
+
+	it('names the old plugins in one file, and never a Scripts folder', () => {
+		for (const file of readdirSync('src')) {
+			const text = readFileSync(`src/${file}`, 'utf8');
+			assert.doesNotMatch(text, /\bScripts\b|user_scripts/, file);
+			if (file !== 'note-marks.ts') assert.doesNotMatch(text, /meta-?bind|templater/i, file);
+			if (file !== 'note-marks.ts') assert.doesNotMatch(text, /(?:INPUT|BUTTON)\\?\[/, file);
+		}
+		assert.doesNotMatch(readFileSync('src/note-marks.ts', 'utf8'), /Templater|Meta Bind/);
+		assert.equal(existsSync('extras/templater-metabind'), false);
 	});
 
 	it('draws the buttons in every note, before another plugin can read the line', () => {

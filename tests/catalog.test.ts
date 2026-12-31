@@ -345,11 +345,11 @@ describe('in-note urgency chrome', () => {
 		const css = readFileSync(path.join(process.cwd(), 'styles.css'), 'utf8');
 		assert.equal(/nth-child\(n\)[^{]*\{[^}]*--rv-visit-btn-bg:\s*var\(--rv-urgency-accent/.test(css), false);
 		for (const child of [1, 2, 3, 4, 5]) {
-			const block = css.match(new RegExp(String.raw`\.rv-dashboard \.mb-button-group\.mb-button-group > span\.mb-button\.rv-visit-btn:nth-child\(${child}\) > button\.mb-button-inner \{([^}]*)\}`))?.[1] ?? '';
+			const block = css.match(new RegExp(String.raw`\.rv-dashboard \.rv-visit-btns\.rv-visit-btns > span\.rv-visit-btn\.rv-visit-btn:nth-child\(${child}\) > button\.rv-visit-btn-face \{([^}]*)\}`))?.[1] ?? '';
 			assert.match(block, /oklch\(from var\(--rv-urgency-accent, var\(--interactive-accent\)\) clamp\(0\.\d+, (?:l|calc\(l - 0\.\d+\)), 0\.\d+\) clamp\(0\.05, c, 0\.16\)/);
 		}
-		assert.match(css, /\.rv-dashboard \.mb-button-group\.mb-button-group > span\.mb-button\.rv-visit-btn:nth-child\(1\) > button\.mb-button-inner \{[^}]*clamp\(0\.46, l, 0\.80\)/);
-		assert.match(css, /\.rv-visit-btn > button\.mb-button-inner svg \{\s*color: #fff;/);
+		assert.match(css, /\.rv-dashboard \.rv-visit-btns\.rv-visit-btns > span\.rv-visit-btn\.rv-visit-btn:nth-child\(1\) > button\.rv-visit-btn-face \{[^}]*clamp\(0\.46, l, 0\.80\)/);
+		assert.match(css, /\.rv-visit-btn > button\.rv-visit-btn-face svg \{\s*color: #fff;/);
 		assert.match(css, /\.rv-dashboard textarea \{[^}]*font-family: var\(--font-interface/);
 		assert.match(css, /\.rv-locator-sort-preset \{[^}]*padding: 2px 6px;[^}]*letter-spacing: -0\.02em;/);
 		assert.doesNotMatch(css, /\.rv-sort-label \{[^}]*text-overflow: ellipsis/);
@@ -362,7 +362,7 @@ describe('in-note urgency chrome', () => {
 		assert.doesNotMatch(hubHover, /text-decoration:\s*none/);
 		assert.match(css, /body\.rv-center-visit-notes \.rv-dashboard :is\(h3, h5\)\.rv-visit-stamp > \.rv-stamp-lead \{[^}]*flex-grow:\s*0/);
 		assert.match(css, /body\.rv-center-visit-notes \.rv-dashboard :is\(h3, h5\)\.rv-visit-stamp > \.rv-stamp-ago[^{]*\{[^}]*margin-left:\s*0/);
-		assert.match(css, /\.workspace-leaf-content:not\(\.is-urgency-ready\) :is\([\s\S]*\.mb-button\.rv-visit-btn/);
+		assert.match(css, /\.workspace-leaf-content:not\(\.is-urgency-ready\) :is\([\s\S]*\.rv-visit-btn\.rv-visit-btn/);
 		assert.match(css, /\.rv-map \.rv-map-pins > button\.rv-map-pin \{[^}]*background-color: var\(--background-secondary\);/);
 		assert.match(css, /\.rv-map \.rv-map-pins > button\.rv-map-pin \{[^}]*background: linear-gradient\(color-mix\(in srgb, var\(--pin-color, var\(--interactive-accent\)\) 13%, transparent\), color-mix\(in srgb, var\(--pin-color, var\(--interactive-accent\)\) 13%, transparent\)\), var\(--background-secondary\);/);
 		assert.match(css, /\.rv-map \.rv-map-pins > button\.rv-map-pin \{[^}]*color: var\(--pin-color, var\(--interactive-accent\)\)/);
@@ -511,12 +511,10 @@ describe('glancable smart search', () => {
 
 	it('stacks phone labels, fills the hub, and keeps the map credit on the map edge', () => {
 		const css = readFileSync(path.join(process.cwd(), 'styles.css'), 'utf8');
-		const snippet = readFileSync(path.join(process.cwd(), 'extras/templater-metabind/rv-dashboard.css'), 'utf8');
 		const glance = readFileSync(path.join(process.cwd(), 'src/glancable-view.ts'), 'utf8');
 		const map = readFileSync(path.join(process.cwd(), 'src/map-view.ts'), 'utf8');
 		const modal = readFileSync(path.join(process.cwd(), 'src/new-rv-modal.ts'), 'utf8');
 		assert.match(css, /grid-template-columns:\s*max-content minmax\(0, 1fr\)/);
-		assert.match(snippet, /grid-template-columns:\s*max-content minmax\(0, 1fr\)/);
 		assert.match(css, /p\.rv-hub-owned > strong[\s\S]*width:\s*max-content/);
 		assert.doesNotMatch(css, /p\.rv-hub-owned > strong,\s*\n[\s\S]{0,240}text-overflow:\s*ellipsis/);
 		assert.match(css, /\.rv-locator-view\.is-map-fullscreen \.rv-hub-map/);
@@ -683,7 +681,7 @@ describe('round 1.3.5 callouts, embeds, and modals', () => {
 		assert.match(main, /reopenRenamedNote/);
 		assert.match(main, /preview\.rerender\(true\)/);
 		assert.match(main, /type: 'empty'/);
-		assert.match(main, /\.mb-unloaded/);
+		assert.match(main, /OLD_FIELD_LEFT/);
 		assert.match(main, /holdNoteView/);
 		assert.match(main, /getEphemeralState/);
 		assert.match(main, /keepRenameMode/);
@@ -720,8 +718,9 @@ describe('round 1.3.5 callouts, embeds, and modals', () => {
 		const css = read('styles.css');
 		const main = read('src/main.ts');
 		const chrome = read('src/note-chrome.ts');
-		assert.match(settings, /rv-list-row/);
-		assert.match(settings, /is-invalid/);
+		assert.doesNotMatch(settings + css, /rv-county-picks/, 'nothing is listed under the field');
+		assert.match(read('src/us-county-index.ts'), /note: 'Not a listed county'/);
+		assert.match(read('src/suggest-sections.ts'), /is-invalid/);
 		assert.match(css, /\.rv-list-row\.is-invalid/);
 		assert.match(css, /font-size: 16px;\s*\n\tline-height: 1\.2/);
 		assert.match(css, /\.rv-locator-modal \.rv-study-optional \{[^}]*border-top: 1px solid var\(--background-modifier-border\)/);

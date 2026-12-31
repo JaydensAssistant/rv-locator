@@ -41,21 +41,20 @@ On an iPhone a capsule and a tray take the place of the bar's tabs (`src/nav-sel
 | Pill buttons | 2, and 1 more when the tab can go back. Forward counts as 4 until it is checked on a phone. So does a history that cannot be read (`src/nav-history.ts`) |
 | Capsule content | 22px icon, 6px gap, 15px label at weight 500, and a 10px chevron at 60% white on the right. From 96px all three, from 78px no chevron, below that the icon alone in the middle. Side padding 16px, easing to 10px |
 | Capsule motion | the right edge stays, the left one moves. Shrinks at once in 180ms. Grows after 60ms, in 300ms. Slows to a stop, no bounce. Label and chevron fade in 100ms, first out and last in. None on first appearance, on a new screen size, or with Reduce Motion |
-| Hide and show | opacity 0, 8px blur, scale 1.14 when away. Both ways: opacity 200ms ease-in-out, scale and blur 300ms ease-out, no delay, the times of Obsidian's own bar. The same when the page is left. No motion with Reduce Motion |
-| Full screen map | the stack starts at the top safe area, 20px from the right (22px in a split, where the buttons are 40px, so both center on 42px), 44px buttons, 12px apart: the box of Obsidian's own top right button, measured on a phone |
+| Hide and show | opacity and a scale of 1.10 when away, no blur. Hide: 105ms hold, 120ms linear. Show: 75ms hold, 240ms ease-in-out. In a note both holds are 30ms. Obsidian's own bars are told once the fade is on screen. The fade is the same on the hub, the base, and a note. No motion with Reduce Motion (`src/capsule-fade.ts`) |
+| Map button stack | 12px from the right, the hub card's margin, in a split and full screen (`--rv-map-stack-gap`). Full screen: 44px buttons 12px apart from the top safe area. Split: 40px buttons |
 | Tray | 64px tall, 28px radius, 28px from each side, 88px from the bottom |
 | Lit slot | 4px inset, 24px radius, the hub color at 22%, white text. A visit lights none, and Map never lights |
-| Glass A | `rgba(38, 38, 38, 0.74)`, 20px blur, 140% saturation. The first map button |
-| Glass B | `rgba(47, 47, 47, 0.60)`, 16px blur, 180% saturation. The second and fourth map buttons |
-| Glass C | `rgba(56, 56, 56, 0.50)`, 12px blur, 180% saturation. The third map button |
-| Glass E | `rgba(60, 60, 60, 0.49)`, 17px blur, 180% saturation. The capsule, the tray, and the search and sort strip, in dark mode. Jayden's pick, 2026-12-30 |
-| Glass, light mode | the capsule, the tray, and the strip use Glass A. White text on E over a white page is 2.7:1, under the 4.5:1 floor. Jayden's decision, 2026-12-30 |
+| Glass A | `rgba(38, 38, 38, 0.74)`, 20px blur, 140% saturation. Everything glass, in light mode |
+| Glass E | `rgba(60, 60, 60, 0.49)`, 17px blur, 180% saturation. The capsule, the tray, the search and sort strip, and the map buttons, in dark mode. Jayden's pick, 2026-12-30 |
+| Glass, light mode | Glass A on all of them. White text on E over a white page is 2.7:1, under the 4.5:1 floor. Jayden's decision, 2026-12-30 |
 | Hub note | no box around the list. Cards run to the note's margin, or keep 10px where the note has none. The row above the list scrolls away with it |
 | Visit dashboard | one box: 7% of the text color over the page, 12px radius, 12px padding, no line. Visit Facts inside it: page color, 1px line at 22% of the text color, 12px radius |
 | Glass, all | pressed `rgba(70, 70, 75, 0.78)`, shadow `0 4px 16px` at 22%, white text |
 | Rim, map buttons | 1px, white: 35% on top, 12% at the middle, 8% at the bottom |
 | Rim, Glass E | 1px, white, the same from the top and from the bottom: 31% at the edge, 14% at 1px, 13% at 4px, 5% at 12px, 2% from 20px in. Fitted to the native pill in Jayden's screenshots of 2026-12-30 |
-| Glass comparison | A, B, and C are on the map until Jayden picks one on his phone. Then every map button gets that class in `src/map-view.ts` |
+| Search pill | 44px tall, 22px radius, 28px from the left. With the keyboard up it ends 12px short of the app's round X (44px, 8px from the edge) and sits 8px over the keyboard. 20px magnifier, 17px text, no X of its own. Variant A, Jayden's pick, 2026-12-30 |
+| Credit and scale | iPhone: bare 8px text on an 11.2px line, 8.4px from the bottom, 24px from the sides, white at 88% with a black halo. Light mode: black at 82% with a white one. The scale line is at most 38.4px |
 | Press | capsule 1.06, map button 1.10, tray slot 1.04. Grows in 160ms, settles in 350ms with a small overshoot. Still with Reduce Motion |
 | Split map | runs to the bottom of the screen. The credit, the scale, and the map's center stay above the lowest 88px |
 | `--rv-bar-band` | 88px |

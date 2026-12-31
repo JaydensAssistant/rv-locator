@@ -81,12 +81,10 @@ describe('Log entry identity', () => {
 		]) assert.equal(logIdentityText(line, NOTE), null, line);
 	});
 
-	it('is written by neither creator', () => {
+	it('is not written into a new note', () => {
 		const now = new Date(2026, 11, 10, 11, 0);
 		const note = nativeRvNote({ gender: 'Woman', name: 'Ada', address: '10 Test Oak Ln', companion: 'Sam', priority: 3 }, now);
 		assert.match(note, /^> >- Thu, 11am — Dec 10, 2026 — success with Sam$/m);
-		assert.doesNotMatch(readFileSync('extras/templater-metabind/New RV.md', 'utf8'), /identitySuffix/);
-		assert.match(readFileSync('extras/templater-metabind/newRv.js', 'utf8'), /identitySuffix: "",/);
 	});
 
 });
@@ -144,43 +142,133 @@ describe('Log entry on screen', () => {
 });
 
 describe('plus menu order', () => {
-	interface Item { title: string }
-	const build = (sections?: unknown, early = false) => {
-		const native: Item = { title: 'New note' };
-		const menu = {
-			items: [native] as Item[],
-			sections,
-			addItem(fill: (item: object) => void) {
-				const item = { title: '', setTitle(v: string) { this.title = v; }, setIcon() {}, setSection() {}, onClick() {} };
-				if (early) this.items.unshift(item); else this.items.push(item);
-				fill(item);
-			},
-		};
+	class FakeItem {
+		title = '';
+		section = '';
+		run: () => void = () => {};
+		setTitle(v: string): this { this.title = v; return this; }
+		setIcon(): this { return this; }
+		setSection(v: string): this { this.section = v; return this; }
+		onClick(v: () => void): this { this.run = v; return this; }
+	}
+	const separator = { separator: true };
+	/**
+	 * Menu from Obsidian 1.16.2. `sort` puts listed groups first, then unlisted
+	 * ones as they come, and items without a group last. `showAtPosition` sorts,
+	 * then either draws the page or sends the list to the app, which answers a tap
+	 * with a number in that list.
+	 */
+	class FakeMenu {
+		items: unknown[] = [];
+		sent: string[] | null = null;
+		constructor(public useNativeMenu: boolean, public sections: unknown = []) {}
+		addItem(fill: (item: FakeItem) => void): this {
+			const item = new FakeItem();
+			this.items.push(item);
+			fill(item);
+			return this;
+		}
+		add(title: string, section = ''): this { return this.addItem((item) => { item.setTitle(title).setSection(section); }); }
+		sort(): void {
+			const order = this.sections as string[];
+			const real = this.items.filter((item): item is FakeItem => item instanceof FakeItem);
+			for (const { section } of real) if (section && !order.includes(section)) order.push(section);
+			const groups = (order.includes('') ? order : [...order, '']).map((name) => real.filter((item) => item.section === name));
+			this.items = groups.filter((group) => group.length).flatMap((group, at) => (at ? [separator, ...group] : group));
+		}
+		showAtPosition(): this {
+			this.sort();
+			this.sent = this.useNativeMenu ? this.titles() : null;
+			return this;
+		}
+		tap(title: string): void { (this.items[this.sent?.indexOf(title) ?? -1] as FakeItem).run(); }
+		titles(): string[] { return this.items.map((item) => (item instanceof FakeItem ? item.title : '-')); }
+		/** Top to bottom. The iPhone app puts the first item nearest the +, which is under the menu. */
+		drawn(): string[] { return this.sent ? [...this.sent].reverse() : this.titles(); }
+	}
+	let created = 0;
+	const wrap = (menu: FakeMenu, nativeChrome: unknown = { isShown: () => true }): FakeMenu => {
+		created = 0;
 		const bar = { createNewMenu: () => menu };
-		new PlusMenuHook({ ios: () => true, enabled: () => true, navbar: () => bar, createNewRv: () => {} }).sync();
+		new PlusMenuHook({ ios: () => true, enabled: () => true, navbar: () => bar, nativeChrome: () => nativeChrome, createNewRv: () => { created += 1; } }).sync();
 		bar.createNewMenu();
 		bar.createNewMenu();
 		return menu;
 	};
+	const plus = (native: boolean, sections?: unknown): FakeMenu => new FakeMenu(native, sections).add('Note').add('Base').add('Canvas').add('Capture');
 
-	it('puts Return visit first once, in both lists', () => {
-		const menu = build(['', 'action']);
-		assert.deepEqual(menu.items.map((item) => item.title), ['Return visit', 'New note']);
-		assert.deepEqual(menu.sections, ['rv-locator', '', 'action']);
-		assert.deepEqual(build(['rv-locator']).sections, ['rv-locator']);
-		assert.deepEqual(build(undefined).items.map((item) => item.title), ['Return visit', 'New note']);
+	it('RV-B159: is on top of the menu the iPhone app draws, which starts at the +', () => {
+		const menu = wrap(plus(true)).showAtPosition();
+		assert.deepEqual(menu.sent, ['Note', 'Base', 'Canvas', 'Capture', 'Return visit']);
+		assert.deepEqual(menu.drawn(), ['Return visit', 'Capture', 'Canvas', 'Base', 'Note']);
+		menu.showAtPosition();
+		assert.equal(menu.drawn()[0], 'Return visit');
+		assert.equal(menu.titles().filter((title) => title === 'Return visit').length, 1);
 	});
 
-	it('leaves the menu as it is when a list looks different', () => {
-		assert.deepEqual(build({}).items.map((item) => item.title), ['New note', 'Return visit']);
-		assert.deepEqual(build([{}]).items.map((item) => item.title), ['New note', 'Return visit']);
+	it('is on top of a menu drawn in the page', () => {
+		for (const chrome of [null, {}, { isShown: () => false }, { isShown: () => { throw new Error('changed'); } }]) {
+			assert.deepEqual(wrap(plus(true), chrome).titles(), ['Return visit', 'Note', 'Base', 'Canvas', 'Capture']);
+		}
+		assert.deepEqual(wrap(plus(false)).showAtPosition().drawn(), ['Return visit', 'Note', 'Base', 'Canvas', 'Capture']);
+	});
+
+	it('is on top with groups, whichever comes last, and adds no group or line of its own', () => {
+		for (const sections of [[], ['open', 'action', ''], ['', 'open', 'action']]) {
+			const menu = wrap(new FakeMenu(true, [...sections]).add('Canvas', 'action').add('Note', 'open').add('Paste')).showAtPosition();
+			assert.equal(menu.drawn()[0], 'Return visit');
+			assert.equal(menu.sent?.filter((title) => title === '-').length, 2);
+			assert.equal((menu.sections as string[]).length, sections.length || 2);
+		}
+		const page = wrap(new FakeMenu(false, ['open', 'action', '']).add('Canvas', 'action').add('Note', 'open').add('Paste')).showAtPosition();
+		assert.deepEqual(page.drawn(), ['Return visit', 'Note', '-', 'Canvas', '-', 'Paste']);
+	});
+
+	it('stays on top when another plugin adds items before the menu opens', () => {
+		for (const native of [true, false]) {
+			const menu = wrap(plus(native)).add('Late').add('Late group', 'late');
+			menu.items.unshift(Object.assign(new FakeItem(), { title: 'Pushed in front' }));
+			menu.showAtPosition();
+			assert.equal(menu.drawn()[0], 'Return visit');
+			for (const title of ['Pushed in front', 'Late', 'Late group', 'Note']) assert.ok(menu.titles().includes(title));
+		}
+	});
+
+	it('opens what was tapped, and moves nothing once the app has the list', async () => {
+		const menu = wrap(plus(true));
+		let other = 0;
+		menu.addItem((item) => { item.setTitle('Other').onClick(() => { other += 1; }); }).showAtPosition();
+		menu.add('Too late');
+		await Promise.resolve();
+		menu.tap('Other');
+		assert.deepEqual([other, created], [1, 0]);
+		menu.tap('Return visit');
+		assert.deepEqual([other, created], [1, 1]);
+	});
+
+	it('works with no usable section list, no other items, or a list it does not know', () => {
+		for (const sections of [undefined, {}, [{}]]) {
+			assert.deepEqual(wrap(new FakeMenu(false, sections).add('Note')).titles(), ['Return visit', 'Note']);
+			assert.deepEqual(wrap(new FakeMenu(true, sections).add('Note')).titles(), ['Note', 'Return visit']);
+		}
+		assert.deepEqual(wrap(new FakeMenu(true)).showAtPosition().sent, ['Return visit']);
+		const strange = { useNativeMenu: true, items: new Map(), sort: () => 'sorted', addItem(fill: (item: FakeItem) => void) { fill(new FakeItem()); } };
+		assert.equal((wrap(strange as never) as unknown as typeof strange).sort(), 'sorted');
+	});
+
+	it('does not lose the item when sorting fails', () => {
+		const menu = plus(true);
+		menu.sort = () => { throw new Error('sort'); };
+		wrap(menu);
+		assert.throws(() => menu.showAtPosition(), /sort/);
+		assert.equal(menu.titles().at(-1), 'Return visit');
 	});
 });
 
 describe('small visible fixes', () => {
 	const css = readFileSync('styles.css', 'utf8');
 	it('puts the credit under the capsule and hides it only with the tray open', () => {
-		assert.match(css, /:is\(\.rv-map-credit, \.rv-map-scale\) \{\s*bottom: 13px;/);
+		assert.match(css, /:is\(\.rv-map-credit, \.rv-map-scale\) \{\s*bottom: 8\.4px;/);
 		assert.match(css, /body\.rv-phone-nav\.rv-nav-open :is\(\.rv-map-credit, \.rv-map-scale\) \{\s*visibility: hidden;/);
 	});
 

@@ -1,5 +1,5 @@
 import type { StudyRatioOrder } from './catalog';
-import { DISTANCE_COLUMN_ID, type GeoapifyRegion } from './constants';
+import { DISTANCE_COLUMN_ID, URGENCY_COLUMN_ID, type GeoapifyRegion } from './constants';
 import { normalizeCountyList } from './home-base';
 import {
 	DEFAULT_AVOID_MIN_TRIALS,
@@ -344,16 +344,30 @@ export interface NearbySortPreference {
 	direction: 'ASC' | 'DESC';
 }
 
-/** Opening Nearby uses the last preset. First run is Nearest (live distance, nearest first). */
+/** A hub opens on the last sort the person picked. Before the first pick it is Urgent, most urgent first. */
 export function defaultNearbySort(): NearbySortPreference {
-	return { property: DISTANCE_COLUMN_ID, direction: 'ASC' };
+	return { property: URGENCY_COLUMN_ID, direction: 'DESC' };
+}
+
+/** Written with the saved sort since Urgent became the default. */
+export const NEARBY_SORT_DEFAULT = 'urgent';
+
+/**
+ * The saved sort. Every save used to write the old default, Nearest, whether or
+ * not it was picked. Data from then that still says Nearest was never told apart
+ * from a pick, so it moves to Urgent once. Any other saved sort was picked.
+ */
+export function loadNearbySort(value: unknown, savedDefault: unknown): NearbySortPreference {
+	const sort = sanitizeNearbySort(value);
+	const oldDefault = sort.property === DISTANCE_COLUMN_ID && sort.direction === 'ASC';
+	return oldDefault && savedDefault !== NEARBY_SORT_DEFAULT ? defaultNearbySort() : sort;
 }
 
 export function sanitizeNearbySort(value: unknown): NearbySortPreference {
 	if (!value || typeof value !== 'object') return defaultNearbySort();
 	const raw = value as { property?: unknown; direction?: unknown };
 	const property = typeof raw.property === 'string' ? raw.property.trim() : '';
-	// The Ideality sort is gone. A vault left on it opens on Nearest.
+	// The Ideality sort is gone. A vault left on it opens on Urgent.
 	if (!property || property.toLowerCase() === 'rv-locator.ideality') return defaultNearbySort();
 	if (raw.direction !== 'ASC' && raw.direction !== 'DESC') return defaultNearbySort();
 	return { property, direction: raw.direction };
@@ -387,6 +401,8 @@ export interface StoredPluginData {
 	geocodeCache?: Record<string, CacheEntry>;
 	/** Last Nearby sort. Missing data opens on Nearest. */
 	nearbySort?: NearbySortPreference;
+	/** Which default was in force when the sort was saved. See `loadNearbySort`. */
+	nearbySortDefault?: string;
 	/**
 	 * Set after the latest Attempt Log layout pass.
 	 * 1 was the 1.2.8 open-the-callout rewrite. 2 moves the table and quote

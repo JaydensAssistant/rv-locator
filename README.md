@@ -16,17 +16,17 @@ Distance stays in memory only.
 
 ## Install (desktop)
 
-Copy `manifest.json`, `main.js`, and `styles.css` into `<vault>/.obsidian/plugins/rv-locator/`, enable the plugin, add a Geoapify key in settings. See `docs/SETUP-REAL-HARDWARE-1.1.0.md`.
+Copy `manifest.json`, `main.js`, and `styles.css` into `<vault>/.obsidian/plugins/rv-locator/`, enable the plugin, add a Geoapify key in settings.
 
 ## Install (iOS)
 
-Prefer desktop install + vault sync. Details: `docs/SETUP-iOS-1.1.0.md`.
+Install on a computer first and let your vault sync carry the plugin to the phone.
 
 ## New RV note
 
 The + button asks Man or Woman, an optional name, the address, who came along, and a priority in one sheet. RV Locator writes the note itself and draws its buttons. No other plugin is needed. A blank name titles the note Man on Street or Woman on Street, and the date and time are added to the file name and hidden on screen.
 
-`extras/templater-metabind/` holds the templates and scripts from before 1.4.0. The plugin does not read or download them any more.
+Notes made before 1.4.0 are never rewritten for this. The buttons and notes boxes in them keep working.
 
 ## Visits
 
@@ -57,4 +57,4 @@ shasum -a 256 main.js styles.css manifest.json
 
 Geocoding uses Geoapify (OpenStreetMap data). Addresses are sent to Geoapify. Powered by Geoapify.
 
-Visit notes follow the shape of [Meta Bind](https://github.com/mProjectsCode/obsidian-meta-bind-plugin) input fields: each box is bound by the key in its own `INPUT[textArea:…]` declaration, Reading view mounts a render child on that element, and Live Preview uses an editor widget for that line. Meta Bind is GPL-3.0. This plugin does not include Meta Bind source; the field is a separate implementation.
+Visit notes in older return visit notes follow the shape of [Meta Bind](https://github.com/mProjectsCode/obsidian-meta-bind-plugin) input fields: each box is bound by the key in its own `INPUT[textArea:…]` declaration, Reading view mounts a render child on that element, and Live Preview uses an editor widget for that line. Meta Bind is GPL-3.0. This plugin does not include Meta Bind source; the field is a separate implementation.

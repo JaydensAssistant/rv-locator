@@ -10,7 +10,7 @@ import { dropPath, groupPinStacks, latToTileY, layoutIdenticalPins, lonToTileX, 
 import { urgencyMark } from './scoring';
 import { homeBoxFromPoints, loadTileIndex, noteViewedTile, saveTileIndex, tileIsHome, tileKey, type TileRecord } from './tile-index';
 import { autoInk, paintUrgencyInk, parseCssColor, resolvePaintedColor } from './color-math';
-import { hostIsHidden } from './hub-cover';
+import { hostIsHidden } from './hub-surface';
 import { shellUnderPx } from './map-shell';
 import { LivePosition } from './live-position';
 import { requestLocationFix } from './location-fix';
@@ -59,6 +59,8 @@ export interface MapHost {
 }
 
 const TILE = 256;
+/** The longest scale bar on the iPhone's one line under the native row: 80% of 48px. */
+const SCALE_LINE_PX = 38.4;
 /** What keeps its own tap on a full screen pin's card: the name, a date, the return line, a badge. The rest opens the visit. */
 const FULL_CARD_CONTROL = 'a, button, [role="link"], .is-action, .rv-locator-card-actions';
 /** Waits before a failed tile is asked for again. */
@@ -208,17 +210,16 @@ export class RvMapView extends ItemView {
 		this.stage = this.contentEl.createDiv('rv-map-stage');
 		this.stage.dataset.ignoreSwipe = 'true';
 		const bar = this.stage.createDiv('rv-map-bar');
-		// The glass classes are a phone comparison (styles.css). They do nothing off the iPhone.
 		const fullscreen = bar.createEl('button', {
-			cls: 'rv-map-fullscreen rv-glass-a',
+			cls: 'rv-map-fullscreen',
 			attr: { type: 'button', 'aria-label': 'Full screen' },
 		});
 		armIconTooltip(fullscreen, 'Full screen');
 		setIcon(fullscreen, 'expand');
-		const locate = bar.createEl('button', { cls: 'rv-glass-b', attr: { type: 'button', 'aria-label': 'My location' } });
+		const locate = bar.createEl('button', { attr: { type: 'button', 'aria-label': 'My location' } });
 		armIconTooltip(locate, 'My location');
 		setIcon(locate, 'locate');
-		const fit = bar.createEl('button', { cls: 'rv-glass-c', attr: { type: 'button', 'aria-label': 'Show all' } });
+		const fit = bar.createEl('button', { attr: { type: 'button', 'aria-label': 'Show all' } });
 		armIconTooltip(fit, 'Show all');
 		setIcon(fit, 'maximize');
 		fullscreen.addEventListener('click', () => {
@@ -227,7 +228,7 @@ export class RvMapView extends ItemView {
 		locate.addEventListener('click', () => this.locateMe());
 		fit.addEventListener('click', () => this.fitAll());
 		const hide = bar.createEl('button', {
-			cls: 'rv-map-hide rv-glass-b',
+			cls: 'rv-map-hide',
 			attr: { type: 'button', 'aria-label': 'Hide map' },
 		});
 		armIconTooltip(hide, 'Hide map');
@@ -736,9 +737,11 @@ export class RvMapView extends ItemView {
 		const label = this.scaleEl;
 		if (!bar || !label) return;
 		const metersPerPx = (156543.03392 * Math.cos((this.centerLat * Math.PI) / 180)) / 2 ** this.zoom;
-		const target = Math.min(96, Math.max(48, stageWidth * 0.18));
+		// On the iPhone the credit is on the same line, in 8px type. styles.css has the rest of that line.
+		const line = this.stage?.ownerDocument.body.classList.contains('rv-phone-nav') === true;
+		const target = line ? SCALE_LINE_PX : Math.min(96, Math.max(48, stageWidth * 0.18));
 		const meters = niceMeters(metersPerPx * target);
-		const px = Math.max(24, Math.round(meters / metersPerPx));
+		const px = Math.max(line ? 12 : 24, Math.round(meters / metersPerPx));
 		bar.style.width = `${px}px`;
 		label.textContent = meters >= 1000 ? `${meters / 1000} km` : `${meters} m`;
 	}
@@ -1588,8 +1591,8 @@ function pointerSpan(pointers: ReadonlyMap<number, { x: number; y: number }>): n
 }
 
 function niceMeters(meters: number): number {
-	const steps = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
-	let best = steps[0] ?? 100;
+	const steps = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
+	let best = steps[0] ?? 5;
 	for (const step of steps) {
 		if (step <= meters) best = step;
 	}

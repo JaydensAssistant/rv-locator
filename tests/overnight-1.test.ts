@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { describe, it } from 'node:test';
-import { tabElement, tabSwapsFiles } from '../src/hub-cover';
+import { tabElement, tabSwapsFiles } from '../src/hub-surface';
 import { trackGripDrag } from '../src/map-shell';
 import { mountEmbeddedMap, type MapHost } from '../src/map-view';
 import { PhoneChromeWatch, sidebarIsOpen } from '../src/phone-chrome';
@@ -25,20 +25,19 @@ describe('hub blackout', () => {
 		assert.equal(tabSwapsFiles('markdown', true), false);
 	});
 
-	it('takes the whole tab, so the swap cover counts, and nothing from the next tab', () => {
-		const { window } = new JSDOM('<div class="workspace-leaf" id="a"><div class="rv-hub-swap-cover"></div><div class="workspace-leaf-content"></div></div><div class="workspace-leaf" id="b"><div class="workspace-leaf-content"><i></i></div></div>');
+	it('takes the whole tab, and nothing from the next tab', () => {
+		const { window } = new JSDOM('<div class="workspace-leaf" id="a"><b></b><div class="workspace-leaf-content"></div></div><div class="workspace-leaf" id="b"><div class="workspace-leaf-content"><i></i></div></div>');
 		const doc = window.document;
 		const tab = tabElement({ view: { containerEl: doc.querySelector('#a .workspace-leaf-content') } });
 		assert.equal(tab?.id, 'a');
-		assert.equal(tab?.contains(doc.querySelector('.rv-hub-swap-cover')), true);
+		assert.equal(tab?.contains(doc.querySelector('b')), true);
 		assert.equal(tab?.contains(doc.querySelector('i')), false);
 		assert.equal(tabElement({}), null);
 	});
 
 	it('guards both hooks and brings a hub back when its tab kept it', () => {
 		const hook = main.slice(main.indexOf('private installReadingModeOpen'), main.indexOf('private previewStateFor'));
-		assert.match(hook, /const swaps = !plugin\.unloaded && !plugin\.leafInSidebar\(this\);/);
-		assert.match(hook, /const swaps = !plugin\.unloaded && tabSwapsFiles\(viewState\.type, plugin\.leafInSidebar\(this\)\);/);
+		assert.equal(hook.match(/const swaps = !plugin\.unloaded && !plugin\.leafInSidebar\(this\);/g)?.length, 2);
 		assert.equal(hook.match(/if \(swaps\) plugin\.returnHubIfStayed\(this\);/g)?.length, 3);
 	});
 });

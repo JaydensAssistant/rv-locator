@@ -13,6 +13,8 @@ import {
 import { GeocodeRequestError, geocodeAddress } from './geocode-client';
 import { applyGeocodeHit, assignProperty, ensureQuotedLocationList, fillCity, fillSuccessfulVisits, isLockedAddressName, locationPair, planGeocodeWork, readAddress, readProperty, removeProperty, type GeocodeWorkItem, type NoteSnapshot } from './frontmatter';
 import { countyNameKey, decideGeocodePick, homeCountyHits, mergeHomeFirst, placeFilterParam, preferHomeRegion } from './home-base';
+import { OLD_FIELD_LEFT, highestNotesKey, notesKeyIn } from './note-marks';
+import { NoteTextIndex } from './note-text';
 import { HUB_STACK_BELOW_PX, applyNoteMapFrame, leafHoldsHub, mapPanePx, viewportHeightPx, writeViewportHeight } from './hub-layout';
 import { appendCompanionTaken, companionRecency, formatStoredCompanion, recentCompanionNames as collectRecentCompanionNames, stabilizeCompanionFrontmatter as quoteCompanionFrontmatter } from './companions';
 import { appendLogLine, appendShareToFirstStamp, applyVisitBody, applyVisitFrontmatter, ensureAttemptLog, ensureDashboardLeadBlank, ensureVisitButtons, ensureVisitNotesHeading, formatFrontmatterDateTime, formatVisitStamp, insertHomeHeading, nextVisitNotesProperty, recordLoggedLessons, refreshHomeStampAges, restoreExactVisitClocks, shouldNudgePriority, unfoldDashboard, type VisitOutcome } from './visit-log';
@@ -33,10 +35,12 @@ import { campaignIsActive, isCovered, localDay, sanitizeCampaign, withCovered, w
 import { askCampaignCovered, CampaignModal } from './campaign-modal';
 import { hubGroupsFromCache } from './hub-cache';
 import { clearGlanceHold } from './glance-hold';
-import { concealHubList, holdLeafForHubPaint, hostIsHidden, isHubSwapFile, mountNewRvCover, noteSurfaceShown, releaseHubSwapCover, tabElement, tabSwapsFiles, waitForDashboard, type HubCoverPaint, type HubLeaver } from './hub-cover';
+import { concealHubList, hostIsHidden, isHubSwapFile, noteSurfaceShown, tabElement, tabSwapsFiles, type HubLeaver } from './hub-surface';
+import { HubKeeper, type KeeperLeaf, type ViewMakers } from './hub-keeper';
+import { mountNewRvCover, waitForDashboard } from './new-rv-cover';
 import { activeLeafElement, HubOpenerList } from './hub-openers';
 import { shownHubStage } from './map-handoff';
-import { TIGHT_MAP_PX, copyShellBand, createMapShell, destroyMapShell, ensureMapSpacer, holdShellSize, markShellSide, placeShellOver, removeMapSpacers, shellBandPx, showMapShell, sizeMapSpacer, trackGripDrag, visibleMapSpacer, writeShellBand, writeShellUnder } from './map-shell';
+import { TIGHT_MAP_PX, copyShellBand, createMapShell, destroyMapShell, ensureMapSpacer, holdShellSize, markShellSide, mapRoomPx, matchShellToSlot, noteNeedsMapSlot, pickNoteMapHost, placeShellOver, removeMapSpacers, shellBandPx, showMapShell, sizeMapSpacer, trackGripDrag, visibleMapSpacer, writeShellBand, writeMapRoom, writeShellUnder } from './map-shell';
 import { hubReturnChoice, paintedHubLeaf } from './hub-open';
 import { householdLinkNames, hubLabel, hubOpenTarget, mergeHouseholdHubs, movedHubNote, moveHubLeft, DEFAULT_RETURN_HUB, RETURN_VISITS_BASE } from './hub-row';
 import { HubFileSuggestModal } from './hub-suggester';
@@ -51,7 +55,8 @@ import { BarPanel } from './bar-panel';
 import { pillIcons, readNavHistory, type NavHistory } from './nav-history';
 import { NAV_BAND_PX, NavSelector, dispatchNavTab, navGeometry, watchGlassPress, type NavState, type NavTabId } from './nav-selector';
 import { type LogNoteFacts } from './log-identity';
-import { FadeFirst, keepBarsThroughPageJolt, ListScrollHide, NativeBars } from './native-bars';
+import { FadeLog, FadeTimingsModal } from './fade-log';
+import { FadeFirst, HIDDEN_NAV_CLASS, keepBarsThroughPageJolt, ListScrollHide, NativeBars } from './native-bars';
 import { PaneShiftWatch, PhoneChromeWatch, writeShift, type PhoneChromeState, type SideSplit } from './phone-chrome';
 import { PlusMenuHook } from './plus-menu';
 import { shouldHideMobileNav, shouldHideStatusBar } from './status-bar';
@@ -60,7 +65,6 @@ import { elementScrollbarGutterPx } from './glancable-density';
 import { applyListPlace, readListPlace, type ListPlace } from './list-place';
 import { keepNotePlace } from './reading-anchor';
 import { RvMapView, MAP_VIEW_TYPE, mountEmbeddedMap } from './map-view';
-import { listedUsCounties } from './us-county-index';
 import type { MapPin } from './map-pins';
 import { buildMapPins, earthIsOn, heatModeForSort, orderByHubSort, pinLookForHub, type EarthFlags } from './map-pins';
 import { shadeHeats } from './map-shade';
@@ -76,7 +80,7 @@ import { clearInkCache } from './color-math';
 import { cardPersonTitle, filenameCollision, sanitizeNoteName, stripFilenameStamp } from './note-name';
 import { cacheStats, clearTileIndex, HOME_PAD_DEG, loadTileIndex } from './tile-index';
 import { AccentDriftGate, calloutTypeForChoice, readAccentHsl } from './suggestion-callout';
-import { navigatingToFile, withReadingPreview } from './reading-open';
+import { forcedOutOfReading, navigatingToFile, withReadingPreview } from './reading-open';
 import { readLocationFix } from './location-fix';
 import { isHubPage } from './rv-identity';
 import { isRvDashboardNote, isRvHubNote, isRvLocatorSurface, refreshStampAgeLabels } from './rv-note-view';
@@ -99,8 +103,19 @@ import { hubAccentColor, urgencyColorsFor, urgencyInk } from './urgency-palette'
 import { CancelledError, RequestPacer } from './pacer';
 import { redactSecrets } from './redact';
 import { RVLocatorSettingTab } from './settings-tab';
-import { DEFAULT_SETTINGS, FRESH_VISIT_DAYS, attemptLogFullWidth, clampMapSplit, defaultNearbySort, mergeSettings, sanitizeNearbySort, type CacheEntry, type GeocodeHit, type NearbySortPreference, type RVLocatorSettings, type StoredPluginData } from './types';
+import { DEFAULT_SETTINGS, FRESH_VISIT_DAYS, attemptLogFullWidth, clampMapSplit, defaultNearbySort, loadNearbySort, mergeSettings, NEARBY_SORT_DEFAULT, sanitizeNearbySort, type CacheEntry, type GeocodeHit, type NearbySortPreference, type RVLocatorSettings, type StoredPluginData } from './types';
 import { NearbyVanillaView } from './vanilla-view';
+
+function asKept(leaf: WorkspaceLeaf): KeeperLeaf {
+	return leaf as unknown as KeeperLeaf;
+}
+
+/** The note gets a view of its own. Like before, it opens in the mode the tab was in unless the open says otherwise. */
+function stateFromHub(leaf: WorkspaceLeaf, viewState: ViewState): ViewState {
+	const { view } = leaf;
+	if (viewState.type !== 'markdown' || !(view instanceof MarkdownView) || viewState.state?.mode != null) return viewState;
+	return { ...viewState, state: { ...viewState.state, mode: view.getMode(), source: view.getState().source } };
+}
 
 function cacheValue(frontmatter: { [key: string]: unknown } | undefined, key: string): unknown {
 	return frontmatter?.[key];
@@ -136,7 +151,7 @@ const AGE_REFRESH_DELAYS_MS = [0, 250, 1_000] as const;
 /** Any folder called Templates, at any depth. Files there are someone's own templates and are never rewritten. */
 const TEMPLATE_FOLDER = /(?:^|\/)templates\//i;
 
-/** Meta Bind mounts its textAreas after the section renders, sometimes well after. */
+/** The notes boxes mount after the section renders, sometimes well after. */
 const NOTES_FIT_DELAYS_MS = [0, 250, 1_000, 2_500] as const;
 /**
  * The note's Home button is still dispatching its click when the sheet
@@ -148,6 +163,9 @@ const COMPANION_PROMPT_DELAY_MS = 40;
 const NEARBY_LAYOUTS: readonly NearbyLayout[] = [
 	{ id: GLANCABLE_VIEW_TYPE, name: 'Return Visits', icon: 'smartphone', mode: 'glancable', scope: 'all' },
 ];
+
+/** A page touch this recent is what sent the keyboard away. */
+const PAGE_TOUCH_MS = 700;
 
 export default class RVLocatorPlugin extends Plugin {
 	settings: RVLocatorSettings = DEFAULT_SETTINGS;
@@ -166,7 +184,7 @@ export default class RVLocatorPlugin extends Plugin {
 	/** One navigation repaint per frame, for the note that is actually showing. */
 	private chromeFrame: number | null = null;
 	private chromePaths = new Set<string>();
-	private stopMetaBindSweep: (() => void) | null = null;
+	private stopFieldSweep: (() => void) | null = null;
 	/** True while a rename restores the mode the note already had. */
 	private keepRenameMode = false;
 	private glanceScrollbarKnown = false;
@@ -182,8 +200,8 @@ export default class RVLocatorPlugin extends Plugin {
 	/** Note text for the campaign chip. The Log block does not have to be on screen. */
 	private noteBodies = new Map<string, string>();
 	private maskingStamps = false;
-	private readonly stampHeaders = new WeakSet<HTMLElement>();
-	private readonly visitSurfaces = new WeakSet<HTMLElement>();
+	/** What this plugin watches on a page or a tab, and how to stop. An entry goes when its page is closed. */
+	private readonly pageWatches = new Map<HTMLElement, () => void>();
 	/** Picked Geoapify hit whose formatted address was submitted unchanged. */
 	private verifiedNewRvHit: GeocodeHit | null = null;
 	/** The next geocode of a note this plugin just created stays quiet. */
@@ -191,13 +209,24 @@ export default class RVLocatorPlugin extends Plugin {
 	private glancePainters = new Set<(parent: HTMLElement, path: string) => boolean>();
 	private glanceWidths = new Set<() => number>();
 	private glanceLayouts = new Set<{ read: () => number; root: HTMLElement | null }>();
-	/** Set while Add a housemate is creating a note. The template skips geocode. */
+	/** Set while Add a housemate is creating a note. That note skips geocode. */
 	/** RV note that opened the hub. The first painted card with this path gets the land tint. */
 	private hubArrivalPath: string | null = null;
-	/** Hub file the cover is opening. The snapshot sorts under this path, not the note it covers. */
-	private coverHubPath = '';
+	/** Each hub as it was left, until a return has used it. */
+	private readonly hubPlaces = new Map<string, ListPlace>();
+	/** The hub's own view, set aside whole while a note is open in its tab. */
+	readonly hubKeeper = new HubKeeper({
+		makers: () => (this.app as unknown as { viewRegistry?: ViewMakers }).viewRegistry ?? null,
+		hubs: (leaf) => this.hubsIn(leaf as unknown as WorkspaceLeaf),
+		landing: (leaf) => this.hubIsBack(leaf as unknown as WorkspaceLeaf),
+		leaves: () => this.workspaceLeaves() as unknown as KeeperLeaf[],
+	});
+	/** History is bringing a hub back from a page that is not a visit, so no card says where to land. */
+	private hubReturning = false;
 	/** Set only around a hub-link open, so a Quick Switcher open is not treated as a return. */
 	private hubLinkOpen = false;
+	/** The arrival came from the note's own hub link, which always goes to that visit's card. */
+	private hubArrivalLinked = false;
 	/** A direct hub open starts the list at the top. A return leaves this false. */
 	private hubListAtTop = false;
 	private snoozeRollTimer: number | null = null;
@@ -212,7 +241,7 @@ export default class RVLocatorPlugin extends Plugin {
 	private headPin = new Map<string, Record<string, unknown>>();
 	/** Frontmatter from metadataCache 'changed', not a read that raced the update. */
 	private cachedFrontmatter = new Map<string, Record<string, unknown>>();
-	/** New RV focus waits for the template prompt to close. No clock during the prompt. */
+	/** New RV focus waits for the open sheet to close. No clock while it is open. */
 	private pendingNewRvPath: string | null = null;
 	private armedNewRvPath: string | null = null;
 	private armedNewRvEl: HTMLElement | null = null;
@@ -222,8 +251,14 @@ export default class RVLocatorPlugin extends Plugin {
 	private addressOverride = new Map<string, string>();
 	/** Value already handed to an in-flight address write. Blocks blur+change doubles. */
 	private addressCommit = new Map<string, string>();
-	/** RV-B104. Other people's .base files get no bar and no hub cover. */
+	/** RV-B104. Other people's .base files get no bar and no hub handling. */
 	private readonly rvBases = new RvBaseIndex();
+	/** The words of the notes, for the hub search. Empty until search first opens. */
+	readonly noteTexts = new NoteTextIndex(async (path) => {
+		const file = this.app.vault.getAbstractFileByPath(path);
+		if (!(file instanceof TFile)) return null;
+		return { body: await this.app.vault.cachedRead(file), frontmatter: this.noteFrontmatter(path) };
+	});
 	/** One campaign at a time. Null when none is saved. */
 	campaign: CampaignRecord | null = null;
 	/** Coverage answers collected beside the companion prompt, keyed by note path. */
@@ -523,7 +558,11 @@ export default class RVLocatorPlugin extends Plugin {
 			}
 			const active = this.app.workspace.getActiveFile();
 			if (!active || file.path === active.path) this.applyLayoutClasses();
-			if (file instanceof TFile) this.rememberNoteText(file);
+			if (file instanceof TFile) {
+				this.hubKeeper.touch(file.path);
+				this.rememberNoteText(file);
+				void this.noteTexts.changed(file.path);
+			}
 			this.maskFilenameStamps();
 			const repaint = (): void => {
 				if (this.unloaded) return;
@@ -555,10 +594,23 @@ export default class RVLocatorPlugin extends Plugin {
 		this.registerEvent(this.app.workspace.on('layout-change', () => {
 			// Obsidian can build its phone navigation after us, or build it again.
 			this.plusMenu?.sync();
+			this.hubKeeper.sweep();
+			this.releasePageWatches();
 			this.scheduleAgeRefresh();
 			this.releaseClosedVisitNotes();
 			this.syncNoteHubBar();
 		}));
+		this.registerDomEvent(document, 'pointerdown', () => { this.lastTouch = Date.now(); }, { capture: true });
+		for (const name of ['keyboardWillHide', 'keyboardDidShow']) {
+			const heard = (event: Event): void => {
+				if (name === 'keyboardWillHide') this.keyboardLeft(event);
+				else this.keyboardCame();
+			};
+			window.addEventListener(name, heard);
+			this.register(() => { window.removeEventListener(name, heard); });
+		}
+		this.registerDomEvent(document, 'visibilitychange', () => { this.resumeMapShell(); });
+		this.registerDomEvent(window, 'pageshow', () => { this.resumeMapShell(); });
 		this.registerEvent(this.app.workspace.on('css-change', () => {
 			this.recolorOpenSuggestions();
 			this.checkAccent();
@@ -614,6 +666,9 @@ export default class RVLocatorPlugin extends Plugin {
 		this.syncPhoneChrome(next.sidebar !== before.sidebar);
 	}
 
+	/** What the capsule last followed. Bars that moved since then are moving beside it. */
+	private followedBars = false;
+
 	/** Full screen is a deliberate tap, so this ignores Obsidian's Automatic full screen setting. */
 	private syncFullMapBars(on: boolean): void {
 		if (on === this.fullMapShown) return;
@@ -635,15 +690,22 @@ export default class RVLocatorPlugin extends Plugin {
 	}
 
 	private barsLead: FadeFirst | null = null;
+	private readonly fadeLog = new FadeLog();
 
 	/** Scrolling the hub list hides the bars as scrolling a note does, under the same Obsidian setting. */
 	private watchListScroll(): void {
 		const vault = this.app.vault as typeof this.app.vault & { getConfig?: (key: string) => unknown };
 		const lead = new FadeFirst(
 			this.nativeBars,
-			(away) => { this.navSelector?.setAway(away || this.fullMapShown); },
-			() => { this.syncPhoneChrome(false); },
+			(away) => this.navSelector?.setAway(away || this.fullMapShown, 'ahead'),
+			() => {
+				// The bars just moved. The watcher hears of it later, and its old answer would turn the fade around.
+				this.phoneChrome?.check();
+				this.syncPhoneChrome(false);
+			},
 			window,
+			() => this.navSelector?.fade() ?? null,
+			this.fadeLog,
 		);
 		this.barsLead = lead;
 		const rule = new ListScrollHide(() => {
@@ -655,7 +717,7 @@ export default class RVLocatorPlugin extends Plugin {
 		const listOf = (event: Event): Element | null => {
 			const target = event.target as Element | null;
 			const list = typeof target?.closest === 'function' ? target.closest('.rv-locator-scroll') : null;
-			return list && !list.closest('.rv-hub-swap-cover') ? list : null;
+			return list ?? null;
 		};
 		this.registerDomEvent(document, 'touchmove', (event) => {
 			const list = listOf(event);
@@ -663,7 +725,10 @@ export default class RVLocatorPlugin extends Plugin {
 		}, { capture: true, passive: true });
 		this.registerDomEvent(document, 'scroll', (event) => {
 			const list = listOf(event);
-			if (list && list === event.target) rule.scroll(list);
+			if (list && list === event.target) {
+				rule.scroll(list, event.timeStamp);
+				this.fadeLog.scrolled(event.timeStamp, () => rule.speed(event.timeStamp));
+			}
 			// Obsidian's own listener runs after this one. The frame callback runs after both, before the paint.
 			else if (!list && !this.fullMapShown) keepBarsThroughPageJolt(event.target as Element | null, this.nativeBars, (check) => { window.requestAnimationFrame(check); });
 		}, { capture: true, passive: true });
@@ -677,7 +742,12 @@ export default class RVLocatorPlugin extends Plugin {
 	private syncPhoneChrome(sidebarMoved = true): void {
 		const chrome = this.phoneChrome?.current();
 		const sidebar = chrome?.sidebar === true;
-		if (!this.barsLead?.leading()) this.navSelector?.setAway(chrome?.hiddenNav === true || chrome?.toolbar === true || this.fullMapShown);
+		if (!this.barsLead?.leading()) {
+			const barsAway = document.body.classList.contains(HIDDEN_NAV_CLASS);
+			const cue = barsAway === this.followedBars ? 'alone' : 'beside';
+			this.followedBars = barsAway;
+			void this.navSelector?.setAway(chrome?.hiddenNav === true || chrome?.toolbar === true || this.fullMapShown, cue);
+		}
 		if (!sidebarMoved) return;
 		if (sidebar) {
 			this.navSelector?.dismiss();
@@ -699,6 +769,7 @@ export default class RVLocatorPlugin extends Plugin {
 			ios: () => Platform.isIosApp,
 			enabled: () => !this.unloaded,
 			navbar: () => (this.app as App & { mobileNavbar?: unknown }).mobileNavbar,
+			nativeChrome: () => (this.app as App & { nativeChrome?: unknown }).nativeChrome,
 			createNewRv: () => { void this.createNewRv(); },
 			changed: () => { this.syncNav(); },
 		});
@@ -707,9 +778,17 @@ export default class RVLocatorPlugin extends Plugin {
 		this.navSelector = new NavSelector((id, state) => { this.onNavTab(id, state); }, document, () => pillIcons(this.tabHistory()), (picked) => {
 			// The tray takes the strip's place. Closing it does not bring the old panel back.
 			if (picked === null || picked !== this.barPanel.kind) this.barPanel.close();
+		}, () => {
+			if (!this.barPanel.kind) return false;
+			// A search or sort that is still waiting for its hub is not wanted any more either.
+			this.hubControlTurn += 1;
+			this.barPanel.close();
+			return true;
 		});
 		this.register(watchGlassPress(document));
 		this.watchListScroll();
+		// No button and no command. Whoever tunes the fade on a phone opens obsidian://rv-fade-timings.
+		this.registerObsidianProtocolHandler('rv-fade-timings', () => { new FadeTimingsModal(this.app, this.fadeLog).open(); });
 		this.holdFullMapTaps();
 		this.syncPhoneChrome();
 		this.syncNav();
@@ -795,9 +874,14 @@ export default class RVLocatorPlugin extends Plugin {
 		attempt();
 	}
 
+	private layoutLeft = false;
+
 	/** Body classes for the center-align toggles and the Attempt Log width. */
 	applyLayoutClasses(): void {
 		const on = !this.unloaded;
+		// A copy that was replaced clears the page once. A late call from it must not undo the new copy's.
+		if (this.layoutLeft) return;
+		this.layoutLeft = !on;
 		const body = document.body;
 		body.toggleClass('rv-iphone', on && Platform.isIosApp && Platform.isPhone);
 		body.toggleClass('rv-phone-nav', this.phoneNavOn());
@@ -810,7 +894,9 @@ export default class RVLocatorPlugin extends Plugin {
 		body.toggleClass('rv-wide-visit-buttons', on && this.settings.wideVisitButtons);
 		body.toggleClass('rv-suggestions-outside-left', on && this.settings.leftAlignSuggestionBullets);
 		body.toggleClass('rv-full-width-callout', on && this.settings.fullWidthCallout);
-		body.toggleClass('rv-map-open', on && (this.hubMapOpen || this.noteMapOpen));
+		const mapOpen = on && (this.hubMapOpen || this.noteMapOpen);
+		body.toggleClass('rv-map-open', mapOpen);
+		if (!mapOpen) writeMapRoom(body.ownerDocument, 0);
 		body.toggleClass('rv-hide-statusbar', on && shouldHideStatusBar(this.noteHidesStatusBar(), this.settings.hideStatusBar, this.standaloneBaseOpen()));
 		body.toggleClass('rv-hide-mobile-nav', on && !this.phoneNavOn() && shouldHideMobileNav(this.activeLocatorSurface(), this.standaloneBaseOpen()));
 		this.paintHubAccent();
@@ -897,6 +983,28 @@ export default class RVLocatorPlugin extends Plugin {
 	registerEmbedRefit(refit: () => void): () => void {
 		this.embedRefitters.add(refit);
 		return () => { this.embedRefitters.delete(refit); };
+	}
+
+	private lastTouch = 0;
+
+	/**
+	 * The app's own X over the keyboard closes it, and search with it. That button
+	 * is not part of the page, so the page hears no touch. A touch on the page that
+	 * sends the keyboard away, such as one on a found card, leaves the results up.
+	 */
+	private keyboardLeft(event: Event): void {
+		if (this.unloaded || document.hidden || !this.phoneNavOn() || this.barPanel.kind !== 'search') return;
+		if ((event as Event & { hasPhysicalKeyboard?: boolean }).hasPhysicalKeyboard) return;
+		if (Date.now() - this.lastTouch < PAGE_TOUCH_MS) return;
+		this.barPanel.close();
+	}
+
+	/** The part of a note above a small map gets shorter. The box being typed in stays in it. */
+	private keyboardCame(): void {
+		const field = document.activeElement;
+		if (!this.noteMapOpen || !(field instanceof HTMLElement) || !field.matches('textarea, input')) return;
+		const page = field.closest('.workspace-leaf-content.is-note-map > .view-content');
+		if (page && field.getBoundingClientRect().bottom > page.getBoundingClientRect().bottom) field.scrollIntoView({ block: 'nearest' });
 	}
 
 	/** The hub bar on each open RV note. A hub leaf keeps its own bar. */
@@ -1045,7 +1153,7 @@ export default class RVLocatorPlugin extends Plugin {
 		return root.querySelector('.rv-locator-view') != null;
 	}
 
-	/** Map earth, archive label, Quick Facts, and the shared Hub row. Meta Bind may remount, so this runs again. */
+	/** Map earth, archive label, Quick Facts, and the shared Hub row. A section may be drawn again, so this runs again. */
 	private decorateOpenNote(element: HTMLElement, path: string): void {
 		installVisitNoteRelease(element.ownerDocument);
 		this.bindMapFocusRelease(element);
@@ -1341,9 +1449,6 @@ export default class RVLocatorPlugin extends Plugin {
 
 	/** The file this list belongs to. A hub and a base keep separate card models. */
 	glanceSurfacePath(surface: HTMLElement): string {
-		if (surface && typeof surface.closest === 'function' && surface.closest('.rv-hub-swap-cover') && this.coverHubPath) {
-			return this.coverHubPath;
-		}
 		const markdown = surface ? this.pathForSurface(surface) : '';
 		if (markdown) return markdown;
 		const workspace = this.app.workspace as {
@@ -1376,17 +1481,29 @@ export default class RVLocatorPlugin extends Plugin {
 		const surface = start.classList.contains('markdown-preview-view') || start.classList.contains('markdown-reading-view')
 			? start
 			: start.closest('.markdown-preview-view, .markdown-reading-view');
-		if (!(surface instanceof HTMLElement) || this.visitSurfaces.has(surface)) return;
-		this.visitSurfaces.add(surface);
+		if (!(surface instanceof HTMLElement) || this.pageWatches.has(surface)) return;
 		const watch = watchVisitSurface(surface, () => {
 			if (this.unloaded) return;
 			const livePath = this.pathForSurface(surface) || path;
 			this.refreshVisitCards(livePath, surface, false, true);
 		});
-		this.registerDomEvent(surface, 'scroll', () => {
+		const scrolled = (): void => {
 			if (!this.unloaded) watch.schedule();
-		}, { passive: true });
-		this.register(() => watch.stop());
+		};
+		surface.addEventListener('scroll', scrolled, { passive: true });
+		this.pageWatches.set(surface, () => {
+			surface.removeEventListener('scroll', scrolled);
+			watch.stop();
+		});
+	}
+
+	/** Registering these on the plugin kept every note ever opened in memory. The hub that waits keeps its own. */
+	private releasePageWatches(all = false): void {
+		for (const [page, stop] of [...this.pageWatches]) {
+			if (!all && (page.isConnected || this.hubKeeper.holds(page))) continue;
+			this.pageWatches.delete(page);
+			stop();
+		}
 	}
 
 	/**
@@ -1449,14 +1566,13 @@ export default class RVLocatorPlugin extends Plugin {
 
 	/** Re-apply after Obsidian writes the filename back. Never watches the editor or the file explorer. */
 	private watchStampHeader(header: HTMLElement): void {
-		if (this.stampHeaders.has(header) || typeof MutationObserver === 'undefined') return;
-		this.stampHeaders.add(header);
+		if (this.pageWatches.has(header) || typeof MutationObserver === 'undefined') return;
 		const observer = new MutationObserver(() => {
 			if (this.maskingStamps || this.unloaded) return;
 			this.maskFilenameStamps();
 		});
 		observer.observe(header, { subtree: true, childList: true, characterData: true });
-		this.register(() => observer.disconnect());
+		this.pageWatches.set(header, () => observer.disconnect());
 	}
 
 	/** Accent vars on the leaf before the preview's first paint. */
@@ -1490,35 +1606,22 @@ export default class RVLocatorPlugin extends Plugin {
 		const plugin = this;
 		proto.openFile = function (this: WorkspaceLeaf, file: TFile, openState?: OpenViewState) {
 			const swaps = !plugin.unloaded && !plugin.leafInSidebar(this);
+			const returns = swaps && plugin.hubKeeper.waits(asKept(this), file.path);
+			// The bar closes a search for the next page, so the hub keeps its search first.
+			if (swaps && file.path !== plugin.leafFile(this)?.path && plugin.hubCanRest(this)) plugin.hubKeeper.ready(asKept(this));
 			if (swaps) plugin.beginBarNav(file);
 			if (swaps && plugin.coversHubOpen(file)) {
 				plugin.quiesceHubWork();
-				const leaving = (this.view as { file?: TFile } | undefined)?.file;
-				const leavingData = leaving instanceof TFile ? plugin.noteFrontmatter(leaving.path) : null;
-				const fromNote = leaving instanceof TFile && isRvDashboardNote(leavingData) && !isRvHubNote(leavingData)
-					? leaving.path
-					: null;
-				const choice = hubReturnChoice({
-					linkOpen: plugin.hubLinkOpen,
-					arrival: plugin.peekHubArrival(),
-					fromNotePath: fromNote,
-				});
-				if (choice.listAtTop) plugin.noteDirectHubOpen();
-				else {
-					if (choice.arrival) plugin.keepHubArrival(choice.arrival);
-					plugin.hubLinkOpen = false;
-					plugin.hubListAtTop = false;
-				}
+				if (plugin.aimHubOpen(this)) plugin.noteDirectHubOpen();
 				plugin.retainMapForHub();
-				const leafEl = (this.view as { containerEl?: HTMLElement } | undefined)?.containerEl;
-				holdLeafForHubPaint(leafEl, plugin.hubCoverOptions(file.basename, file.path));
 				plugin.paintEarthStates();
 				if (plugin.hubListAtTop) plugin.pinDirectHubScroll();
 			} else if (swaps) {
 				plugin.carryMapToOpenedFile(file);
-				plugin.leaveHubForNote(this);
+				if (!plugin.hubCanRest(this)) plugin.leaveHubForNote(this);
 			}
-			const result = openFile.call(this, file, plugin.previewStateFor(file, openState));
+			// A hub that waits comes back in the mode it was left in.
+			const result = openFile.call(this, file, returns ? openState : plugin.previewStateFor(file, openState));
 			if (result instanceof Promise) {
 				return result.finally(() => {
 					if (plugin.holdBarFor === file.path) plugin.holdBarFor = null;
@@ -1528,36 +1631,24 @@ export default class RVLocatorPlugin extends Plugin {
 			return result;
 		};
 		proto.setViewState = function (this: WorkspaceLeaf, viewState: ViewState, eState?: unknown) {
-			const swaps = !plugin.unloaded && tabSwapsFiles(viewState.type, plugin.leafInSidebar(this));
-			if (swaps) {
-				const nextPath = typeof viewState.state?.file === 'string' ? viewState.state.file : '';
-				const currentPath = (this.view as { file?: { path?: string } } | undefined)?.file?.path ?? '';
-				if (nextPath && nextPath !== currentPath) {
-					const next = plugin.app.vault.getFileByPath(nextPath);
-					if (next instanceof TFile && !plugin.coversHubOpen(next)) plugin.leaveHubForNote(this);
-					else if (next instanceof TFile) {
-						const currentFile = currentPath ? plugin.app.vault.getFileByPath(currentPath) : null;
-						const currentData = currentFile instanceof TFile ? plugin.noteFrontmatter(currentFile.path) : null;
-						const fromNote = currentFile instanceof TFile && isRvDashboardNote(currentData) && !isRvHubNote(currentData)
-							? currentFile.path
-							: null;
-						const choice = hubReturnChoice({
-							linkOpen: plugin.hubLinkOpen,
-							arrival: plugin.peekHubArrival(),
-							fromNotePath: fromNote,
-						});
-						if (!choice.listAtTop) {
-							if (choice.arrival) plugin.keepHubArrival(choice.arrival);
-							plugin.hubLinkOpen = false;
-							plugin.hubListAtTop = false;
-							const leafEl = (this.view as { containerEl?: HTMLElement } | undefined)?.containerEl;
-							holdLeafForHubPaint(leafEl, plugin.hubCoverOptions(next.basename, next.path));
-						}
-						plugin.quiesceHubWork();
-					}
-				}
+			const swaps = !plugin.unloaded && !plugin.leafInSidebar(this);
+			const nextPath = typeof viewState.state?.file === 'string' ? viewState.state.file : '';
+			const currentPath = (this.view as { file?: { path?: string } } | undefined)?.file?.path ?? '';
+			const next = swaps && nextPath && nextPath !== currentPath ? plugin.app.vault.getFileByPath(nextPath) : null;
+			const leaf = asKept(this);
+			const returns = next != null && plugin.hubKeeper.canReturn(leaf, nextPath, viewState.type);
+			if (next && plugin.coversHubOpen(next)) {
+				const direct = plugin.aimHubOpen(this);
+				// Built anew, so its place comes from memory. A hub that waited still has its own.
+				if (direct && !returns && !plugin.hubListAtTop && plugin.hubPlaces.has(next.path)) plugin.hubReturning = true;
+				plugin.quiesceHubWork();
 			}
-			const result = setViewState.call(this, plugin.previewViewState(this, viewState), eState);
+			const rests = next != null && !returns && plugin.hubCanRest(this);
+			if (next && !returns && !rests && tabSwapsFiles(viewState.type, false) && !plugin.coversHubOpen(next)) plugin.leaveHubForNote(this);
+			const state = returns ? plugin.hubKeeper.asLeft(viewState)
+				: plugin.previewViewState(this, rests ? stateFromHub(this, viewState) : viewState, eState);
+			const open = (): Promise<void> => setViewState.call(this, state, eState);
+			const result = returns ? plugin.hubKeeper.back(leaf, open) : rests ? plugin.hubKeeper.rest(leaf, open) : open();
 			const after = (): void => {
 				if (plugin.unloaded) return;
 				const view = this.view;
@@ -1566,6 +1657,7 @@ export default class RVLocatorPlugin extends Plugin {
 				}
 				plugin.landHistoryHubMap(this);
 				if (swaps) plugin.returnHubIfStayed(this);
+				if (next && !returns && plugin.coversHubOpen(next)) plugin.hubKeeper.replaced(leaf, next.path);
 			};
 			if (result instanceof Promise) {
 				return result.then((value) => { after(); return value; }, (error: unknown) => {
@@ -1582,17 +1674,52 @@ export default class RVLocatorPlugin extends Plugin {
 		});
 	}
 
+	/**
+	 * What a hub open is for. True is a direct open, which starts the list at the
+	 * top. Otherwise the card of the visit that was open is where the list lands.
+	 */
+	private aimHubOpen(leaf: WorkspaceLeaf): boolean {
+		const leaving = (leaf.view as { file?: TFile } | undefined)?.file;
+		const data = leaving instanceof TFile ? this.noteFrontmatter(leaving.path) : null;
+		const choice = hubReturnChoice({
+			linkOpen: this.hubLinkOpen,
+			arrival: this.peekHubArrival(),
+			fromNotePath: leaving instanceof TFile && isRvDashboardNote(data) && !isRvHubNote(data) ? leaving.path : null,
+		});
+		if (choice.listAtTop) return true;
+		if (choice.arrival) this.keepHubArrival(choice.arrival);
+		this.hubLinkOpen = false;
+		this.hubListAtTop = false;
+		return false;
+	}
+
+	/** This tab shows a hub, not a note that happens to hold a list. */
+	private hubCanRest(leaf: WorkspaceLeaf): boolean {
+		const file = this.leafFile(leaf);
+		if (!file || !(this.coversHubOpen(file) || file.path === this.settings.hubNotePath)) return false;
+		return this.hubKeeper.canRest(asKept(leaf));
+	}
+
+	/** The hub's view is in the tab again. The map and the reading mode have to know before the first frame. */
+	private hubIsBack(leaf: WorkspaceLeaf): void {
+		const file = this.leafFile(leaf);
+		if (!file) return;
+		this.readingViewFor.set(leaf, file.path);
+		this.retainMapForHub();
+	}
+
 	private previewStateFor(file: TFile, openState?: OpenViewState): OpenViewState | undefined {
 		if (this.keepRenameMode) return openState;
 		if (!this.noteOpensInReading(file)) return openState;
 		return withReadingPreview(openState);
 	}
 
-	private previewViewState(leaf: WorkspaceLeaf, viewState: ViewState): ViewState {
+	private previewViewState(leaf: WorkspaceLeaf, viewState: ViewState, eState?: unknown): ViewState {
 		if (this.keepRenameMode) return viewState;
 		const nextPath = typeof viewState.state?.file === 'string' ? viewState.state.file : '';
-		const current = leaf.view instanceof MarkdownView ? leaf.view.file?.path ?? '' : '';
-		if (!navigatingToFile(current, nextPath)) return viewState;
+		const view = leaf.view instanceof MarkdownView ? leaf.view : null;
+		const current = view?.file?.path ?? '';
+		if (!navigatingToFile(current, nextPath) && !(view && current === nextPath && forcedOutOfReading(view.getMode(), viewState, eState))) return viewState;
 		const file = this.app.vault.getFileByPath(nextPath);
 		if (!(file instanceof TFile) || !this.noteOpensInReading(file)) return viewState;
 		return withReadingPreview(viewState);
@@ -1907,9 +2034,10 @@ export default class RVLocatorPlugin extends Plugin {
 		}
 		this.chromeFrame = null;
 		this.chromePaths.clear();
-		releaseHubSwapCover(document, true);
-		this.stopMetaBindSweep?.();
-		this.stopMetaBindSweep = null;
+		this.hubKeeper.drop();
+		this.releasePageWatches(true);
+		this.stopFieldSweep?.();
+		this.stopFieldSweep = null;
 		clearVisitNoteCaches();
 		document.body.classList.remove('rv-hide-backlinks', 'rv-hide-note-status');
 		this.stopVisitFocus?.();
@@ -2269,6 +2397,7 @@ export default class RVLocatorPlugin extends Plugin {
 			return;
 		}
 		this.hubArrivalPath = sourcePath;
+		this.hubArrivalLinked = true;
 		const dest = this.app.vault.getFileByPath(opened) ?? this.app.metadataCache.getFirstLinkpathDest(opened, sourcePath);
 		if (dest?.extension === 'md' && !this.noteHoldsBase(dest)) {
 			// A chosen note without the list in it. There are no cards to wait for.
@@ -2277,16 +2406,15 @@ export default class RVLocatorPlugin extends Plugin {
 		}
 		const leaf = paintedHubLeaf(this.workspaceLeaves(), dest?.path ?? null, opened);
 		if (leaf) {
+			// This one was never left. It is where the person last had it.
+			this.hubPlaces.delete(dest?.path ?? '');
 			void this.app.workspace.revealLeaf(leaf);
 			this.notifyHubArrival();
 			return;
 		}
-		const active = this.app.workspace.getMostRecentLeaf();
 		this.hubLinkOpen = true;
 		this.hubListAtTop = false;
 		this.retainMapForHub();
-		const leafEl = (active?.view as { containerEl?: HTMLElement } | undefined)?.containerEl;
-		holdLeafForHubPaint(leafEl, this.hubCoverOptions(dest?.basename ?? opened, dest?.path ?? ''));
 		this.paintEarthStates();
 		void this.app.workspace.openLinkText(opened, sourcePath);
 	}
@@ -2348,7 +2476,7 @@ export default class RVLocatorPlugin extends Plugin {
 		this.pinScanStop = null;
 	}
 
-	/** Phone frames before the hub view exists stay covered by the note. */
+	/** A hub note, or a base of ours. */
 	private coversHubOpen(file: TFile): boolean {
 		const cached = this.cachedFrontmatter.get(file.path);
 		const stored = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
@@ -2424,28 +2552,8 @@ export default class RVLocatorPlugin extends Plugin {
 	 */
 	private pinFrontmatter(path: string, data: Record<string, unknown>): void {
 		this.cachedFrontmatter.set(path, { ...data });
+		this.hubKeeper.touch(path);
 		clearGlanceHold();
-	}
-
-	/** Cover options for a hub open. A landed card clears the one-shot arrival. */
-	private hubCoverOptions(title: string, path = ''): HubCoverPaint {
-		if (path) this.coverHubPath = path;
-		return {
-			title,
-			mount: (host) => this.mountHubSnapshot(host),
-			onLand: (path) => {
-				if (this.hubArrivalPath === path) this.hubArrivalPath = null;
-			},
-			beforeRelease: () => { this.handHubMapToLive(); },
-			openCard: (path) => {
-				this.coverOpeningNote = true;
-				if (this.hubMapOpen || this.noteMapOpen) this.keepMapWithNote(path);
-				else {
-					this.coverOpeningNote = false;
-					void this.app.workspace.openLinkText(path, '', false);
-				}
-			},
-		};
 	}
 
 	/** Note to hub, and hub to a bases file: the painted map stays on, and the hub earth lights. */
@@ -2489,18 +2597,9 @@ export default class RVLocatorPlugin extends Plugin {
 		return this.returnParkedMap;
 	}
 
-	/** Cover drop. The shell stays. The live hub only points at it. */
-	private handHubMapToLive(): void {
-		if (this.coverOpeningNote) return;
-		if (!this.hubMapOpen && !this.noteMapOpen) return;
-		const shell = this.ensureMapShell();
-		this.followMapShell();
-		shell.handle.invalidateSize();
-	}
-
 	/**
-	 * History back restores the hub with setViewState, so the cover's
-	 * beforeRelease never runs. The parked note map has to move into the hub slot.
+	 * History back restores the hub with setViewState, not openFile. The parked
+	 * note map has to move into the hub slot.
 	 */
 	landHistoryHubMap(leaf: WorkspaceLeaf): void {
 		if (this.unloaded) return;
@@ -2549,6 +2648,7 @@ export default class RVLocatorPlugin extends Plugin {
 	/** Quick Switcher and every other direct hub open. Not a hub link, and not history back. */
 	private noteDirectHubOpen(): void {
 		this.hubArrivalPath = null;
+		this.hubReturning = false;
 		this.hubListAtTop = true;
 	}
 
@@ -2564,7 +2664,7 @@ export default class RVLocatorPlugin extends Plugin {
 			let pinned = false;
 			for (let index = 0; index < nodes.length; index += 1) {
 				const node = nodes[index];
-				if (!(node instanceof HTMLElement) || node.closest('.rv-hub-swap-cover') || hostIsHidden(node)) continue;
+				if (!(node instanceof HTMLElement) || hostIsHidden(node)) continue;
 				node.scrollTop = 0;
 				if (node.clientHeight > 1) pinned = true;
 			}
@@ -2572,14 +2672,6 @@ export default class RVLocatorPlugin extends Plugin {
 			else requestAnimationFrame(() => step(left - 1));
 		};
 		requestAnimationFrame(() => step(8));
-	}
-
-	/** Cached hub drawn into the swap cover. The same painter the real view uses. */
-	private mountHubSnapshot(host: HTMLElement): () => void {
-		const view = new NearbyGlancableView({ app: this.app } as unknown as QueryController, host, this);
-		// Only a loaded view runs its registered cleanups when it is unloaded.
-		view.load();
-		return () => { view.unload(); };
 	}
 
 	/** Frontmatter lands first so a later body `changed` event cannot revive the old head. */
@@ -2880,11 +2972,8 @@ export default class RVLocatorPlugin extends Plugin {
 	private mapCanvases = new Set<{ refresh(): void; reloadPins?(): void; fullscreenChanged?(): void; releaseTouches?(): void; focus(path: string | null, center: boolean, source?: 'follow' | 'card'): void }>();
 	/** Leaflet handle for the map node that is parked between two views. */
 	private parkedHandle: { destroy(): void; applyRenderedOrder(paths: readonly string[]): void; invalidateSize(): void } | null = null;
-	/** A cover card opened a note. The hub must not take the map back. */
-	private coverOpeningNote = false;
 	/** Last map this plugin mounted. The handoff reuses it instead of constructing a second one. */
 	private lastMapHandle: { destroy(): void; applyRenderedOrder(paths: readonly string[]): void; invalidateSize(): void } | null = null;
-	private liveHubAdopter: ((el: HTMLElement, api: { destroy(): void; applyRenderedOrder(paths: readonly string[]): void; invalidateSize(): void } | null) => void) | null = null;
 	/** The view that parked the map may claim it back. A refresh during the handoff may not. */
 	private returnParkedMap = false;
 	/** A card tap already parked the map and will settle it. The open hook must not settle twice. */
@@ -2917,7 +3006,6 @@ export default class RVLocatorPlugin extends Plugin {
 		this.hubMapOpen = false;
 		this.noteMapOpen = false;
 		this.noteMapHandoff = false;
-		this.coverOpeningNote = false;
 		this.returnParkedMap = false;
 		this.dropParkedMap();
 		this.setHubMapFullscreen(false);
@@ -2955,10 +3043,7 @@ export default class RVLocatorPlugin extends Plugin {
 	keepMapWithNote(path: string): void {
 		this.mapFocusPath = path;
 		const file = this.app.vault.getFileByPath(path);
-		if (!(file instanceof TFile)) {
-			this.coverOpeningNote = false;
-			return;
-		}
+		if (!(file instanceof TFile)) return;
 		this.noteMapHandoff = true;
 		this.parkOpenMap();
 		const active = this.app.workspace.getActiveFile();
@@ -2999,7 +3084,6 @@ export default class RVLocatorPlugin extends Plugin {
 	/** Move the parked map into the note once that note's leaf is actually showing. */
 	private settleNoteMap(path: string, attempt: number): void {
 		if (this.unloaded || this.mapFocusPath !== path) {
-			this.coverOpeningNote = false;
 			this.restoreParkedToHub();
 			return;
 		}
@@ -3019,7 +3103,6 @@ export default class RVLocatorPlugin extends Plugin {
 			window.requestAnimationFrame(() => this.settleNoteMap(path, attempt + 1));
 			return;
 		}
-		this.coverOpeningNote = false;
 		if (this.hubMapFullscreen) {
 			// The full map covered the open. The note is ready under it, so the split shows in this one turn.
 			this.setHubMapFullscreen(false);
@@ -3261,11 +3344,11 @@ export default class RVLocatorPlugin extends Plugin {
 		return keepNotePlace(content);
 	}
 
-	/** The hub list on screen. The swap cover's copy does not count. */
+	/** The hub list on screen. */
 	private hubListScroller(): HTMLElement | null {
 		for (const node of Array.from(document.querySelectorAll('.rv-locator-scroll'))) {
 			if (!(node instanceof HTMLElement) || node.clientHeight < 2) continue;
-			if (node.closest('.rv-hub-swap-cover') || hostIsHidden(node)) continue;
+			if (hostIsHidden(node)) continue;
 			return node;
 		}
 		return null;
@@ -3299,14 +3382,22 @@ export default class RVLocatorPlugin extends Plugin {
 		});
 	}
 
-	private noteMapHost(): HTMLElement | null {
+	/** The tab the map belongs beside. The same note can also be open in a tab that is not showing. */
+	private noteMapLeafHost(): HTMLElement | null {
 		const wanted = this.mapFocusPath;
+		const hosts: HTMLElement[] = [];
 		for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
 			const view = leaf.view;
 			if (!(view instanceof MarkdownView)) continue;
 			if (wanted && view.file?.path !== wanted) continue;
-			return view.containerEl;
+			hosts.push(view.containerEl);
 		}
+		return pickNoteMapHost(hosts, noteSurfaceShown);
+	}
+
+	private noteMapHost(): HTMLElement | null {
+		const host = this.noteMapLeafHost();
+		if (host) return host;
 		const active = this.app.workspace.getActiveViewOfType(MarkdownView);
 		return active?.containerEl ?? null;
 	}
@@ -3403,8 +3494,28 @@ export default class RVLocatorPlugin extends Plugin {
 	takeHubArrival(): string | null {
 		const path = this.hubArrivalPath;
 		this.hubArrivalPath = null;
+		this.hubArrivalLinked = false;
 		this.hubLinkOpen = false;
+		this.hubReturning = false;
 		return path;
+	}
+
+	hubLandingByLink(): boolean {
+		return this.hubArrivalLinked;
+	}
+
+	keepHubPlace(path: string, place: ListPlace | null): void {
+		if (path && place) this.hubPlaces.set(path, place);
+	}
+
+	/** Where this hub was left, while a return is on its way. A direct open starts at the top. */
+	hubPlaceFor(path: string): ListPlace | null {
+		return this.hubPlaces.get(path) ?? null;
+	}
+
+	/** The card to land on: the visit just left, or the top card of the list as it was. */
+	hubLandingPath(hub: string): string | null {
+		return this.peekHubArrival() ?? (this.hubReturning ? this.hubPlaceFor(hub)?.path || null : null);
 	}
 
 	private notifyHubArrival(): void {
@@ -3534,6 +3645,34 @@ export default class RVLocatorPlugin extends Plugin {
 		this.shellRaf = view.requestAnimationFrame(tick);
 	}
 
+	private reseating = false;
+
+	/**
+	 * Obsidian can build a note's tab again and say nothing, because the note is
+	 * the same one. The new page has no slot, so the map would stay where it was
+	 * and the grip would have nothing to resize. Give the new page its slot.
+	 */
+	private reseatNoteMap(): boolean {
+		if (this.reseating || !this.noteMapOpen) return false;
+		const content = this.noteMapLeafHost();
+		if (!content || !noteNeedsMapSlot(content) || leafHoldsHub(content)) return false;
+		this.reseating = true;
+		try {
+			this.syncNoteMap();
+		} finally {
+			this.reseating = false;
+		}
+		return true;
+	}
+
+	/** Back from the background. A frame that iOS dropped would leave the map following nothing. */
+	private resumeMapShell(): void {
+		if (this.unloaded || document.hidden || (!this.hubMapOpen && !this.noteMapOpen)) return;
+		if (this.shellRaf) window.cancelAnimationFrame(this.shellRaf);
+		this.shellRaf = 0;
+		this.followMapShell();
+	}
+
 	private placeShellNow(): void {
 		const shell = this.mapShell?.root;
 		if (!shell?.isConnected || shell.ownerDocument == null) return;
@@ -3545,13 +3684,16 @@ export default class RVLocatorPlugin extends Plugin {
 		}
 		const band = shellBandPx(shell);
 		if (band >= 2) holdShellSize(shell, band, shell.classList.contains('is-side'));
-		const spacer = visibleMapSpacer(shell.ownerDocument);
+		let spacer = visibleMapSpacer(shell.ownerDocument);
+		if (!spacer && this.reseatNoteMap()) spacer = visibleMapSpacer(shell.ownerDocument);
 		// The iPhone navigation floats over the map, so a split map runs behind it to the bottom of the screen.
 		const under = this.phoneNavOn() && !this.hubMapFullscreen ? NAV_BAND_PX : 0;
 		const reach = under > 0 ? shell.ownerDocument.defaultView?.innerHeight ?? 0 : 0;
 		const floor = this.desktopBarFloor();
 		const clear = `${Math.round(floor)}px`;
 		if (shell.style.getPropertyValue('--rv-map-floor') !== clear) shell.style.setProperty('--rv-map-floor', clear);
+		matchShellToSlot(shell, spacer);
+		if (Platform.isPhone) writeMapRoom(shell.ownerDocument, mapRoomPx(spacer, under, shell.ownerDocument.defaultView?.innerHeight ?? 0));
 		const placed = placeShellOver(shell, spacer, floor, reach);
 		if (spacer) this.watchShellSpacer(spacer);
 		if (!placed) return;
@@ -3612,10 +3754,17 @@ export default class RVLocatorPlugin extends Plugin {
 		this.registerEvent(this.app.vault.on('modify', (file) => { void read(file); }));
 		this.registerEvent(this.app.vault.on('rename', (file, old) => {
 			this.rvBases.forget(old);
+			this.noteTexts.forget(old);
 			this.followHubNote(old, file.path);
+			this.hubKeeper.touch(file.path);
 			void read(file);
 		}));
-		this.registerEvent(this.app.vault.on('delete', (file) => { this.rvBases.forget(file.path); }));
+		this.registerEvent(this.app.vault.on('delete', (file) => {
+			this.hubKeeper.touch(file.path);
+			this.hubKeeper.sweep();
+			this.rvBases.forget(file.path);
+			this.noteTexts.forget(file.path);
+		}));
 	}
 
 	/** Hub, base, or note. A `.base` file is a base even when the map treats it as a hub swap. */
@@ -3653,6 +3802,8 @@ export default class RVLocatorPlugin extends Plugin {
 
 	/** One bar. Later calls update the first tab and the map light, and keep the same node. */
 	syncAppBar(surface: BarSurface, notePath: string): void {
+		// The last layout pass of an unload comes after the bar is gone.
+		if (this.unloaded) return;
 		const bar = this.ensureAppBar();
 		const changed = this.barSurfaceNow !== surface || this.barNotePath !== notePath;
 		this.barSurfaceNow = surface;
@@ -3678,7 +3829,10 @@ export default class RVLocatorPlugin extends Plugin {
 			this.appBar.classList.remove('is-away');
 			return this.appBar;
 		}
-		const bar = createBarShell(this.shellContainer());
+		const container = this.shellContainer();
+		// One left by an earlier copy of the plugin still answers taps with that copy's code.
+		container.querySelectorAll?.(':scope > .rv-bar-shell').forEach((node) => { node.remove(); });
+		const bar = createBarShell(container);
 		bar.classList.remove('is-away');
 		this.appBar = bar;
 		this.bindAppBar(bar);
@@ -3915,12 +4069,16 @@ export default class RVLocatorPlugin extends Plugin {
 			event.preventDefault();
 			const startX = event.clientX;
 			const startY = event.clientY;
-			const side = this.mapShell?.root.classList.contains('is-side') === true;
-			const start = clampMapSplit(this.settings.mapSplitRatio);
-			const spacer = visibleMapSpacer(grip.ownerDocument);
-			const pane = spacer?.parentElement ?? spacer;
-			const box = pane instanceof HTMLElement ? pane.getBoundingClientRect() : { width: 1, height: 1 };
-			const span = Math.max(1, side ? box.width : box.height);
+			this.placeShellNow();
+			const shell = this.mapShell?.root;
+			const pane = visibleMapSpacer(grip.ownerDocument)?.parentElement;
+			// With no slot there is nothing to resize, and a drag would only spoil the saved size.
+			if (!shell || !pane) return;
+			const side = shell.classList.contains('is-side');
+			// The same measure that opens the map, so the size left here is the size it opens with.
+			const span = Math.max(1, mapPanePx(pane.closest<HTMLElement>('.workspace-leaf-content') ?? pane, side));
+			// From the size on screen, so the map stays under the finger from the first move.
+			const start = clampMapSplit(shellBandPx(shell) / span || this.settings.mapSplitRatio);
 			trackGripDrag(grip, event, (ev) => {
 				const delta = side ? (startX - ev.clientX) / span : (startY - ev.clientY) / span;
 				this.rememberMapSplit(start + delta);
@@ -3954,12 +4112,6 @@ export default class RVLocatorPlugin extends Plugin {
 		};
 		this.lastMapHandle = wrapped;
 		return wrapped;
-	}
-
-	/** The live hub view adopts a map that just left the cover. */
-	registerLiveHub(adopt: (el: HTMLElement, api: { destroy(): void; applyRenderedOrder(paths: readonly string[]): void; invalidateSize(): void } | null) => void): () => void {
-		this.liveHubAdopter = adopt;
-		return () => { if (this.liveHubAdopter === adopt) this.liveHubAdopter = null; };
 	}
 
 	claimParkedMap(_className: 'rv-hub-map' | 'rv-note-map'): HTMLElement | null {
@@ -4858,20 +5010,11 @@ export default class RVLocatorPlugin extends Plugin {
 
 	/** The writers need a vault file. */
 	private asNoteFile(file: TFile | { path?: string } | null | undefined): TFile | null {
-		if (file instanceof TFile) return this.isLogTemplate(file) ? null : file;
 		const path = file && typeof file.path === 'string' ? file.path : '';
-		if (!path || this.isLogTemplatePath(path)) return null;
+		if (!path || TEMPLATE_FOLDER.test(path)) return null;
+		if (file instanceof TFile) return file;
 		const found = this.app.vault.getAbstractFileByPath(path);
 		return found instanceof TFile ? found : null;
-	}
-
-	private isLogTemplate(file: TFile): boolean {
-		return this.isLogTemplatePath(file.path);
-	}
-
-	private isLogTemplatePath(path: string): boolean {
-		const base = path.split('/').pop() ?? '';
-		return /RV Log (?:Home|Miss)\.md$/i.test(base) || /99 RV Log/i.test(base);
 	}
 
 	private missToastTimer = 0;
@@ -5000,27 +5143,6 @@ export default class RVLocatorPlugin extends Plugin {
 		if (filter !== 'snoozed' && filter !== 'awake') return true;
 		const active = this.snoozeActiveFor(path);
 		return filter === 'snoozed' ? active : !active;
-	}
-
-	private countySuggestCache: string[] = [];
-
-	/** Bundled US counties ("Citrus County, FL"), filtered by what was typed. */
-	knownCounties(query = ''): string[] {
-		return listedUsCounties(query);
-	}
-
-	/** Fill the county cache when an API key is set. The chevron reads the cache. */
-	warmCountySuggest(query: string): Promise<void> {
-		const apiKey = this.settings.geoapifyApiKey.trim();
-		const text = query.trim();
-		if (!apiKey || text.length < 3) return Promise.resolve();
-		const url = buildCountySuggestUrl(text, apiKey, this.settings.geoapifyRegion);
-		return fetch(url).then(async (response) => {
-			if (!response.ok) return;
-			const hits = parseGeocodeBody(await response.json());
-			const next = hits.map((hit) => hit.county || hit.formattedAddress).filter((name) => name.trim().length > 0);
-			if (next.length > 0) this.countySuggestCache = next;
-		}).then(() => undefined, () => undefined);
 	}
 
 	/** In-note Home. Same write as the card, including literature, media, and lessons. */
@@ -5430,7 +5552,7 @@ export default class RVLocatorPlugin extends Plugin {
 	}
 
 	/**
-	 * Reading view is emptied and opened again so hidden Meta Bind leftovers go away.
+	 * Reading view is emptied and opened again so hidden leftovers from another plugin go away.
 	 * Live Preview is emptied and opened again on the same leaf, so the tab and its
 	 * history stay and the buttons hydrate. Mode, source, and scroll come back.
 	 */
@@ -5488,7 +5610,7 @@ export default class RVLocatorPlugin extends Plugin {
 		const view = leaf.view;
 		if (!(view instanceof MarkdownView)) return;
 		const shown = view.containerEl;
-		this.detachStaleMetaBind(this.leafHost(leaf, shown));
+		this.detachStaleFields(this.leafHost(leaf, shown));
 		const win = shown.ownerDocument.defaultView;
 		if (held && win && typeof win.requestAnimationFrame === 'function') {
 			win.requestAnimationFrame(() => {
@@ -5499,7 +5621,7 @@ export default class RVLocatorPlugin extends Plugin {
 
 	/**
 	 * Empty this Live Preview leaf, then open the renamed note in it again.
-	 * The same leaf keeps the tab and its history. A new view is what lets Meta Bind mount.
+	 * The same leaf keeps the tab and its history. A new view is what lets the fields mount.
 	 */
 	private async reopenSameLeaf(
 		leaf: WorkspaceLeaf,
@@ -5552,19 +5674,19 @@ export default class RVLocatorPlugin extends Plugin {
 	}
 
 	/**
-	 * Hidden `.mb-unloaded` nodes from the previous path. A placeholder Meta Bind
-	 * is about to hydrate stays while it is visible. The watch covers the
+	 * Hidden fields another plugin left from the previous path. One it is about
+	 * to fill stays while it is visible. The watch covers the
 	 * 0.5–3s window where a stale child can appear after the reopen.
 	 */
-	private detachStaleMetaBind(root: HTMLElement): void {
-		this.stopMetaBindSweep?.();
-		this.stopMetaBindSweep = null;
+	private detachStaleFields(root: HTMLElement): void {
+		this.stopFieldSweep?.();
+		this.stopFieldSweep = null;
 		const drop = (afterLayout: boolean): void => {
 			if (this.unloaded || !root.isConnected) return;
-			const nodes = root.querySelectorAll('.mb-unloaded');
+			const nodes = root.querySelectorAll(OLD_FIELD_LEFT);
 			for (const node of Array.from(nodes)) {
 				if (!(node instanceof HTMLElement) || !node.isConnected) continue;
-				if (this.hiddenMetaBind(node, afterLayout)) node.remove();
+				if (this.hiddenField(node, afterLayout)) node.remove();
 			}
 		};
 		drop(false);
@@ -5585,7 +5707,7 @@ export default class RVLocatorPlugin extends Plugin {
 			if (stopped) return;
 			stopped = true;
 			observer.disconnect();
-			if (this.stopMetaBindSweep === stop) this.stopMetaBindSweep = null;
+			if (this.stopFieldSweep === stop) this.stopFieldSweep = null;
 		};
 		const tick = (): void => {
 			if (stopped) return;
@@ -5597,12 +5719,12 @@ export default class RVLocatorPlugin extends Plugin {
 			drop(true);
 			win.requestAnimationFrame(tick);
 		};
-		this.stopMetaBindSweep = stop;
+		this.stopFieldSweep = stop;
 		win.requestAnimationFrame(tick);
 	}
 
-	/** A `.mb-unloaded` node, or an ancestor, that is not on screen. */
-	private hiddenMetaBind(node: HTMLElement, afterLayout: boolean): boolean {
+	/** Such a field, or an ancestor of it, that is not on screen. */
+	private hiddenField(node: HTMLElement, afterLayout: boolean): boolean {
 		if (node.hidden || node.getAttribute('aria-hidden') === 'true') return true;
 		const styleAttr = (node.getAttribute('style') ?? '').replace(/\s/g, '').toLowerCase();
 		if (styleAttr.includes('display:none') || styleAttr.includes('visibility:hidden')) return true;
@@ -5677,8 +5799,8 @@ export default class RVLocatorPlugin extends Plugin {
 		}
 		const info = getFrontMatterInfo(data);
 		const lines = data.split('\n');
-		const name = property ?? highestNotesProperty(data.slice(info.contentStart));
-		const fieldAt = name ? lines.findIndex((line) => line.includes(`INPUT[textArea:${name}]`)) : -1;
+		const name = property ?? highestNotesKey(data.slice(info.contentStart));
+		const fieldAt = name ? lines.findIndex((line) => notesKeyIn(line) === name) : -1;
 
 		let leaf = this.app.workspace.getLeavesOfType('markdown')
 			.find((candidate) => candidate.view instanceof MarkdownView && candidate.view.file?.path === file.path);
@@ -6164,7 +6286,7 @@ export default class RVLocatorPlugin extends Plugin {
 		const data = await this.loadData() as StoredPluginData | null;
 		this.settings = mergeSettings(data?.settings);
 		this.campaign = sanitizeCampaign(data?.campaign);
-		this.nearbySort = sanitizeNearbySort(data?.nearbySort);
+		this.nearbySort = loadNearbySort(data?.nearbySort, data?.nearbySortDefault);
 		this.geocodeCache = sanitizeCache(data?.geocodeCache);
 		this.digestPolish = data?.digestPolish === DIGEST_POLISH_VERSION ? DIGEST_POLISH_VERSION : 0;
 		this.accentGate.markApplied(typeof data?.suggestionTypeApplied === 'string' ? data.suggestionTypeApplied : '');
@@ -6199,6 +6321,7 @@ export default class RVLocatorPlugin extends Plugin {
 				settings: this.settings,
 				geocodeCache: this.geocodeCache,
 				nearbySort: this.nearbySort,
+				nearbySortDefault: NEARBY_SORT_DEFAULT,
 				digestPolish: this.digestPolish,
 				suggestionTypeApplied: this.accentGate.applied,
 				campaign: this.campaign,
@@ -6216,15 +6339,6 @@ function outcomeFromAttemptLog(text: string): VisitOutcome | 'unknown' {
 	const last = entries[entries.length - 1];
 	if (!last) return 'unknown';
 	return last.home ? 'home' : 'miss';
-}
-
-function highestNotesProperty(body: string): string | null {
-	let highest = 0;
-	for (const match of body.matchAll(/`INPUT\[textArea:sVisit(\d+)Notes\]`/g)) {
-		const index = Number(match[1]);
-		if (Number.isInteger(index) && index > highest) highest = index;
-	}
-	return highest > 0 ? `sVisit${highest}Notes` : null;
 }
 
 function finiteVisitCount(value: unknown): number | null {

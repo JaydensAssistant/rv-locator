@@ -104,7 +104,7 @@ describe('2026-10-12 dogfood round 2', () => {
 		assert.doesNotMatch(paint, /\.rv-label-text/);
 		assert.doesNotMatch(paint, /\.rv-hub-chip/);
 		assert.doesNotMatch(paint, /\.rv-address-link/);
-		assert.doesNotMatch(paint, /\.mb-button-inner/);
+		assert.doesNotMatch(paint, /\.rv-visit-btn-face/);
 		assert.match(css, /\.rv-dashboard \.rv-label-icon \{\s*color: var\(--rv-urgency-accent/);
 		assert.match(css, /\.rv-dashboard \.rv-fit-stem \{\s*color: var\(--text-normal\) !important/);
 		assert.match(css, /a\.rv-map-button::after/);
@@ -325,7 +325,7 @@ describe('2026-10-12 dogfood round 2', () => {
 
 	it('joins the empty note header, centers the hub, and fits the narrow controls', () => {
 		assert.match(css, /body\.rv-hide-note-status \.status-bar \{\s*display:\s*none/);
-		assert.match(css, /\.cm-line\.rv-mb-hidden \{[^}]*display:\s*none/);
+		assert.match(css, /\.cm-line\.rv-lp-fence-hidden,[^{]*\{[^}]*display:\s*none/);
 		assert.match(css, /\.rv-dashboard p\.rv-hub-owned \.rv-hub-chip \{[^}]*justify-content:\s*flex-start/);
 		assert.doesNotMatch(css, /\.rv-item-strip\.is-ghost \{[^}]*display:\s*none/);
 		assert.match(css, /\.rv-item-strip\.is-ghost \{[^}]*display:\s*flex !important/);

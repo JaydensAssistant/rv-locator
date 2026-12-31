@@ -2,6 +2,7 @@ import { googleMapsAddressLink } from './address';
 import { companionFrontmatterBlock, formatStoredCompanion } from './companions';
 import { formatExactVisitStamp, stampAgeMarkup } from './dates';
 import { appendMetDateToFilename, rvNoteTitleFromIdentity } from './note-name';
+import { BUTTONS_MARK, notesMark } from './note-marks';
 import { formatFrontmatterDateTime } from './visit-log';
 
 /** What a new note needs from the New RV sheet. */
@@ -39,15 +40,13 @@ export function nativeRvTitle(draft: NativeRvDraft, now: Date): string {
 /**
  * A new return visit note. The plugin draws the hub row, address, buttons, and
  * Visit Facts from the properties, so the text only marks where they go. The
- * `BUTTON[…]` line and the `INPUT[textArea:…]` line keep the spelling older
- * notes have, because the visit reader finds both kinds of note by them.
+ * two marks are described in note-marks.ts.
  */
 export function nativeRvNote(draft: NativeRvDraft, now: Date): string {
 	const address = oneLine(draft.address);
 	const created = formatFrontmatterDateTime(now);
 	const stamp = formatExactVisitStamp(now);
 	const companion = formatStoredCompanion(draft.companion);
-	const ids = Object.keys(VISIT_BUTTON_COMMANDS);
 	const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 	return `---
 Address: "${yamlQuoted(address)}"
@@ -71,7 +70,7 @@ cssclasses:
 >**Hub:**
 >**Address:** [🗺️](${googleMapsAddressLink(address)})
 > 
-> \`BUTTON[${ids.join(', ')}]\`
+> ${BUTTONS_MARK}
 >
 > > [!rv]- Visit Facts
 > > RV Locator shows status, dates, and visits here from this note’s properties.
@@ -79,7 +78,7 @@ cssclasses:
 ---
 ### Recent Notes:
 ##### ${stamp} ${stampAgeMarkup(stamp, now)}
-\`INPUT[textArea:sVisit1Notes]\`
+${notesMark('sVisit1Notes')}
 
 ---
 > [!example] Return Suggestions

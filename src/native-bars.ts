@@ -1,3 +1,6 @@
+import type { CapsuleFade } from './capsule-fade';
+import type { FadeLog } from './fade-log';
+
 /**
  * Hides and shows Obsidian's own phone bars, the way its scroll rule does.
  *
@@ -70,45 +73,61 @@ export class NativeBars {
 	}
 }
 
+/** A fade that never says it started, such as in a hidden window, does not hold the bars back longer. */
+const LEAD_LIMIT_MS = 100;
+
 /**
- * The capsule first, Obsidian's bars two frames later.
+ * The capsule first, Obsidian's bars two frames after its fade is on screen.
  *
- * Hiding the bars puts a class on the body that restyles every element. On a
- * hub with fifty cards that is 5,000 of them and 70ms on a desktop, against 9ms
- * for a note. A phone can spend the whole 200ms fade on it, and the capsule was
- * then simply gone. A fade that is already on screen runs beside that work.
+ * Hiding the bars puts a class on the body. By itself that restyles every
+ * element, 5,000 on a hub with fifty cards, and a phone could spend the whole
+ * fade on it. The end of styles.css keeps it to a few elements now. A fade that
+ * is already on screen runs beside whatever work is left.
+ *
+ * The capsule holds until the bars move. What delays the call delays them too, so
+ * the end of that hold is counted from the moment the call returns.
  */
 export class FadeFirst {
 	private frame = 0;
+	/** Counts the leads, so a promise from an older one does nothing. */
+	private turn = 0;
+	private waiting = false;
+	private limit = 0;
 
 	constructor(
 		private readonly bars: Pick<NativeBars, 'hide' | 'show' | 'hidden' | 'holding'>,
-		/** The capsule only. */
-		private readonly capsule: (away: boolean) => void,
+		/** The capsule only. A promise resolves when its fade is on screen. */
+		private readonly capsule: (away: boolean) => Promise<void> | void,
 		/** The capsule goes back to what the page says. */
 		private readonly settle: () => void,
-		private readonly view: Pick<Window, 'requestAnimationFrame' | 'cancelAnimationFrame'>,
+		private readonly view: Pick<Window, 'requestAnimationFrame' | 'cancelAnimationFrame' | 'setTimeout' | 'clearTimeout'>,
+		private readonly fade: () => Pick<CapsuleFade, 'begins' | 'callIsNext' | 'called'> | null = () => null,
+		private readonly log: FadeLog | null = null,
 	) {}
 
 	/** The bars are about to follow. Until then the page still says the opposite. */
 	leading(): boolean {
-		return this.frame !== 0;
+		return this.waiting || this.frame !== 0;
 	}
 
 	hide(): boolean {
-		if (this.bars.hidden() && !this.frame) return true;
+		if (this.bars.hidden() && !this.leading()) return true;
 		this.lead(true, () => { this.bars.hide(); });
 		return true;
 	}
 
 	restore(): void {
-		if (!this.frame && !this.bars.hidden() && !this.bars.holding()) return;
+		if (!this.leading() && !this.bars.hidden() && !this.bars.holding()) return;
 		this.lead(false, () => { this.bars.show(); });
 	}
 
 	stop(): void {
 		if (this.frame) this.view.cancelAnimationFrame(this.frame);
+		if (this.limit) this.view.clearTimeout(this.limit);
 		this.frame = 0;
+		this.limit = 0;
+		this.waiting = false;
+		this.turn += 1;
 		this.going = null;
 	}
 
@@ -118,13 +137,36 @@ export class FadeFirst {
 		if (this.going === away) return;
 		this.stop();
 		this.going = away;
-		this.capsule(away);
-		this.frame = this.view.requestAnimationFrame(() => {
+		const turn = this.turn;
+		const run = this.log?.start(away, performance.now());
+		const started = this.capsule(away);
+		const frames = (): void => {
+			if (turn !== this.turn || this.frame) return;
+			this.waiting = false;
 			this.frame = this.view.requestAnimationFrame(() => {
-				this.stop();
-				follow();
-				this.settle();
+				this.fade()?.callIsNext(performance.now());
+				this.frame = this.view.requestAnimationFrame(() => {
+					this.stop();
+					run?.call(performance.now());
+					follow();
+					const back = performance.now();
+					const fade = this.fade();
+					fade?.called(back);
+					run?.back(back, fade?.begins() ?? null);
+					this.settle();
+					if (run) this.view.requestAnimationFrame(() => { run.painted(performance.now(), fade?.begins() ?? null); });
+				});
 			});
+		};
+		if (!started) {
+			frames();
+			return;
+		}
+		this.waiting = true;
+		this.limit = this.view.setTimeout(frames, LEAD_LIMIT_MS);
+		void started.then(() => {
+			run?.ready(performance.now());
+			frames();
 		});
 	}
 }
@@ -149,6 +191,10 @@ export function keepBarsThroughPageJolt(
 const STEP_PX = 3;
 /** Momentum goes on after the finger. A scroll later than this is not the person's. */
 const USER_MS = 2_500;
+/** The speed is taken over this long, from at least this many places this far apart. Single steps vary too much. */
+const SPEED_MS = 100;
+const SPEED_PLACES = 3;
+const SPEED_SPAN_MS = 32;
 
 /**
  * The hub list scrolls inside our own view, so Obsidian never hears about it.
@@ -159,6 +205,8 @@ export class ListScrollHide {
 	private readonly tops = new WeakMap<Element, number>();
 	private touched: Element | null = null;
 	private touchedAt = 0;
+	private places: { at: number; top: number }[] = [];
+	private way = 0;
 
 	constructor(
 		private readonly on: () => boolean,
@@ -168,12 +216,16 @@ export class ListScrollHide {
 
 	/** A finger moved on this list. */
 	touch(list: Element): void {
-		if (this.touched !== list) this.tops.set(list, listTop(list));
+		if (this.touched !== list) {
+			this.tops.set(list, listTop(list));
+			this.places = [];
+		}
 		this.touched = list;
 		this.touchedAt = this.now();
 	}
 
-	scroll(list: Element): void {
+	/** `at` is when it happened, on the clock of `performance.now()`. */
+	scroll(list: Element, at = performance.now()): void {
 		const top = listTop(list);
 		const before = this.tops.get(list) ?? top;
 		this.tops.set(list, top);
@@ -181,8 +233,21 @@ export class ListScrollHide {
 		// Momentum keeps the window open for as long as it lasts.
 		this.touchedAt = this.now();
 		const step = top - before;
+		// A turn starts a new measurement.
+		if (this.way * step < 0) this.places = this.places.slice(-1);
+		if (step) this.way = Math.sign(step);
+		this.places = [...this.places.filter((place) => at - place.at <= SPEED_MS), { at, top }];
 		if (top < 1 || step <= -STEP_PX) this.bars.restore();
 		else if (step >= STEP_PX) this.bars.hide();
+	}
+
+	/** Px a second, down is positive. Null with too little to go on. For the timings only, it changes no fade. */
+	speed(now = performance.now()): number | null {
+		const places = this.places.filter((place) => now - place.at <= SPEED_MS);
+		const first = places[0];
+		const last = places[places.length - 1];
+		if (!first || !last || places.length < SPEED_PLACES || last.at - first.at < SPEED_SPAN_MS) return null;
+		return Math.round((last.top - first.top) / (last.at - first.at) * 1000);
 	}
 }
 

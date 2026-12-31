@@ -77,25 +77,6 @@ describe('drawer: ours ride with the page, as the native buttons do', () => {
 	});
 });
 
-it('keeps the map buttons in one column, split and full, on the native button', () => {
-	const px = (rule: RegExp): number => Number(rule.exec(css)?.[1]);
-	const split = px(/body\.rv-iphone \.rv-map-bar \{\s*right: calc\(env\(safe-area-inset-right, 0px\) \+ (\d+)px\);/);
-	const full = px(/\.rv-map-bar \{\s*position: fixed;[^}]*right: calc\(env\(safe-area-inset-right, 0px\) \+ (\d+)px\);/);
-	const splitSize = px(/\n\.rv-map-bar button \{[^}]*?\bwidth: (\d+)px;/);
-	const fullSize = px(/\.workspace-leaf-content\[data-type="rv-locator-map"\]\) \.rv-map-bar button \{\s*width: (\d+)px;/);
-	assert.equal(split + splitSize / 2, 42);
-	assert.equal(full + fullSize / 2, 42);
-});
-
-it("fades the capsule on the times of Obsidian's own bar, the same both ways", () => {
-	const shown = /button\.rv-nav-selector \{\s*--rv-nav-ease[^}]*\}/.exec(css)?.[0] ?? '';
-	const away = /\.rv-nav\.is-away button\.rv-nav-selector \{[^}]*\}/.exec(css)?.[0] ?? '';
-	for (const rule of [shown, away]) {
-		assert.match(rule, /opacity 200ms ease-in-out,\s*scale 300ms ease-out,\s*filter 300ms ease-out,/);
-	}
-	assert.match(away, /visibility 0s linear 200ms;/);
-});
-
 describe('the card of a full screen pin', () => {
 	const saved = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, Element: globalThis.Element };
 	afterEach(() => { Object.assign(globalThis, saved); });

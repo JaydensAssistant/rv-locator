@@ -3,6 +3,7 @@ import { appendCompanionTaken } from './companions';
 import { calendarDaysSinceStamp, formatDaysAgo, formatExactVisitStamp, formatGlancableVisitStamp, stripStampAge } from './dates';
 import { emptyShare, shareTitles, type VisitShare } from './catalog';
 import { visitExtraMarkup, visitExtrasFromLine } from './visit-share';
+import { BUTTONS_MARK, notesMark, shortButtonRow } from './note-marks';
 import { stampDateTime } from './schedule';
 import { assignProperty, readProperty, removeProperty } from './frontmatter';
 
@@ -115,8 +116,8 @@ export function applyVisitFrontmatter(
 
 /**
  * Body text below the frontmatter.
- * A home visit inserts `##### <stamp>` just above Attempt Log, with a Meta Bind
- * textArea bound to the next `sVisitNNotes` property on the line below it.
+ * A home visit inserts `##### <stamp>` just above Attempt Log, with the
+ * mark of the next `sVisitNNotes` property on the line below it.
  * A second Home in the same rounded hour still inserts another stamp.
  * `### Recent Notes:` is added once, above the first visit stamp. An older
  * `### Visit Notes:` line is renamed. Notes
@@ -166,7 +167,6 @@ export function unfoldDashboard(body: string): string {
 	return lines.join('\n');
 }
 
-const TWO_BUTTON_LINE = /^(>[\t ]*)`BUTTON\[\s*rv-log-home\s*,\s*rv-log-miss\s*\]`[\t ]*$/;
 /** Icon-only visit buttons. The tooltip names the button on hover and on a long press. */
 export const VISIT_BUTTON_FACES: Readonly<Record<string, { icon: string; tooltip: string }>> = {
 	'rv-log-home': { icon: 'door-open', tooltip: 'Home' },
@@ -176,9 +176,6 @@ export const VISIT_BUTTON_FACES: Readonly<Record<string, { icon: string; tooltip
 	'rv-archive': { icon: 'archive', tooltip: 'Archive' },
 };
 
-const VISIT_BUTTON_LINE = 'BUTTON[rv-log-home, rv-log-miss, rv-log-past, rv-log-housemate, rv-archive]';
-const VISIT_BUTTON_ROW = /^(>[\t ]*)`BUTTON\[[^\]]*rv-log-home[^\]]*rv-log-miss[^\]]*\]`[\t ]*$/;
-
 /**
  * An older note whose button line stops at Home and Not home, or has four, gets
  * all five. Hidden button blocks and everything else in the note stay as they are.
@@ -186,8 +183,8 @@ const VISIT_BUTTON_ROW = /^(>[\t ]*)`BUTTON\[[^\]]*rv-log-home[^\]]*rv-log-miss[
 export function ensureVisitButtons(body: string): string {
 	return body.split('\n').map((line) => {
 		const text = line.replace(/\r$/, '');
-		const lead = (VISIT_BUTTON_ROW.exec(text) ?? TWO_BUTTON_LINE.exec(text))?.[1];
-		return lead == null ? line : `${lead}\`${VISIT_BUTTON_LINE}\`${line.slice(text.length)}`;
+		const lead = shortButtonRow(text, Object.keys(VISIT_BUTTON_FACES));
+		return lead == null ? line : `${lead}${BUTTONS_MARK}${line.slice(text.length)}`;
 	}).join('\n');
 }
 
@@ -196,10 +193,6 @@ export function visitPhrase(home: boolean, companion?: unknown): string {
 	if (!home) return 'not home';
 	const name = typeof companion === 'string' ? companion.trim() : '';
 	return name ? `success with ${name}` : 'success';
-}
-
-export function visitNotesField(property: string): string {
-	return `\`INPUT[textArea:${property}]\``;
 }
 
 /** `sVisit1Notes` on a note with none, otherwise one past the highest number already used. */
@@ -493,7 +486,7 @@ export function insertHomeHeading(body: string, stamp: string, notesProperty?: s
 	));
 	const extra = visitExtraMarkup(share);
 	const heading = extra ? `${STAMP_LEVEL} ${stamp} ${extra}` : `${STAMP_LEVEL} ${stamp}`;
-	const field = visitNotesField(notesProperty ?? nextVisitNotesProperty(body));
+	const field = notesMark(notesProperty ?? nextVisitNotesProperty(body));
 	const notesAt = lines.findIndex((line) => line.trim() === VISIT_NOTES_HEADING);
 	if (notesAt >= 0) {
 		let at = notesAt + 1;

@@ -134,8 +134,7 @@ export class OnboardingModal extends Modal {
 				this.plugin.settings.homeCounties = next;
 				void this.plugin.saveSettings();
 			},
-			suggest: (query) => this.plugin.knownCounties(query),
-		});
+		}, { named: false });
 	}
 
 	private paintKey(body: HTMLElement): void {

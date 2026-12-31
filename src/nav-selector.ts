@@ -1,5 +1,6 @@
 import { setIcon, type IconName } from 'obsidian';
 import { SORT_ICON } from './app-bar';
+import { CAPSULE_HIDE, CapsuleFade, type FadeCue } from './capsule-fade';
 import { NATIVE_ROW_TOP_PX } from './chrome-inset';
 import { MAX_ICONS } from './nav-history';
 import { writeShift } from './phone-chrome';
@@ -185,8 +186,10 @@ const KEYBOARD_EVENTS = ['keyboardWillShow', 'keyboardDidShow', 'keyboardWillHid
 const PRESSABLE = '.rv-nav-selector, .rv-nav-slot, .rv-map-bar button';
 /** A quick tap still shows the whole growth, which takes 160ms in styles.css. */
 const PRESS_MS = 170;
-/** The longest of the times the capsule leaves with, in styles.css. */
-const AWAY_MS = 300;
+/** Long enough for the capsule to be gone. */
+const AWAY_MS = CAPSULE_HIDE.fade + 40;
+/** The same for a fade that was already going. It may still be holding, and longer than planned when the native call is late. */
+const HELD_AWAY_MS = AWAY_MS + 2 * CAPSULE_HIDE.hold;
 
 /** iOS drops `:active` on a quick tap, so a class carries the press. */
 export function watchGlassPress(doc: Document): () => void {
@@ -224,7 +227,12 @@ export function watchGlassPress(doc: Document): () => void {
 
 const OPEN_CLASS = 'rv-nav-open';
 const TRAY_ID = 'rv-nav-tray';
-const BODY_VARS = ['--rv-nav-band', '--rv-nav-side', '--rv-nav-strip'] as const;
+const BODY_VARS = ['--rv-nav-band', '--rv-nav-side', '--rv-nav-strip', '--rv-nav-strip-right'] as const;
+/**
+ * The round X that the app floats over the keyboard to close it: 44 across, 8 from
+ * the edge of the screen and 8 above the keyboard. The strip stops 12 short of it.
+ */
+const KEYBOARD_X_ROOM = 8 + 44 + 12;
 const EDITABLE = 'input, textarea, [contenteditable="true"]';
 /** iOS reports old sizes for a moment after a rotation. */
 const SETTLE_MS = 400;
@@ -236,6 +244,7 @@ interface Parts {
 	scrim: HTMLElement;
 	tray: HTMLElement;
 	selector: HTMLElement;
+	fade: CapsuleFade;
 	icon: HTMLElement;
 	label: HTMLElement;
 }
@@ -265,6 +274,8 @@ export class NavSelector {
 		private readonly icons: () => number = () => MAX_ICONS,
 		/** The open tray closed. The tab that closed it, or null for any other way. */
 		private readonly closed: (picked: NavTabId | null) => void = () => {},
+		/** Close the open search or sort panel. False when none was open. */
+		private readonly closePanel: () => boolean = () => false,
 	) {}
 
 	/** Match the screen. Null takes everything away. Safe to call on every repaint. */
@@ -299,23 +310,40 @@ export class NavSelector {
 		}
 		if (this.leaving) return;
 		this.close();
-		root.classList.add('is-away');
-		this.leaving = view.setTimeout(() => { this.destroy(); }, AWAY_MS);
+		void this.paintAway(true);
+		this.leaving = view.setTimeout(() => { this.destroy(); }, this.away ? HELD_AWAY_MS : AWAY_MS);
 	}
 
 	private stay(): void {
 		if (!this.leaving) return;
 		this.doc.defaultView?.clearTimeout(this.leaving);
 		this.leaving = 0;
-		this.parts?.root.classList.toggle('is-away', this.away);
+		void this.paintAway(this.away);
 	}
 
-	/** Something else has the screen. The tray closes, and the capsule fades out as Obsidian's buttons do. */
-	setAway(away: boolean): void {
-		if (this.away === away) return;
+	/** The class and the fade to it, from wherever the capsule is now. */
+	private paintAway(away: boolean, cue: FadeCue = 'alone'): Promise<void> {
+		const parts = this.parts;
+		if (!parts || parts.root.classList.contains('is-away') === away) return Promise.resolve();
+		const from = parts.fade.now();
+		parts.root.classList.toggle('is-away', away);
+		return parts.fade.run(away, from, cue);
+	}
+
+	/**
+	 * Something else has the screen. The tray closes, and the capsule fades out as
+	 * Obsidian's buttons do. With the cue `ahead` those are told only after this resolves.
+	 */
+	setAway(away: boolean, cue: FadeCue = 'alone'): Promise<void> {
+		if (this.away === away) return Promise.resolve();
 		this.away = away;
 		if (away) this.close();
-		this.parts?.root.classList.toggle('is-away', away || this.leaving !== 0);
+		return this.paintAway(away || this.leaving !== 0, cue);
+	}
+
+	/** The fade of the capsule on screen, for whoever tells the native buttons. */
+	fade(): CapsuleFade | null {
+		return this.parts?.fade ?? null;
 	}
 
 	/** A drawer is moving the page. The tray closes, and the capsule stays where it is on that page. */
@@ -348,6 +376,7 @@ export class NavSelector {
 		this.doc.defaultView?.clearTimeout(this.leaving);
 		this.leaving = 0;
 		this.close();
+		this.parts?.fade.stop();
 		this.stop?.();
 		this.stop = null;
 		this.parts?.root.remove();
@@ -388,12 +417,13 @@ export class NavSelector {
 		// The scrim closes on click, not on press, so the same tap cannot reach what is under it.
 		scrim.addEventListener('click', () => this.close());
 		selector.addEventListener('click', () => {
+			// Anything the capsule opened, it closes. Only from nothing open does it open the tray.
 			if (this.open) this.close();
-			else this.openTray();
+			else if (!this.closePanel()) this.openTray();
 		});
 		tray.addEventListener('keydown', (event) => this.moveFocus(event));
 
-		const parts = { root, scrim, tray, selector, icon, label };
+		const parts = { root, scrim, tray, selector, fade: new CapsuleFade(root, selector), icon, label };
 		this.parts = parts;
 		root.classList.toggle('is-away', this.away);
 		writeShift(root, this.shift);
@@ -542,6 +572,7 @@ export class NavSelector {
 			this.close();
 			this.placed = null;
 			this.setVar('--rv-nav-strip', keyboard.inset + 8);
+			this.setVar('--rv-nav-strip-right', KEYBOARD_X_ROOM);
 			return;
 		}
 		const { selector, tray, band } = navGeometry(width, this.icons());
@@ -563,6 +594,7 @@ export class NavSelector {
 		this.setVar('--rv-nav-band', band);
 		this.setVar('--rv-nav-side', tray.side);
 		this.setVar('--rv-nav-strip', tray.bottom);
+		this.setVar('--rv-nav-strip-right', tray.side);
 	}
 
 	/**

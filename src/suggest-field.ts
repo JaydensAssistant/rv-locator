@@ -1,3 +1,4 @@
+import { mountSectionList, type SuggestSection } from './suggest-sections';
 import { armHoverTooltip, mountClosedTitle } from './title-fit';
 
 const CHEVRON_DOWN = 'm6 9 6 6 6-6';
@@ -63,10 +64,15 @@ function liveEscapeEvent(): Event | null {
 	return null;
 }
 
+/** Runs when a list closes, however it was closed. */
+const panelClosed = new WeakMap<HTMLElement, () => void>();
+
 function closeSuggestPanel(panel: HTMLElement): void {
+	const wasOpen = openSuggestPanels.has(panel);
 	panel.hidden = true;
 	panel.style.setProperty('display', 'none', 'important');
 	openSuggestPanels.delete(panel);
+	if (wasOpen) panelClosed.get(panel)?.();
 }
 
 /** Close every open literature, media, or publisher list under `root`. */
@@ -227,6 +233,14 @@ export interface SuggestListOptions {
 	matchLimit?: number;
 	/** Leave the list open after a tap so several picks can change without a second open. */
 	keepOpen?: boolean;
+	/**
+	 * Draw these headed sections instead of `suggestions`, with no row limit. Rows are added as they
+	 * near the view. Nothing here applies to a list that does not set it.
+	 */
+	sections?: () => readonly SuggestSection[];
+	/** Before a closed list is drawn, so the field can make room for a search. */
+	onOpen?: () => void;
+	onClose?: () => void;
 }
 
 export function mountAlwaysChevron(
@@ -256,6 +270,12 @@ export function mountAlwaysChevron(
 	panel.className = 'rv-suggest-panel';
 	panel.hidden = true;
 	parent.appendChild(panel);
+	const sectionsOf = list?.sections;
+	const sectionList = sectionsOf ? mountSectionList(panel, (value) => {
+		onPick(value);
+		showPanel(false);
+	}) : null;
+	if (list?.onClose) panelClosed.set(panel, list.onClose);
 
 	const place = (): void => {
 		const rect = parent.getBoundingClientRect();
@@ -287,7 +307,16 @@ export function mountAlwaysChevron(
 			const footerTop = actions.getBoundingClientRect().top;
 			if (footerTop > panelTop) room = Math.min(room, Math.max(0, footerTop - panelTop));
 		}
-		clipPanelToWholeRows(panel, room);
+		if (!sectionList) {
+			clipPanelToWholeRows(panel, room);
+			return;
+		}
+		const cap = Math.max(0, Math.floor(room));
+		panel.style.maxHeight = `${cap}px`;
+		const border = Math.max(0, panel.offsetHeight - panel.clientHeight);
+		const whole = sectionList.wholeRows(cap - border);
+		if (whole > 0) panel.style.maxHeight = `${whole + border}px`;
+		sectionList.fill();
 	};
 
 	let armedDismiss = false;
@@ -301,6 +330,18 @@ export function mountAlwaysChevron(
 		}
 	};
 	const paint = (): void => {
+		if (sectionList && sectionsOf) {
+			if (panel.hidden) list?.onOpen?.();
+			if (sectionList.draw(sectionsOf()) > 0) {
+				showPanel(true);
+				place();
+				return;
+			}
+			// Nothing matches. The list goes away, but the search it belongs to goes on.
+			openSuggestPanels.delete(panel);
+			showPanel(false);
+			return;
+		}
 		panel.replaceChildren();
 		const cap = list?.matchLimit && list.matchLimit > 0 ? list.matchLimit : SUGGEST_MATCH_LIMIT;
 		const items = suggestions().map((item) => item.trim()).filter(Boolean).slice(0, cap);
@@ -451,13 +492,29 @@ export function mountAlwaysChevron(
 	input.addEventListener('input', () => {
 		paint();
 	});
+	input.addEventListener('rv-suggest-close', () => { showPanel(false); });
 	input.addEventListener('rv-suggest-sync', () => {
 		if (!panel.hidden) paint();
 	});
 	if (present) mountClosedTitle(input, present);
 	input.addEventListener('keydown', (event) => {
-		const key = event instanceof KeyboardEvent ? event.key : '';
+		const key = 'key' in event ? event.key : '';
 		if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Enter') return;
+		if (sectionList) {
+			if (key !== 'Enter') {
+				event.preventDefault();
+				if (panel.hidden) paint();
+				sectionList.move(key === 'ArrowDown' ? 1 : -1);
+				return;
+			}
+			const value = panel.hidden ? null : sectionList.highlighted();
+			if (value == null) return;
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			onPick(value);
+			showPanel(false);
+			return;
+		}
 		const rows = Array.from(panel.querySelectorAll('.rv-suggest-option'));
 		if (key === 'ArrowDown' || key === 'ArrowUp') {
 			event.preventDefault();
@@ -494,9 +551,10 @@ export function mountAlwaysChevron(
 			return;
 		}
 		if (panel.hidden) return;
-		const target = event.target;
-		if (target instanceof Node && parent.contains(target)) return;
-		const onFooter = target instanceof Element && target.closest('.rv-modal-actions, .modal-button-container') != null;
+		// No instanceof here: settings can be a window of their own, with classes of its own.
+		const target = event.target as Element | null;
+		if (target && parent.contains(target)) return;
+		const onFooter = typeof target?.closest === 'function' && target.closest('.rv-modal-actions, .modal-button-container') != null;
 		if (onFooter) {
 			showPanel(false);
 			return;

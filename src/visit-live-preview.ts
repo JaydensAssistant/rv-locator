@@ -1,5 +1,6 @@
 import { Prec, RangeSetBuilder, StateEffect, StateField, type EditorState, type Extension, type Text } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { OLD_BUTTON_FENCE, OLD_FIELD, TAKEN_CLASS, notesKeyIn } from './note-marks';
 import { isReturnSuggestionsLine } from './attempt-digest';
 import { coveredCampaignFor, stampDateTime } from './schedule';
 import { paintLiveVisitHeading, publisherForVisit } from './visit-controls';
@@ -103,19 +104,18 @@ function stopsVisitCard(line: string): boolean {
 }
 
 const HIDDEN_BUTTON_IDS = new Set(['rv-log-home', 'rv-log-miss', 'rv-log-past', 'rv-log-housemate', 'rv-archive']);
-const INPUT_LINE = /INPUT\[textArea:(sVisit\d+Notes)\]/;
 
 /**
- * Lines of a hoisted `meta-bind-button` fence. Live Preview shows that
+ * Lines of a hidden button block in an old note. Live Preview shows that
  * fence as raw code when the cursor sits on it. The fence is hidden even
- * then; the visible buttons come from the `BUTTON[...]` line.
+ * then; the visible buttons come from the button mark.
  */
 export function hiddenButtonFenceLines(markdown: string): number[] {
 	const lines = docLines(markdown);
 	const starts: number[] = [];
 	for (let index = 0; index < lines.length; index += 1) {
 		const line = lines[index];
-		if (!line || !/^```meta-bind-button[\t ]*$/.test(line.text.trim())) continue;
+		if (!line || !OLD_BUTTON_FENCE.test(line.text.trim())) continue;
 		let end = index + 1;
 		const inner: string[] = [];
 		while (end < lines.length && !/^```[\t ]*$/.test((lines[end]?.text ?? '').trim())) {
@@ -132,6 +132,52 @@ export function hiddenButtonFenceLines(markdown: string): number[] {
 			}
 		}
 		index = end;
+	}
+	return starts;
+}
+
+const HUBNAV_LINE = /^>\s*\[!hubnav\]/i;
+
+/**
+ * Empty lines that only keep hidden things apart: before, between, and after
+ * the hidden button fences and the hidden link row at the top of a note. Each
+ * one is a full line tall in the editor, so the dashboard began 200px down.
+ * An empty line beside anything a person can see is left alone.
+ */
+export function hiddenBlockGapLines(markdown: string): number[] {
+	const lines = docLines(markdown);
+	const fence = new Set(hiddenButtonFenceLines(markdown));
+	const starts: number[] = [];
+	let index = 0;
+	let visit = false;
+	if (lines[0]?.text.trim() === '---') {
+		index = 1;
+		while (index < lines.length && lines[index]?.text.trim() !== '---') {
+			if (/\brv-dashboard\b/.test(lines[index]?.text ?? '')) visit = true;
+			index += 1;
+		}
+		index += 1;
+	}
+	let run: number[] = [];
+	let top = true;
+	let quiet = false;
+	let nav = false;
+	for (; index < lines.length; index += 1) {
+		const line = lines[index];
+		if (!line) continue;
+		if (line.text.trim() === '') {
+			run.push(line.from);
+			nav = false;
+			continue;
+		}
+		nav = (visit && HUBNAV_LINE.test(line.text)) || (nav && line.text.startsWith('>'));
+		const hidden = fence.has(line.from) || nav;
+		// The run under the last hidden block goes too. So does the run at the very top of a visit
+		// note, and in any other note when something hidden follows.
+		if (quiet || (top && (hidden || visit))) starts.push(...run);
+		run = [];
+		top = false;
+		quiet = hidden;
 	}
 	return starts;
 }
@@ -162,8 +208,6 @@ export function planVisitCardRanges(markdown: string): { from: number; to: numbe
 	return ranges;
 }
 
-const INPUT_KEY = INPUT_LINE;
-
 /** Documents currently in an IME composition. Decorations are mapped, not rebuilt. */
 const composingDocs = new WeakSet<Text>();
 
@@ -180,7 +224,7 @@ function noteId(path: string, key: string): string {
 }
 
 /**
- * Replaces one `INPUT[textArea:sVisitNNotes]` line.
+ * Replaces one notes mark.
  * `eq` is the path and the key. A rebuild parks the DOM and hands it back.
  * `ignoreEvent` stays at the default, so CodeMirror ignores clicks, keys, paste, and undo.
  */
@@ -208,7 +252,7 @@ class VisitNoteWidget extends WidgetType {
 		if (saved) {
 			parkedNotes.delete(id);
 			saved.el.classList.toggle('rv-note-under-strip', this.underStrip);
-			saved.el.classList.remove('rv-older-hidden', 'rv-mb-locked');
+			saved.el.classList.remove('rv-older-hidden', 'rv-field-locked');
 			const area = saved.el.querySelector('textarea');
 			if (area instanceof HTMLTextAreaElement) {
 				unlockNoteArea(area);
@@ -218,7 +262,7 @@ class VisitNoteWidget extends WidgetType {
 		}
 		const doc = view.dom.ownerDocument;
 		const host = doc.createElement('div');
-		host.className = 'rv-lp-notes rv-visit-notes-host mb-none';
+		host.className = `rv-lp-notes rv-visit-notes-host ${TAKEN_CLASS}`;
 		if (this.underStrip) host.classList.add('rv-note-under-strip');
 		const area = doc.createElement('textarea');
 		area.rows = 1;
@@ -227,7 +271,7 @@ class VisitNoteWidget extends WidgetType {
 		area.value = visitNoteValue(this.path, this.key);
 		host.appendChild(area);
 		if (this.locked) {
-			host.classList.add('rv-older-hidden', 'rv-mb-locked');
+			host.classList.add('rv-older-hidden', 'rv-field-locked');
 			lockNoteArea(area);
 			noteUnloads.set(host, () => {});
 			return host;
@@ -239,7 +283,7 @@ class VisitNoteWidget extends WidgetType {
 	}
 
 	destroy(dom: HTMLElement): void {
-		if (dom.classList.contains('rv-mb-locked')) {
+		if (dom.classList.contains('rv-field-locked')) {
 			noteUnloads.delete(dom);
 			return;
 		}
@@ -283,11 +327,11 @@ export function isVisitGapLine(lines: readonly DocLine[], index: number): boolea
 	if (!previous) return false;
 	const text = previous.text.trim();
 	if (NOTES_HEADING.test(text)) return true;
-	return INPUT_LINE.test(text);
+	return notesKeyIn(text) != null;
 }
 
 /**
- * Disable a Meta Bind field that mounted beside a hidden Older Visits line.
+ * Disable another plugin's field that mounted beside a hidden Older Visits line.
  * A callout, Older Visits, or the next section ends the fold. Line classes
  * come from decorations. This does not touch `.cm-line`.
  */
@@ -302,24 +346,24 @@ function isOlderFoldBoundary(node: Element): boolean {
 	return false;
 }
 
-export function lockHiddenMetaBindFields(root: ParentNode): void {
-	root.querySelectorAll('.rv-older-hidden, .rv-mb-locked').forEach((node) => {
+export function lockHiddenFields(root: ParentNode): void {
+	root.querySelectorAll('.rv-older-hidden, .rv-field-locked').forEach((node) => {
 		if (node.classList.contains('cm-line') || !isOlderFoldBoundary(node)) return;
-		node.classList.remove('rv-older-hidden', 'rv-mb-locked');
+		node.classList.remove('rv-older-hidden', 'rv-field-locked');
 	});
 	const lines = root.querySelectorAll('.cm-line.rv-older-hidden');
 	for (const line of Array.from(lines)) {
 		if (!(line instanceof HTMLElement)) continue;
-		line.querySelectorAll('textarea:not(.rv-native-notes-area), .mb-input, input').forEach((node) => {
+		line.querySelectorAll(`textarea:not(.rv-native-notes-area), ${OLD_FIELD}, input`).forEach((node) => {
 			lockForeignField(node);
 		});
 		let sib: Element | null = line.nextElementSibling;
 		while (sib && !isOlderFoldBoundary(sib)) {
 			const owned = sib.classList.contains('rv-lp-notes') || sib.querySelector('.rv-native-notes-area') != null;
 			if (!owned) {
-				if (!sib.classList.contains('rv-mb-locked')) sib.classList.add('rv-older-hidden', 'rv-mb-locked');
+				if (!sib.classList.contains('rv-field-locked')) sib.classList.add('rv-older-hidden', 'rv-field-locked');
 				lockForeignField(sib);
-				sib.querySelectorAll('textarea, input, .mb-input').forEach((node) => lockForeignField(node));
+				sib.querySelectorAll(`textarea, input, ${OLD_FIELD}`).forEach((node) => lockForeignField(node));
 			}
 			sib = sib.nextElementSibling;
 		}
@@ -328,7 +372,7 @@ export function lockHiddenMetaBindFields(root: ParentNode): void {
 
 function lockForeignField(node: Element): void {
 	if (!(node instanceof HTMLElement)) return;
-	if (!node.classList.contains('rv-mb-locked')) node.classList.add('rv-mb-locked');
+	if (!node.classList.contains('rv-field-locked')) node.classList.add('rv-field-locked');
 	if (node.getAttribute('aria-hidden') !== 'true') node.setAttribute('aria-hidden', 'true');
 	if (!node.hasAttribute('inert')) node.setAttribute('inert', '');
 	if (node.tagName === 'TEXTAREA' || node.tagName === 'INPUT') {
@@ -748,7 +792,15 @@ export function buildVisitDecorations(
 			from,
 			to: from,
 			kind: 4,
-			deco: Decoration.line({ class: 'rv-mb-hidden' }),
+			deco: Decoration.line({ class: 'rv-lp-fence-hidden' }),
+		});
+	}
+	for (const from of hiddenBlockGapLines(doc)) {
+		pieces.push({
+			from,
+			to: from,
+			kind: 4,
+			deco: Decoration.line({ class: 'rv-lp-head-gap' }),
 		});
 	}
 	const seenStamps = new Map<number, number>();
@@ -757,7 +809,7 @@ export function buildVisitDecorations(
 		const line = lines[index];
 		if (!line) continue;
 		const foldClasses: string[] = [];
-		if (hidden.has(line.from) && visitStampLine(line.text) == null) foldClasses.push('rv-older-hidden', 'mb-none');
+		if (hidden.has(line.from) && visitStampLine(line.text) == null) foldClasses.push('rv-older-hidden', TAKEN_CLASS);
 		if (recentHidden.has(line.from)) foldClasses.push('rv-recent-folded');
 		if (isVisitGapLine(lines, index)) foldClasses.push('rv-lp-gap');
 		if (foldClasses.length > 0) {
@@ -823,7 +875,7 @@ export function buildVisitDecorations(
 		if (stamp) {
 			const concealed = hidden.has(line.from) || recentHidden.has(line.from);
 			const classes = ['rv-lp-visit', 'rv-lp-visit-heading'];
-			if (concealed) classes.push('rv-older-hidden', 'mb-none');
+			if (concealed) classes.push('rv-older-hidden', TAKEN_CLASS);
 			pieces.push({
 				from: line.from,
 				to: line.from,
@@ -851,7 +903,7 @@ export function buildVisitDecorations(
 			});
 			continue;
 		}
-		const key = INPUT_KEY.exec(line.text)?.[1];
+		const key = notesKeyIn(line.text);
 		if (!key) {
 			if (stopsVisitSection(line.text)) lastStrip = false;
 			continue;
@@ -962,7 +1014,7 @@ export function visitPreviewExtension(
 				concealRecentFoldWidgets(view.dom);
 				concealHeadingFoldMarks(view.dom);
 				concealPlainOlderHeadings(view.dom);
-				lockHiddenMetaBindFields(view.dom);
+				lockHiddenFields(view.dom);
 				paint?.(view.dom);
 			});
 			const parent = view.dom.parentElement;
@@ -993,7 +1045,7 @@ export function visitPreviewExtension(
 				concealHeadingFoldMarks(view.dom);
 				concealPlainOlderHeadings(view.dom);
 				if (!changed) return;
-				lockHiddenMetaBindFields(view.dom);
+				lockHiddenFields(view.dom);
 				paint?.(view.dom);
 			});
 		}

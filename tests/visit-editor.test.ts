@@ -98,7 +98,7 @@ describe('visit editor', () => {
 			'##### Sat, 10am — Sep 26, 2026',
 		]);
 		const at = lines.findIndex((line) => line.startsWith('##### Wed'));
-		assert.equal(lines[at + 1], '`INPUT[textArea:sVisit3Notes]`');
+		assert.equal(lines[at + 1], '`rv-notes:sVisit3Notes`');
 		assert.equal(lines[at + 2], '');
 		assert.match(lines[at] ?? '', /6 days ago/);
 		const bullets = lines.filter((line) => line.startsWith('> >-'));
@@ -115,7 +115,7 @@ describe('visit editor', () => {
 		const lines = body.split('\n');
 		const at = lines.findIndex((line) => line.startsWith('##### Mon, 9am — Sep 28, 2026'));
 		assert.ok(at < lines.findIndex((line) => line.startsWith('##### Sat')));
-		assert.equal(lines[at + 1], '`INPUT[textArea:sVisit3Notes]`');
+		assert.equal(lines[at + 1], '`rv-notes:sVisit3Notes`');
 		assert.ok(at < lines.indexOf('> [!example] Return Suggestions'));
 		assert.match(body, /> >- Mon, 9am — Sep 28, 2026 — success\n?$/);
 	});
@@ -196,7 +196,7 @@ describe('visit editor', () => {
 	it('edits a Not home into a Home with a new notes box', () => {
 		const entry = listVisits(note())[1]!;
 		const body = editVisit(note(), entry, { when: entry.when, home: true, companion: '' }, NOW);
-		assert.match(body, /##### Thu, 6pm — Sep 24, 2026 <span class="rv-stamp-ago">5 days ago<\/span>\n`INPUT\[textArea:sVisit3Notes\]`/);
+		assert.match(body, /##### Thu, 6pm — Sep 24, 2026 <span class="rv-stamp-ago">5 days ago<\/span>\n`rv-notes:sVisit3Notes`/);
 		assert.match(body, /> >- Thu, 6pm — Sep 24, 2026 — success$/m);
 	});
 
@@ -552,8 +552,9 @@ describe('visit buttons', () => {
 
 	it('adds Log past visit and Archive to an older note once', () => {
 		const next = ensureVisitButtons(two);
-		assert.match(next, /^> `BUTTON\[rv-log-home, rv-log-miss, rv-log-past, rv-log-housemate, rv-archive\]`$/m);
-		assert.equal(next, two.replace('rv-log-miss]', 'rv-log-miss, rv-log-past, rv-log-housemate, rv-archive]'), 'nothing else in the note changes');
+		assert.equal(next, two.replace(/`BUTTON\[[^\]]*\]`/, '`rv-buttons`'), 'nothing else in the note changes');
+		const full = two.replace('rv-log-miss]', 'rv-log-miss, rv-log-past, rv-log-housemate, rv-archive]');
+		assert.equal(ensureVisitButtons(full), full, 'a row that already has all five is not rewritten');
 		assert.equal(ensureVisitButtons(next), next);
 	});
 

@@ -139,7 +139,9 @@ describe('who is a return visit', () => {
 	});
 
 	it('leaves out hub pages, whatever else they carry, and notes that only link to the hub', () => {
-		for (const note of [{ type: 'hub' }, { type: 'hub', Address: '1 Oak St' }, { cssclasses: 'rv-locator-full-base', Priority: 3 }, {}, { Address: '  ' }, { type: 'meeting-note', Priority: 2 }]) {
+		// The last field set is what People Hub and Spiritual Hub carry: a hub that is itself filed under this one.
+		const peopleHub = { type: 'hub', cssclasses: ['hub-dashboard', 'table-hub', 'wide-base-page', 'hide-props'], Hub: ['[[Admin/Index/Return Visits Hub|Return Visits Hub]]'], words: 0 };
+		for (const note of [peopleHub, { type: 'hub' }, { type: 'hub', Address: '1 Oak St' }, { cssclasses: 'rv-locator-full-base', Priority: 3 }, {}, { Address: '  ' }, { type: 'meeting-note', Priority: 2 }]) {
 			assert.equal(is(note), false, JSON.stringify(note));
 		}
 	});

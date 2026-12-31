@@ -20,6 +20,8 @@ export interface PlusMenuHost {
 	enabled(): boolean;
 	/** `app.mobileNavbar`, unchecked. */
 	navbar(): unknown;
+	/** `app.nativeChrome`, unchecked. Obsidian 1.16 and later. */
+	nativeChrome(): unknown;
 	createNewRv(): void;
 	/** The answer of `offersCreate` changed after a menu was built. */
 	changed?(): void;
@@ -40,8 +42,6 @@ interface Patch {
 
 /** Names that can only mean "rebuild the cached menus". Generic ones like `update` are not called. */
 export const MENU_REFRESHERS = ['refreshBarMenus', 'refreshBarMenu', 'refreshMenus', 'refreshNewMenu', 'updateBarMenus', 'updateMenus', 'rebuildMenus'] as const;
-
-const SECTION = 'rv-locator';
 
 function errorText(error: unknown): string {
 	return error instanceof Error && error.message ? error.message : String(error);
@@ -181,16 +181,25 @@ export class PlusMenuHook {
 				added = item;
 				call(item, 'setTitle', 'Return visit');
 				call(item, 'setIcon', 'user-plus');
-				call(item, 'setSection', SECTION);
 				call(item, 'onClick', () => {
 					if (!this.destroyed && this.host.enabled()) this.host.createNewRv();
 				});
 			});
-			if (added) moveFirst(menu, added);
+			if (added) keepOnTop(menu, added, () => this.drawnByApp(menu));
 			this.setMissed(false);
 		} catch (error) {
 			this.lastError = errorText(error);
 			this.setMissed(true);
+		}
+	}
+
+	/** The iPhone app draws this menu, not the page. The same two questions Obsidian asks before it hands one over. */
+	private drawnByApp(menu: object): boolean {
+		try {
+			const chrome = this.host.nativeChrome() as { isShown?: () => unknown } | null | undefined;
+			return !!(menu as { useNativeMenu?: unknown }).useNativeMenu && typeof chrome?.isShown === 'function' && !!chrome.isShown();
+		} catch {
+			return false;
 		}
 	}
 
@@ -203,29 +212,99 @@ export class PlusMenuHook {
 	/** Obsidian may keep a built menu. Ask it to build a new one. */
 	private refresh(navbar: Navbar): void {
 		this.refreshers = [];
-		for (const name of MENU_REFRESHERS) {
-			try {
-				if (typeof navbar[name] !== 'function') continue;
-				this.refreshers.push(name);
-				call(navbar, name);
-			} catch (error) {
-				this.lastError = `${name}: ${errorText(error)}`;
+		// 1.16 keeps the one real method on `nativeChrome.menus`, not on the bar.
+		const menus = (this.host.nativeChrome() as { menus?: unknown } | null | undefined)?.menus;
+		for (const target of [navbar, menus]) {
+			if (target == null || typeof target !== 'object') continue;
+			for (const name of MENU_REFRESHERS) {
+				try {
+					if (typeof (target as Record<string, unknown>)[name] !== 'function') continue;
+					this.refreshers.push(name);
+					call(target, name);
+				} catch (error) {
+					this.lastError = `${name}: ${errorText(error)}`;
+				}
 			}
 		}
 	}
 }
 
 /**
- * To the top of the menu. The menu sorts by section, then by order, so both
- * lists change. If either looks different, the item stays at the bottom.
+ * The section the page draws first: the first listed one that has an item in it,
+ * then the first named one. Items without a section come last unless '' is listed.
  */
-function moveFirst(menu: object, item: object): void {
-	const { items, sections } = menu as { items?: unknown; sections?: unknown };
-	if (!Array.isArray(items) || items[items.length - 1] !== item) return;
-	if (sections !== undefined && !(Array.isArray(sections) && sections.every((name) => typeof name === 'string'))) return;
-	items.unshift(items.pop());
-	if (!Array.isArray(sections)) return;
-	const at = sections.indexOf(SECTION);
-	if (at >= 0) sections.splice(at, 1);
-	sections.unshift(SECTION);
+function firstSection(others: readonly unknown[], sections: unknown): string {
+	const names = others
+		.map((entry) => (entry as { section?: unknown } | null)?.section)
+		.filter((name): name is string => typeof name === 'string');
+	const order = Array.isArray(sections) ? sections.filter((name): name is string => typeof name === 'string') : [];
+	return order.find((name) => names.includes(name)) ?? names.find((name) => name !== '') ?? '';
+}
+
+/** Takes the item out of the menu's list. Null when the list is not one we know. */
+function takeOut(menu: object, item: object): unknown[] | null {
+	const items = (menu as { items?: unknown[] }).items;
+	if (!Array.isArray(items)) return null;
+	const at = items.indexOf(item);
+	if (at < 0) return null;
+	items.splice(at, 1);
+	return items;
+}
+
+/** To the top of a menu drawn in the page: first in the group that is already first. */
+function placeFirst(menu: object, item: object): void {
+	const others = takeOut(menu, item);
+	if (!others) return;
+	try {
+		const section = firstSection(others, (menu as { sections?: unknown }).sections);
+		if ((item as { section?: unknown }).section !== section) call(item, 'setSection', section);
+	} finally {
+		others.unshift(item);
+	}
+}
+
+function placeLast(menu: object, item: object): void {
+	takeOut(menu, item)?.push(item);
+}
+
+/**
+ * Keeps the item on top of the menu, whoever draws it.
+ *
+ * In the page the first item is on top. The iPhone app gets the same list, but
+ * draws it with the first item nearest the button. The + is at the bottom of
+ * the screen and its menu opens upward, so there the last item is on top.
+ *
+ * Obsidian and other plugins may add items after ours, so the place is taken
+ * again at each draw. Nothing moves after that: the app answers a tap with the
+ * item's number in the list, so a later move would open the wrong thing.
+ */
+function keepOnTop(menu: object, item: object, native: () => boolean): void {
+	const place = (): void => {
+		try { (native() ? placeLast : placeFirst)(menu, item); } catch { /* The item stays where the menu put it. */ }
+	};
+	place();
+	const methods = menu as Record<string, unknown>;
+	for (const name of ['showAtPosition', 'showAtMouseEvent']) {
+		const original = methods[name];
+		if (typeof original !== 'function') continue;
+		methods[name] = function (this: unknown, ...args: unknown[]): unknown {
+			place();
+			return (original as CreateMenu).apply(this, args);
+		};
+	}
+	const sort = methods.sort;
+	if (typeof sort !== 'function') return;
+	methods.sort = function (this: unknown, ...args: unknown[]): unknown {
+		place();
+		// Sorting puts whole groups in order, so last in the list is not last after it.
+		// Ours sits the sort out, which also keeps it from making a group of its own.
+		if (!native() || !takeOut(menu, item)) return (sort as CreateMenu).apply(this, args);
+		try {
+			return (sort as CreateMenu).apply(this, args);
+		} finally {
+			// Sorting may have made a new list.
+			const { items } = menu as { items?: unknown };
+			if (Array.isArray(items)) items.push(item);
+		}
+	};
 }

@@ -4,6 +4,21 @@
 
 Not released. The version files still say 1.3.5.
 
+- Hub search reads the notes too, archived ones included. Names come first, then notes that hold the words, with the line around the match on the card.
+- iPhone: search is one floating pill beside the round X that closes the keyboard, and that X now closes search as well.
+- iPhone: typing in a note with the map open leaves the split where it is. The keyboard covers the map first.
+- Home counties are one field, like literature and media. Closed, it shows your first county and how many more there are. Open, your picks are checked on top and every state follows, and typing a state's name or its two letters brings up its counties.
+- iPhone: long partner names no longer cover the time of a visit. They take the line under it and end in an ellipsis when that is full. In the same way, cards keep the visit count beside a long name, and Visit Facts keeps the age beside each date.
+- Visit Facts lists (Literature, Media, Lessons, Taken) keep their columns however long they get. The arrow is left of the icon, the +N is inside the box and counts each title once, and search shows only in an open list.
+- Urgent is the first sort on a new install. A sort you picked is kept.
+- Pressing the navigation button closes whatever it opened: the tray, Sort, or Search.
+- Return visit is at the top of Obsidian's + menu, also where the iPhone app draws the menu upward from the + button.
+- The navigation button fades the same way on the hub and on the base, without the snap, and waits for Obsidian's own buttons so they go and come back together.
+- iPhone: hiding or showing the bars no longer makes the page redo every card, so it takes the same time on a short and a long hub.
+- Going back to a hub shows it where you left it, with nothing moving on the way.
+- On a computer, return visit notes open in reading view, and the blank space over the dashboard is gone.
+- On a computer, the map's grip stays on the edge between the page and the map.
+- Updating the plugin no longer leaves its old button bar on screen.
 - Distance follows you. The device is watched while a list or map is on screen, and Near re-sorts when someone nearer changes places. It used to reuse a position for five minutes.
 - Only return visits are cards. Hub pages, notes that merely link to the hub, and copies in backup folders are left out.
 - A long hub list fills in a few groups, so a fast scroll does not run into a black page.
@@ -13,7 +28,7 @@ Not released. The version files still say 1.3.5.
 - A full screen pin's card opens its visit in one step. A closed map stays closed.
 - Light mode uses a darker glass for the capsule, tray, and strip.
 - The base is the hub, until you choose a hub note. Hub links and the Hub tab open Return Visits.base, and its first tab is Sort. A hub note you made is never deleted or changed, and the base still works inside it.
-- RV Locator no longer uses Templater or Meta Bind. It writes New RV notes itself and draws the five note buttons in every note, older ones included. Your existing notes are not changed. New notes no longer carry the hidden button blocks. The template file settings and Update from GitHub are gone. If you still have your own template files, they are left alone.
+- RV Locator no longer uses Templater or Meta Bind. It writes New RV notes itself and draws the five note buttons in every note, older ones included. Your existing notes are not changed, and their buttons and notes boxes keep working. New notes carry two short marks of the plugin's own instead of the hidden button blocks. The template file settings and Update from GitHub are gone. If you still have your own template files, they are left alone.
 - There is a new setup guide in five short screens: what the plugin does, the times you go out, distance unit and home counties, the address lookup key and how to get it, and where to start. Every choice saves as you make it, and you can stop at any screen. Settings, Advanced has a Setup guide button. The old setup wizard and its checklist are gone.
 - The missing key reminder has Show me how, which opens the guide at the key.
 - Finishing the guide adds Return Visits.base when there is none. There is also a command for it. An existing base is never overwritten.
@@ -29,7 +44,7 @@ Not released. The version files still say 1.3.5.
 - On an iPhone, the map buttons are round. On a split map they stay inside the map.
 - On an iPhone, a button beside Obsidian's + replaces the bar on return visit screens. It opens Hub, Map, Search, Sort, and Campaign, and Obsidian's own buttons stay in view. Android, iPad, and desktop keep the bar.
 - That button fills the space beside Obsidian's own buttons, and gets narrower when back or forward appears. This reads a part of Obsidian that is not documented for plugins. If an update changes it, the button stays narrow.
-- On an iPhone, the see-through buttons are closer to Obsidian's own. The navigation button, its tray, and the search and sort strip are lighter and more frosted, so they no longer look darker than Obsidian's buttons over a map, and their edge is lit the same on top and bottom. For now the map buttons compare three other strengths, from top to bottom.
+- On an iPhone, the see-through buttons are closer to Obsidian's own. The navigation button, its tray, and the search and sort strip are lighter and more frosted, so they no longer look darker than Obsidian's buttons over a map, and their edge is lit the same on top and bottom. The map buttons use the same glass.
 - On an iPhone or iPad, Obsidian's + menu has Return visit. This uses a part of Obsidian that is not documented for plugins, so an Obsidian update may stop it. If that happens, New shows in RV Locator's own navigation.
 - On an iPhone, a split map runs to the bottom of the screen behind the buttons.
 - Opening or closing the map keeps your place in the hub list and in a note.

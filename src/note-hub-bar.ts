@@ -3,7 +3,7 @@ import { StateEffect, StateField } from '@codemirror/state';
 import { setIcon } from 'obsidian';
 import { APP_TABS } from './app-bar';
 import { ensureBarSpacer } from './bar-shell';
-import { hostIsHidden } from './hub-cover';
+import { hostIsHidden } from './hub-surface';
 import { expandOlderVisits, syncOlderVisitsChrome } from './visit-older';
 
 /** The hub bottom bar, mounted on an RV note so the map does not jump. */
@@ -57,7 +57,7 @@ export function openNoteFind(leaf: HTMLElement, bar?: HTMLElement | null, closed
 	input.placeholder = 'Find in note';
 	const close = doc.createElement('button');
 	close.type = 'button';
-	close.className = 'rv-suggest-chevron rv-note-find-close';
+	close.className = 'rv-suggest-chevron rv-locator-search-close rv-note-find-close';
 	close.setAttribute('aria-label', 'Close find');
 	setIcon(close, 'x');
 	let step = 0;
@@ -91,7 +91,10 @@ export function openNoteFind(leaf: HTMLElement, bar?: HTMLElement | null, closed
 		}
 	});
 	close.addEventListener('click', shut);
-	field.append(input, close);
+	const icon = doc.createElement('span');
+	icon.className = 'rv-locator-search-icon';
+	setIcon(icon, 'search');
+	field.append(icon, input, close);
 	row.appendChild(field);
 	const host = bar && bar.classList ? bar : leaf;
 	host.appendChild(row);

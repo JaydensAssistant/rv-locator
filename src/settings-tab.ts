@@ -183,8 +183,6 @@ export class RVLocatorSettingTab extends PluginSettingTab {
 				this.plugin.settings.homeCounties = next;
 				void this.plugin.saveSettings();
 			},
-			suggest: (query) => this.plugin.knownCounties(query),
-			warm: (query) => this.plugin.warmCountySuggest(query),
 		});
 
 		this.heading(containerEl, 'calendar-days', 'May-go-out schedule');

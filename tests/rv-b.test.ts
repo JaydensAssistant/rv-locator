@@ -11,11 +11,12 @@ import { clearGlanceHold, heldGlanceGroups, rememberGlanceGroups } from '../src/
 import { NewRvIdentityModal, type NewRvIdentity } from '../src/new-rv-modal';
 import { clearBadgeStrokeCache, NearbyGlancableView, pinBadgeStroke } from '../src/glancable-view';
 import { hubGroupsFromCache, type HubCacheFile } from '../src/hub-cache';
-import { alignHubCover, concealHubList, handoffCoverLanding, holdLeafForHubPaint, hostIsHidden, hubFrameReady, hubSwapDecision, isHubSwapFile, releaseHubSwapCover } from '../src/hub-cover';
+import { concealHubList, hostIsHidden, isHubSwapFile, type HubLeaver } from '../src/hub-surface';
+import { NoteTextIndex } from '../src/note-text';
 import { BarPanel } from '../src/bar-panel';
 import { HubOpenerList } from '../src/hub-openers';
 import { hubClickFrames, hubReturnChoice, paintedHubLeaf } from '../src/hub-open';
-import { embedCapCss, hubEmbedCapPx, landingScrollExact, viewportHeightPx, writeViewportHeight } from '../src/hub-layout';
+import { embedCapCss, hubEmbedCapPx, viewportHeightPx, writeViewportHeight } from '../src/hub-layout';
 import { createBarShell, paintSurfaceAccent, pinBarToScreen, placeBarOver, visibleBarSpacer } from '../src/bar-shell';
 import { defaultUrgencyColors, hubAccentColor, URGENCY_PALETTES } from '../src/urgency-palette';
 import { shouldHideMobileNav } from '../src/status-bar';
@@ -199,6 +200,9 @@ function glancePlugin(bucket: { refresh: (() => void) | null }, extra: Record<st
 		cardOverrideLabel: () => null,
 		cardReturnBucket: () => '',
 		ghostIconForCard: () => null,
+		hubLandingPath: () => (extra.peekHubArrival as (() => string | null) | undefined)?.() ?? null,
+		hubPlaceFor: () => null,
+		noteTexts: new NoteTextIndex(async () => null),
 		...extra,
 	};
 	return new Proxy(base, {
@@ -358,6 +362,62 @@ describe('RV-B3 hub click blank', () => {
 		view.onunload();
 		host.remove();
 		clearGlanceHold();
+	});
+
+	it('comes back to the same place, and follows the visit only when its card moved', async () => {
+		clearGlanceHold();
+		const doc = window.document;
+		const rows = Array.from({ length: 20 }, (_, index) => ({ ...sampleRow(), path: `People/N${String(index).padStart(2, '0')}.md`, name: `N${String(index).padStart(2, '0')}` }));
+		rememberGlanceGroups([{ label: null, rows }]);
+		const host = doc.createElement('div');
+		doc.body.append(host);
+		// The tapped card is cut off by the bottom of the list: 100px cards in a 450px list.
+		let arrival: string | null = null;
+		let place: unknown = null;
+		let hub: HubLeaver | undefined;
+		const view = new NearbyGlancableView({} as QueryController, host, glancePlugin({ refresh: null }, {
+			nearbySort: { property: '', direction: 'ASC' },
+			registerHubLeave: (leaver: HubLeaver) => { hub = leaver; return () => {}; },
+			peekHubArrival: () => arrival,
+			takeHubArrival: () => { const was = arrival; arrival = null; return was; },
+			keepHubPlace: (_path: string, next: unknown) => { place = next; },
+			hubPlaceFor: () => place,
+		}));
+		await settleOwnCards(host, 20);
+		const list = host.querySelector('.rv-locator-scroll') as HTMLElement;
+		const box = (top: number, height: number): DOMRect => ({ top, bottom: top + height, height, width: 300, left: 0, right: 300, x: 0, y: top, toJSON: () => null });
+		Object.defineProperty(list, 'clientHeight', { value: 450 });
+		Object.defineProperty(list, 'scrollHeight', { value: 2000 });
+		list.getBoundingClientRect = () => box(0, 450);
+		const cards = (): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('.rv-locator-card')];
+		const proto = window.HTMLElement.prototype;
+		const real = proto.getBoundingClientRect;
+		proto.getBoundingClientRect = function rect(this: HTMLElement) {
+			const at = this.classList.contains('rv-locator-card') ? cards().indexOf(this) : -1;
+			return at < 0 ? box(0, 450) : box(at * 100 - list.scrollTop, 100);
+		};
+		try {
+			assert.ok(hub);
+			list.scrollTop = 530;
+			hub.rest();
+			arrival = 'People/N09.md';
+			hub.back(new Set());
+			assert.deepEqual([list.scrollTop, arrival], [530, null], 'a card cut off at the edge does not pull the list');
+
+			hub.rest();
+			(view as unknown as { groups: unknown }).groups = [{ label: null, rows: [...rows].reverse() }];
+			arrival = 'People/N09.md';
+			hub.back(new Set(['People/N09.md']));
+			const top = cards().findIndex((card) => card.dataset.rvPath === 'People/N09.md') * 100 - list.scrollTop;
+			assert.equal(cards()[0]?.dataset.rvPath, 'People/N19.md', 'the new order is in the first frame');
+			assert.ok(top >= 0 && top + 100 <= 450, `the moved card is whole on screen, ${top}`);
+			assert.equal(arrival, null);
+		} finally {
+			proto.getBoundingClientRect = real;
+			view.onunload();
+			host.remove();
+			clearGlanceHold();
+		}
 	});
 
 	it('paints this view\'s own visible cards before the first yield', async () => {
@@ -690,7 +750,8 @@ describe('RV-B3 hub click blank', () => {
 });
 
 async function settleOwnCards(root: ParentNode, count: number): Promise<void> {
-	for (let turn = 0; turn < 40; turn += 1) {
+	// Time, not turns: a slow machine gets fewer cards into each turn.
+	for (const until = Date.now() + 10_000; Date.now() < until;) {
 		const cards = root.querySelectorAll('.rv-locator-card');
 		if (cards.length >= count && !root.querySelector('.is-stub')) return;
 		await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
@@ -775,7 +836,6 @@ describe('RV-184 fresh hub paint', () => {
 		assert.match(glance.slice(glance.indexOf('private noteFrontmatter'), glance.indexOf('private frontmatterDateSlot')), /plugin\.noteFrontmatter/);
 		assert.match(source('src/nearby-view.ts'), /noteValue: \(file, name\) => readProperty\(this\.plugin\.noteFrontmatter\(file\.path\), name\)/);
 		assert.match(glance, /hostIsHidden\(this\.root\)/);
-		assert.match(source('styles.css'), /\.rv-hub-snapshot-body/);
 	});
 });
 
@@ -820,69 +880,12 @@ describe('RV-B9 cache first paint', () => {
 });
 
 describe('RV-B9 swap cover', () => {
-	it('covers a hub open until the phone toolbar is docked under the cards', async () => {
+	it('knows a hub file, and stacks the hub on a phone', async () => {
 		assert.equal(isHubSwapFile('base', null), true);
 		assert.equal(isHubSwapFile('BASE', null), true);
 		assert.equal(isHubSwapFile('md', { cssclass: 'rv-locator-full-base' }), true);
 		assert.equal(isHubSwapFile('md', { cssclasses: ['rv-dashboard'] }), false);
 		assert.equal(isHubSwapFile('md', null), false);
-
-		const empty = hubLeaf('No file');
-		window.document.body.append(empty);
-		assert.equal(hubFrameReady(empty, true), false);
-		paintHub(empty, true);
-		placeDock(empty, 720);
-		assert.equal(hubFrameReady(empty, true), false, 'the empty "No file" frame stays covered');
-		const title = empty.querySelector('.view-header-title');
-		assert.ok(title);
-		title.textContent = 'Return Visits';
-		empty.querySelector('.rv-locator-glancable')?.classList.remove('is-stacked');
-		assert.equal(hubFrameReady(empty, true), false, 'a phone hub waits for the stacked toolbar');
-		empty.querySelector('.rv-locator-glancable')?.classList.add('is-stacked');
-		assert.equal(hubFrameReady(empty, true), true);
-		placeDock(empty, 40);
-		assert.equal(hubFrameReady(empty, true), false, 'a toolbar still at the top is not the first paint');
-		assert.equal(hubSwapDecision(empty, true, 10), 'hold');
-		assert.equal(hubSwapDecision(empty, true, 800), 'drop');
-		placeDock(empty, 720);
-		assert.equal(hubFrameReady(empty, false), true);
-		empty.remove();
-
-		window.document.body.classList.add('is-phone');
-		const leaf = hubLeaf('Lisa Study Test');
-		const preview = window.document.createElement('div');
-		preview.className = 'markdown-preview-view';
-		preview.textContent = 'Recent notes and the hub chip';
-		leaf.append(preview);
-		placeDock(leaf, 40);
-		window.document.body.append(leaf);
-		try {
-			holdLeafForHubPaint(leaf);
-			const cover = leaf.querySelector(':scope > .rv-hub-swap-cover');
-			assert.ok(cover instanceof window.HTMLElement);
-			assert.match(cover.textContent ?? '', /Lisa Study Test/);
-			assert.equal(window.document.body.classList.contains('rv-hub-swapping'), true);
-			assert.equal(window.document.body.classList.contains('rv-hide-mobile-nav'), true);
-			titleOf(leaf).textContent = 'No file';
-			preview.textContent = '';
-			await frame();
-			const held = leaf.querySelector(':scope > .rv-hub-swap-cover');
-			assert.ok(held instanceof window.HTMLElement, 'the note stays up through the empty frame');
-			assert.match(held.textContent ?? '', /Lisa Study Test/);
-			assert.equal(hubFrameReady(leaf, true), false);
-			paintHub(leaf, true);
-			titleOf(leaf).textContent = 'Return Visits';
-			placeDock(leaf, 720);
-			await frame();
-			await frame();
-			assert.equal(leaf.querySelector('.rv-hub-swap-cover'), null);
-			assert.equal(window.document.body.classList.contains('rv-hub-swapping'), false);
-			assert.equal(window.document.body.classList.contains('rv-hide-mobile-nav'), true);
-		} finally {
-			window.document.body.classList.remove('is-phone', 'rv-hide-mobile-nav', 'rv-hub-swapping');
-			leaf.remove();
-			releaseHubSwapCover(window.document);
-		}
 
 		const parent = window.document.createElement('div');
 		window.document.body.classList.add('is-phone');
@@ -894,78 +897,11 @@ describe('RV-B9 swap cover', () => {
 		parent.remove();
 
 		const main = source('src/main.ts');
-		const openHook = main.slice(main.indexOf('proto.openFile = function'), main.indexOf('proto.setViewState = function'));
-		assert.ok(openHook.indexOf('holdLeafForHubPaint') >= 0 && openHook.indexOf('holdLeafForHubPaint') < openHook.indexOf('openFile.call'));
 		assert.match(main, /coversHubOpen\(file\)/);
-		assert.match(main, /releaseHubSwapCover\(document, true\)/);
 		const glance = source('src/glancable-view.ts');
 		const read = glance.slice(glance.indexOf('private readStacked'), glance.indexOf('private ensureStage'));
 		assert.match(read, /is-phone/);
 		assert.match(read, /is-mobile/);
-	});
-
-	it('draws the cached hub into the cover and ignores a 0×0 embed', async () => {
-		window.document.body.classList.add('is-phone');
-		const leaf = hubLeaf('Lisa Study Test');
-		const preview = window.document.createElement('div');
-		preview.className = 'markdown-preview-view';
-		preview.textContent = 'Recent notes and the hub chip';
-		leaf.append(preview);
-		placeDock(leaf, 40);
-		window.document.body.append(leaf);
-		const stopCover = async (): Promise<void> => {
-			releaseHubSwapCover(window.document);
-			await frame();
-			await frame();
-		};
-		try {
-			holdLeafForHubPaint(leaf, {
-				title: 'Return Visits',
-				mount(host) {
-					const bucket = { refresh: null as (() => void) | null };
-					new NearbyGlancableView({} as QueryController, host, glancePlugin(bucket, {
-						hubCacheModel: () => daleCache(),
-					}));
-				},
-			});
-			const cover = leaf.querySelector(':scope > .rv-hub-swap-cover');
-			assert.ok(cover instanceof window.HTMLElement);
-			assert.match(cover.textContent ?? '', /Return Visits/);
-			assert.match(cover.textContent ?? '', /Dale Red/);
-			assert.equal((cover.textContent ?? '').includes('Recent notes'), false);
-			assert.ok(cover.querySelector('.rv-locator-card'));
-			assert.equal(cover.querySelector('.rv-bar-spacer, .rv-app-slot'), null);
-			assert.ok(cover.querySelector('.rv-locator-sortbar'));
-			assert.equal(hubFrameReady(leaf, true), false, 'cards inside the cover are not the real hub');
-			await stopCover();
-
-			holdLeafForHubPaint(leaf, {
-				title: 'Return Visits',
-				mount() { throw new Error('snapshot failed'); },
-			});
-			const fallback = leaf.querySelector(':scope > .rv-hub-swap-cover');
-			assert.ok(fallback instanceof window.HTMLElement);
-			assert.match(fallback.textContent ?? '', /Lisa Study Test/);
-			await stopCover();
-
-			const ghost = window.document.createElement('div');
-			ghost.className = 'bases-embed';
-			ghost.style.display = 'none';
-			ghost.getBoundingClientRect = zeroRect;
-			leaf.append(ghost);
-			paintHub(ghost, true);
-			placeDock(leaf, 720);
-			assert.equal(hubFrameReady(leaf, true), false, 'a hidden 0×0 embed is not the first paint');
-			ghost.style.display = '';
-			ghost.getBoundingClientRect = box(0, 690);
-			titleOf(leaf).textContent = 'Return Visits';
-			assert.equal(hubFrameReady(leaf, true), true);
-		} finally {
-			window.document.body.classList.remove('is-phone', 'rv-hide-mobile-nav', 'rv-hub-swapping');
-			leaf.remove();
-			releaseHubSwapCover(window.document);
-			clearGlanceHold();
-		}
 	});
 
 	it('does not paint cards into a hidden markdown mode', async () => {
@@ -999,7 +935,7 @@ function titleOf(leaf: HTMLElement): HTMLElement {
 	const titles = leaf.querySelectorAll('.view-header-title');
 	for (let index = 0; index < titles.length; index += 1) {
 		const title = titles[index];
-		if (title instanceof window.HTMLElement && !title.closest('.rv-hub-swap-cover')) return title;
+		if (title instanceof window.HTMLElement) return title;
 	}
 	throw new Error('missing title');
 }
@@ -1623,107 +1559,15 @@ describe('RV-B87 the return cover lands once', () => {
 		assert.deepEqual(hubReturnChoice({ linkOpen: false, arrival: null, fromNotePath: null }), { arrival: null, listAtTop: true });
 		const main = source('src/main.ts');
 		const hook = main.slice(main.indexOf('proto.openFile = function'), main.indexOf('proto.setViewState = function'));
-		assert.ok(hook.indexOf('hubReturnChoice') < hook.indexOf('noteDirectHubOpen()'));
+		assert.ok(hook.indexOf('aimHubOpen') >= 0 && hook.indexOf('aimHubOpen') < hook.indexOf('noteDirectHubOpen()'));
 		const historyAt = main.indexOf('proto.setViewState = function');
 		const history = main.slice(historyAt, main.indexOf('this.register(() => {', historyAt));
-		assert.match(history, /hubReturnChoice/);
-
-		const cover = window.document.createElement('div');
-		cover.className = 'rv-hub-swap-cover';
-		const body = window.document.createElement('div');
-		body.className = 'rv-hub-snapshot-body';
-		const coverCard = window.document.createElement('div');
-		coverCard.className = 'rv-locator-card rv-card-land';
-		coverCard.setAttribute('data-rv-path', 'People/Yellow Lane.md');
-		coverCard.getBoundingClientRect = () => ({ top: 389, bottom: 470, left: 0, right: 379, width: 379, height: 81, x: 0, y: 389, toJSON() { return {}; } });
-		body.append(coverCard);
-		cover.append(body);
-		const live = window.document.createElement('div');
-		live.className = 'rv-locator-card';
-		live.setAttribute('data-rv-path', 'People/Yellow Lane.md');
-		live.getBoundingClientRect = () => ({ top: 2807, bottom: 2888, left: 0, right: 379, width: 379, height: 81, x: 0, y: 2807, toJSON() { return {}; } });
-		window.document.body.append(cover, live);
-		alignHubCover(window.document);
-		assert.equal(body.style.transform, '');
-		cover.remove();
-		live.remove();
-
-		const scroll = window.document.createElement('div');
-		scroll.className = 'rv-locator-scroll';
-		let scrollTop = 0;
-		const card = window.document.createElement('div');
-		card.className = 'rv-locator-card';
-		card.setAttribute('data-rv-path', 'People/Yellow Lane.md');
-		scroll.append(card);
-		scroll.getBoundingClientRect = () => ({ top: 48, bottom: 700, left: 0, right: 379, width: 379, height: 652, x: 0, y: 48, toJSON() { return {}; } });
-		card.getBoundingClientRect = () => ({ top: 48 + 2400 - scrollTop, bottom: 48 + 2481 - scrollTop, left: 0, right: 379, width: 379, height: 81, x: 0, y: 0, toJSON() { return {}; } });
-		Object.defineProperty(scroll, 'clientHeight', { configurable: true, get: () => 652 });
-		Object.defineProperty(scroll, 'scrollHeight', { configurable: true, get: () => 652 });
-		Object.defineProperty(scroll, 'scrollTop', { configurable: true, get: () => scrollTop, set: (value: number) => { scrollTop = value; } });
-		const blocked = landingScrollExact(scroll, card, 389);
-		assert.equal(blocked.reaches, false);
-		assert.equal(blocked.scroll, 0);
-		Object.defineProperty(scroll, 'scrollHeight', { configurable: true, get: () => 3200 });
-		const open = landingScrollExact(scroll, card, 389);
-		assert.equal(open.reaches, true);
-		scroll.scrollTop = open.scroll;
-		assert.ok(Math.abs(card.getBoundingClientRect().top - 389) <= 2);
-		scroll.remove();
-	});
-
-	it('treats the window bar as the dock and waits until the live card can land', () => {
-		window.document.querySelectorAll('.rv-bar-shell').forEach((node) => node.remove());
-		const leaf = hubLeaf('Return Visits');
-		paintHub(leaf, true);
-		placeDock(leaf, 40);
-		window.document.body.append(leaf);
-		const bar = window.document.createElement('div');
-		bar.className = 'rv-bar-shell';
-		try {
-		assert.equal(hubFrameReady(leaf, true), false);
-		bar.getBoundingClientRect = () => ({ top: 742, bottom: 794, left: 0, right: 379, width: 379, height: 52, x: 0, y: 742, toJSON() { return {}; } });
-		window.document.body.append(bar);
-		assert.equal(hubFrameReady(leaf, true), true, 'the window bar is the dock');
-		const cover = window.document.createElement('div');
-		cover.className = 'rv-hub-swap-cover';
-		const coverCard = window.document.createElement('div');
-		coverCard.className = 'rv-locator-card rv-card-land';
-		coverCard.setAttribute('data-rv-path', 'People/Yellow Lane.md');
-		coverCard.getBoundingClientRect = () => ({ top: 389, bottom: 470, left: 0, right: 379, width: 379, height: 81, x: 0, y: 389, toJSON() { return {}; } });
-		cover.append(coverCard);
-		leaf.append(cover);
-		assert.equal(hubFrameReady(leaf, true), false, 'the target card is not in the live list yet');
-		const scroll = window.document.createElement('div');
-		scroll.className = 'rv-locator-scroll';
-		const live = window.document.createElement('div');
-		live.className = 'rv-locator-card';
-		live.setAttribute('data-rv-path', 'People/Yellow Lane.md');
-		scroll.append(live);
-		leaf.append(scroll);
-		let scrollTop = 0;
-		scroll.getBoundingClientRect = () => ({ top: 48, bottom: 700, left: 0, right: 379, width: 379, height: 652, x: 0, y: 48, toJSON() { return {}; } });
-		live.getBoundingClientRect = () => ({ top: 48 + 2400 - scrollTop, bottom: 129, left: 0, right: 379, width: 379, height: 81, x: 0, y: 0, toJSON() { return {}; } });
-		Object.defineProperty(scroll, 'clientHeight', { configurable: true, get: () => 652 });
-		Object.defineProperty(scroll, 'scrollHeight', { configurable: true, get: () => 652 });
-		Object.defineProperty(scroll, 'scrollTop', { configurable: true, get: () => scrollTop, set: (value: number) => { scrollTop = value; } });
-		assert.equal(hubFrameReady(leaf, true), false, 'a clamped scroll is not a landing');
-		Object.defineProperty(scroll, 'scrollHeight', { configurable: true, get: () => 3200 });
-		assert.equal(hubFrameReady(leaf, true), true);
-		coverCard.classList.add('rv-card-land');
-		let landed = '';
-		assert.equal(handoffCoverLanding(window.document, (path) => { landed = path; }), true);
-		assert.equal(landed, 'People/Yellow Lane.md');
-		assert.ok(Math.abs(live.getBoundingClientRect().top - 389) <= 2);
-		assert.equal(live.classList.contains('rv-card-land'), true);
-		} finally {
-			bar.remove();
-			leaf.remove();
-		}
+		assert.match(history, /aimHubOpen/);
 	});
 });
 
 describe('RV-B88 the open does not measure every badge', () => {
-	it('strokes the rings from the document cache and shows the snapshot before the cover', () => {
+	it('strokes the rings from the document cache', () => {
 		clearBadgeStrokeCache();
 		const first = window.document.createElement('button');
 		first.className = 'rv-locator-urgency';
@@ -1758,20 +1602,16 @@ describe('RV-B88 the open does not measure every badge', () => {
 		const glance = source('src/glancable-view.ts');
 		const stroke = glance.slice(glance.indexOf('function paintRingStroke'), glance.indexOf('export type BadgeIconName'));
 		assert.doesNotMatch(stroke, /getComputedStyle/);
-		const coverSource = source('src/hub-cover.ts');
-		const build = coverSource.slice(coverSource.indexOf('const noteClone'), coverSource.indexOf('cover.addEventListener'));
-		assert.ok(build.indexOf('cover.appendChild(noteClone)') < build.indexOf('park()'));
-		assert.ok(build.indexOf('park()') < build.indexOf('options.mount'));
 	});
 });
 
 describe('RV-B15 snoozed visit gradient', () => {
 	it('keeps the slate accent and lets the five buttons step', () => {
 		const css = source('styles.css');
-		assert.doesNotMatch(css, /\.rv-dashboard\.is-snoozed \.mb-button-group[\s\S]*?#6b7a99 !important/);
+		assert.doesNotMatch(css, /\.rv-dashboard\.is-snoozed \.rv-visit-btns[\s\S]*?#6b7a99 !important/);
 		assert.match(css, /\.rv-dashboard\.is-snoozed button\.rv-locator-urgency \{[^}]*color:\s*#6b7a99 !important;/);
-		assert.match(css, /\.rv-dashboard \.mb-button-group\.mb-button-group > span\.mb-button\.rv-visit-btn:nth-child\(1\) > button\.mb-button-inner \{[^}]*clamp\(0\.46, l, 0\.80\)/);
-		assert.match(css, /\.rv-dashboard \.mb-button-group\.mb-button-group > span\.mb-button\.rv-visit-btn:nth-child\(5\) > button\.mb-button-inner \{[^}]*clamp\(0\.34, calc\(l - 0\.24\), 0\.56\)/);
+		assert.match(css, /\.rv-dashboard \.rv-visit-btns\.rv-visit-btns > span\.rv-visit-btn\.rv-visit-btn:nth-child\(1\) > button\.rv-visit-btn-face \{[^}]*clamp\(0\.46, l, 0\.80\)/);
+		assert.match(css, /\.rv-dashboard \.rv-visit-btns\.rv-visit-btns > span\.rv-visit-btn\.rv-visit-btn:nth-child\(5\) > button\.rv-visit-btn-face \{[^}]*clamp\(0\.34, calc\(l - 0\.24\), 0\.56\)/);
 	});
 });
 
@@ -1792,17 +1632,8 @@ describe('RV-B89 attempt log bullet and padding', () => {
 });
 
 describe('RV-B90 hub return does not shift', () => {
-	it('shares the header box, hides cover controls, and sorts the cover with the active sort', () => {
+	it('shares the bar band and sorts the first paint with the active sort', () => {
 		const css = source('styles.css');
-		const header = css.slice(
-			css.indexOf('.workspace-leaf > .rv-hub-swap-cover > .view-header {'),
-			css.indexOf('.rv-hub-snapshot-body {'),
-		);
-		assert.match(header, /position:\s*relative !important/);
-		assert.doesNotMatch(header, /height:\s*var\(--header-height\)/);
-		assert.doesNotMatch(header, /min-height:\s*var\(--header-height\)/);
-		assert.match(header, /\.workspace-leaf > \.rv-hub-swap-cover > \.view-header :is\([\s\S]*button[\s\S]*display:\s*none !important/);
-
 		const hubBar = css.slice(
 			css.indexOf('.rv-locator-glancable.is-hub-map.is-stacked:not(.is-map-fullscreen) > .rv-locator-sortbar {'),
 			css.indexOf('.rv-locator-glancable.is-stacked .rv-locator-sortbar {'),
@@ -1817,11 +1648,6 @@ describe('RV-B90 hub return does not shift', () => {
 		assert.match(noteBar, /height:\s*var\(--rv-bar-band\)/);
 		assert.equal(css.match(/--rv-bar-band:\s*calc\(52px \+ env\(safe-area-inset-bottom, 0px\)\)/g)?.length, 1);
 
-		const main = source('src/main.ts');
-		const surface = main.slice(main.indexOf('glanceSurfacePath(surface: HTMLElement)'), main.indexOf('private pathForSurface'));
-		assert.match(surface, /closest\('\.rv-hub-swap-cover'\)/);
-		assert.match(surface, /coverHubPath/);
-		assert.match(main, /hubCoverOptions\(file\.basename, file\.path\)/);
 		const nearby = source('src/nearby-view.ts');
 		const cached = nearby.slice(nearby.indexOf('protected loadCachedModel'), nearby.indexOf('protected adoptHeldGlance'));
 		assert.match(cached, /this\.groups = this\.rankedGroups\(\)/);
@@ -1864,26 +1690,24 @@ describe('RV-B90 hub return does not shift', () => {
 			settings,
 			snoozeUntilFor: (path: string) => path.endsWith('Alpha Snooze.md') ? later : null,
 			hubCacheModel: () => ({ columns: [], groups: [{ label: null, rows }] }),
-			glanceSurfacePath(surface: HTMLElement) {
-				if (surface?.closest?.('.rv-hub-swap-cover')) return 'Hubs/Return Visits.md';
+			glanceSurfacePath() {
 				return 'Hubs/Return Visits.md';
 			},
 		});
 		const cover = window.document.createElement('div');
-		cover.className = 'rv-hub-swap-cover';
-		const coverHost = window.document.createElement('div');
-		cover.append(coverHost);
+		const firstHost = window.document.createElement('div');
+		cover.append(firstHost);
 		const liveHost = window.document.createElement('div');
 		window.document.body.append(cover, liveHost);
-		new NearbyGlancableView({} as QueryController, coverHost, plugin);
+		new NearbyGlancableView({} as QueryController, firstHost, plugin);
 		clearGlanceHold();
 		new NearbyGlancableView({} as QueryController, liveHost, plugin);
 		const painted = (host: HTMLElement) => [...host.querySelectorAll('.rv-locator-card')].map((card) => card.getAttribute('data-rv-path'));
-		const coverPaths = painted(coverHost);
+		const firstPaths = painted(firstHost);
 		const livePaths = painted(liveHost);
-		assert.deepEqual(coverPaths, expected);
+		assert.deepEqual(firstPaths, expected);
 		assert.deepEqual(livePaths, expected);
-		assert.notDeepEqual(coverPaths, rows.map((row) => row.path));
+		assert.notDeepEqual(firstPaths, rows.map((row) => row.path));
 		cover.remove();
 		liveHost.remove();
 		clearGlanceHold();
@@ -2005,28 +1829,6 @@ describe('RV-267 hub search matches the suggester field', () => {
 });
 
 describe('RV-B91 cover stops above the tab bar', () => {
-	it('reserves the shared bar band and sits under the bar', () => {
-		const css = source('styles.css');
-		const cover = css.slice(
-			css.indexOf('.workspace-leaf > .rv-hub-swap-cover {'),
-			css.indexOf('.workspace-leaf > .rv-hub-swap-cover > .view-header'),
-		);
-		assert.match(cover, /bottom:\s*var\(--rv-bar-band\) !important/);
-		assert.match(cover, /height:\s*auto !important/);
-		assert.doesNotMatch(cover, /inset:\s*0 !important/);
-		assert.doesNotMatch(cover, /height:\s*100% !important/);
-		const bar = css.slice(css.indexOf('.rv-bar-shell {'), css.indexOf('.workspace-drawer {'));
-		assert.match(bar, /z-index:\s*calc\(var\(--layer-cover, 5\) \+ 1\)/);
-		assert.match(bar, /bottom:\s*0 !important/);
-		assert.match(bar, /height:\s*var\(--rv-bar-band\) !important/);
-		assert.match(cover, /z-index:\s*1 !important/);
-		assert.match(cover, /pointer-events:\s*none !important/);
-		const hubBar = css.slice(
-			css.indexOf('.rv-locator-glancable.is-hub-map.is-stacked:not(.is-map-fullscreen) > .rv-locator-sortbar {'),
-			css.indexOf('.rv-locator-glancable.is-stacked .rv-locator-sortbar {'),
-		);
-		assert.match(hubBar, /height:\s*var\(--rv-bar-band\)/);
-	});
 });
 
 describe('RV-B92 map open keeps the hub top', () => {
@@ -2047,22 +1849,22 @@ describe('RV-B92 map open keeps the hub top', () => {
 });
 
 describe('RV-268 shared top band', () => {
-	it('gives hub, base, note, and the cover one band and no title text', () => {
+	it('gives hub, base, and note one band and no title text', () => {
 		const css = source('styles.css');
 		assert.equal(css.match(/--rv-top-band:/g)?.length, 1);
 		assert.match(css, /--rv-top-band:\s*calc\(var\(--view-header-top-offset, env\(safe-area-inset-top, 0px\)\) \+ max\(0px, \(var\(--header-height, 40px\) - \(var\(--font-ui-medium, 16px\) \* 1\.4\)\) \/ 2\)\)/);
 		const band = css.slice(
-			css.indexOf('.workspace-leaf-content.is-rv-app > .view-header,'),
+			css.indexOf('.workspace-leaf-content.is-rv-app > .view-header {'),
 			css.indexOf('.workspace-leaf-content.is-rv-app > .view-header :is(.view-header-title'),
 		);
-		assert.match(band, /\.workspace-leaf > \.rv-hub-swap-cover > \.view-header \{[^}]*height:\s*var\(--rv-top-band\) !important/);
+		assert.match(band, /height:\s*var\(--rv-top-band\) !important/);
 		assert.match(band, /min-height:\s*var\(--rv-top-band\) !important/);
 		const titleAt = css.indexOf('.workspace-leaf-content.is-rv-app > .view-header :is(.view-header-title, .view-header-title-container)');
 		const title = css.slice(titleAt, css.indexOf('.view-header-nav-buttons,', titleAt));
 		assert.match(title, /font-size:\s*0 !important/);
 		const painted = css.slice(
 			css.indexOf("content: 'Return Visits'"),
-			css.indexOf('body.is-phone .workspace-leaf > .rv-hub-swap-cover > .view-header .view-header-title'),
+			css.indexOf("content: 'Return Visits'") + 600,
 		);
 		assert.match(painted, /content:\s*none !important/);
 		assert.match(css, /content:\s*'Return Visits'/);
@@ -2072,30 +1874,25 @@ describe('RV-268 shared top band', () => {
 			<div class="workspace-leaf-content is-rv-app"><div class="view-header" id="hub"><div class="view-header-title">Return Visits</div></div></div>
 			<div class="workspace-leaf-content is-rv-app"><div class="view-header" id="base"><div class="view-header-title">Base</div></div></div>
 			<div class="workspace-leaf-content is-rv-app is-rv-note"><div class="view-header" id="note"><div class="view-header-title">Ada</div></div></div>
-			<div class="workspace-leaf"><div class="rv-hub-swap-cover" id="cover"><div class="view-header" id="cover-header"><div class="view-header-title">Return Visits</div></div></div></div>
 			<div class="rv-bar-shell" id="bar"></div>
 		</body></html>`);
 		const styleOf = (id: string) => dom.window.getComputedStyle(dom.window.document.getElementById(id)!);
-		const heights = ['hub', 'base', 'note', 'cover-header'].map((id) => styleOf(id).height);
-		assert.deepEqual(heights, ['var(--rv-top-band)', 'var(--rv-top-band)', 'var(--rv-top-band)', 'var(--rv-top-band)']);
-		for (const id of ['hub', 'base', 'note', 'cover-header']) {
+		const heights = ['hub', 'base', 'note'].map((id) => styleOf(id).height);
+		assert.deepEqual(heights, ['var(--rv-top-band)', 'var(--rv-top-band)', 'var(--rv-top-band)']);
+		for (const id of ['hub', 'base', 'note']) {
 			const title = dom.window.document.getElementById(id)!.querySelector('.view-header-title');
 			assert.equal(dom.window.getComputedStyle(title!).fontSize, '0px');
 		}
-		assert.equal(styleOf('cover').bottom, 'var(--rv-bar-band)');
-		assert.equal(styleOf('cover').zIndex, '1');
 		assert.match(styleOf('bar').zIndex, /calc\(var\(--layer-cover,\s*5\) \+ 1\)|^6$/);
 	});
 });
 
-describe('RV-B91 round 2 the bar stays on screen during the cover', () => {
-	it('draws no cover bar, pins the shell, and shares the hub top', () => {
+describe('RV-B91 round 2 the bar stays on screen', () => {
+	it('pins the shell and shares the hub top', () => {
 		const css = source('styles.css');
 		const nearby = source('src/nearby-view.ts');
 		const paint = nearby.slice(nearby.indexOf('private paintGlancableTabs'), nearby.indexOf('private barSlot'));
-		assert.ok(paint.indexOf("closest('.rv-hub-swap-cover')") < paint.indexOf('ensureBarSpacer(this.sortEl)'));
-		assert.match(paint, /querySelector\(':scope > \.rv-bar-spacer'\)\?\.remove\(\)/);
-		assert.match(css, /\.workspace-leaf > \.rv-hub-swap-cover \.rv-locator-sortbar,\s*\n\.workspace-leaf > \.rv-hub-swap-cover \.rv-bar-spacer \{[^}]*display:\s*none !important/);
+		assert.match(paint, /ensureBarSpacer\(this\.sortEl\)/);
 		const shell = css.slice(css.indexOf('.rv-bar-shell {'), css.indexOf('.workspace-drawer {'));
 		assert.match(shell, /bottom:\s*0 !important/);
 		assert.match(shell, /top:\s*auto !important/);
@@ -2111,30 +1908,18 @@ describe('RV-B91 round 2 the bar stays on screen during the cover', () => {
 		const place = main.slice(main.indexOf('private placeBarNow'), main.indexOf('private watchBarSpacer'));
 		assert.match(place, /pinBarToScreen\(bar\)/);
 		assert.doesNotMatch(place, /placeBarOver|visibleBarSpacer/);
-		const snapshot = css.slice(css.indexOf('.rv-hub-snapshot-body {'), css.indexOf('.rv-hub-snapshot-body > .rv-locator-view'));
-		assert.match(snapshot, /padding-top:\s*var\(--rv-scroll-top, var\(--rv-hub-top\)\)/);
-		assert.doesNotMatch(snapshot, /env\(safe-area-inset-top/);
 		assert.equal(css.match(/--rv-hub-top:/g)?.length, 1);
-		const coverSrc = source('src/hub-cover.ts');
-		const align = coverSrc.slice(coverSrc.indexOf('export function alignHubCover'), coverSrc.indexOf('function copyScroll'));
-		assert.doesNotMatch(align, /translateY|COVER_NUDGE_PX/);
-		assert.match(align, /removeProperty\('transform'\)/);
-
 		const dom = new JSDOM('<!doctype html><body></body>');
 		const win = dom.window;
 		globalThis.HTMLElement = win.HTMLElement;
 		globalThis.Element = win.Element;
 		const doc = win.document;
-		const cover = doc.createElement('div');
-		cover.className = 'rv-hub-swap-cover';
-		const coverSpacer = doc.createElement('div');
-		coverSpacer.className = 'rv-bar-spacer';
-		cover.appendChild(coverSpacer);
+		const place690 = doc.createElement('div');
 		const liveSpacer = doc.createElement('div');
 		liveSpacer.className = 'rv-bar-spacer';
-		doc.body.append(cover, liveSpacer);
+		doc.body.append(place690, liveSpacer);
 		const box = (top: number) => ({ top, bottom: top + 52, left: 0, right: 379, width: 379, height: 52, x: 0, y: top, toJSON() { return {}; } });
-		coverSpacer.getBoundingClientRect = () => box(690);
+		place690.getBoundingClientRect = () => box(690);
 		liveSpacer.getBoundingClientRect = () => box(742);
 		assert.equal(visibleBarSpacer(doc), liveSpacer);
 		liveSpacer.remove();
@@ -2143,7 +1928,7 @@ describe('RV-B91 round 2 the bar stays on screen during the cover', () => {
 		const bar = doc.createElement('div');
 		bar.className = 'rv-bar-shell';
 		doc.body.appendChild(bar);
-		placeBarOver(bar, coverSpacer);
+		placeBarOver(bar, place690);
 		assert.equal(bar.style.top, '690px');
 		pinBarToScreen(bar);
 		assert.equal(bar.style.top, 'auto');
@@ -2151,34 +1936,6 @@ describe('RV-B91 round 2 the bar stays on screen during the cover', () => {
 		assert.equal(bar.style.left, '0px');
 		assert.equal(bar.style.height, '');
 
-		const body = doc.createElement('div');
-		body.className = 'rv-hub-snapshot-body';
-		body.style.transform = 'translateY(12px)';
-		const coverCard = doc.createElement('div');
-		coverCard.className = 'rv-locator-card';
-		coverCard.setAttribute('data-rv-path', 'People/Ada.md');
-		coverCard.getBoundingClientRect = () => box(100);
-		body.appendChild(coverCard);
-		cover.appendChild(body);
-		const live = doc.createElement('div');
-		live.className = 'rv-locator-card';
-		live.setAttribute('data-rv-path', 'People/Ada.md');
-		live.getBoundingClientRect = () => box(112);
-		doc.body.appendChild(live);
-		alignHubCover(doc);
-		assert.equal(body.style.transform, '');
-	});
-
-	it('gives the cover header its own rule so an Obsidian header height cannot win', () => {
-		const css = source('styles.css');
-		const at = css.indexOf('html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-header,\nhtml body.is-mobile .workspace-leaf > .rv-hub-swap-cover > .view-header {');
-		assert.ok(at > 0);
-		const rule = css.slice(at, css.indexOf('.workspace-leaf-content.is-rv-app > .view-header :is(.view-header-title', at));
-		assert.match(rule, /height:\s*var\(--rv-top-band\) !important/);
-		assert.match(rule, /min-height:\s*var\(--rv-top-band\) !important/);
-		assert.match(rule, /max-height:\s*var\(--rv-top-band\) !important/);
-		assert.match(rule, /padding-top:\s*0 !important/);
-		assert.doesNotMatch(rule, /height:\s*var\(--header-height\)/);
 	});
 });
 
@@ -2202,13 +1959,13 @@ describe('RV-B121 phone forehead', () => {
 	it('collapses the empty header band and pads only the scroller', () => {
 		const css = source('styles.css');
 		assert.match(css, /html body\.is-phone \{\s*--rv-scroll-top: var\(--rv-hub-top\);/);
-		assert.match(css, /html body\.is-phone \.workspace-leaf > \.workspace-leaf-content\.is-rv-app > \.view-header,[\s\S]*?display: none !important;/);
+		assert.match(css, /html body\.is-phone \.workspace-leaf > \.workspace-leaf-content\.is-rv-app > \.view-header \{\s*display: none !important;/);
 		assert.match(css, /> :is\(\.markdown-reading-view, \.markdown-source-view\) \{\s*padding-top: 0 !important;/);
 		assert.match(css, /> \.markdown-reading-view > \.markdown-preview-view:not\(\.rv-locator-full-base\),[\s\S]*?padding-top: var\(--rv-scroll-top\) !important;/);
 	});
 });
 
-describe('RV-B91 cover cards resnap when the scale or gutter settles', () => {
+describe('RV-B91 cards resnap when the scale or gutter settles', () => {
 	it('applies density before the snap and skips only a matching token', () => {
 		const view = source('src/glancable-view.ts');
 		const frame = view.slice(view.indexOf('private scheduleGlanceFrame'), view.indexOf('private strokeHubRings'));
@@ -2219,11 +1976,6 @@ describe('RV-B91 cover cards resnap when the scale or gutter settles', () => {
 		const snap = view.slice(view.indexOf('private snapCardFrames'), view.indexOf('private rememberScrollbar'));
 		assert.match(snap, /el\.dataset\.rvSnapToken === token/);
 		assert.match(snap, /el\.dataset\.rvSnapToken = token/);
-		const gutter = view.slice(view.indexOf('private measureGutter'), view.indexOf('private liveListScroller'));
-		assert.match(gutter, /rv-hub-swap-cover/);
-		assert.match(gutter, /liveListScroller\(\)/);
-		const memory = view.slice(view.indexOf('private rememberScrollbar'), view.indexOf('private measureGutter'));
-		assert.match(memory, /rv-hub-swap-cover'\)\) return/);
 		assert.notEqual(glanceSnapToken(0, '1', '28px'), glanceSnapToken(0, '1', '22px'));
 	});
 });
@@ -2231,6 +1983,8 @@ describe('RV-B91 cover cards resnap when the scale or gutter settles', () => {
 describe('RV-B93 note find sits in the persistent bar', () => {
 	it('uses the hub search field and does not pad the note', () => {
 		const doc = window.document;
+		// A bar an earlier test left behind would be found first.
+		doc.querySelectorAll('.rv-bar-shell').forEach((node) => { node.remove(); });
 		const leaf = doc.createElement('div');
 		leaf.className = 'workspace-leaf-content is-rv-note';
 		const content = doc.createElement('div');

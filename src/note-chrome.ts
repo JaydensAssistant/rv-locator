@@ -776,6 +776,24 @@ function factDateRow(parent: HTMLElement, icon: string, label: string, value: un
 	});
 }
 
+/** One of each title, in the order of its latest entry. The +N and the open list both count these. */
+function distinctFacts(items: readonly string[], kind: ChipKind): string[] {
+	const byTitle = new Map<string, string>();
+	for (const raw of items) {
+		const item = raw.trim();
+		if (!item) continue;
+		const key = chipParts(item, kind).full.replace(/\s+/g, ' ').toLowerCase();
+		byTitle.delete(key);
+		byTitle.set(key, item);
+	}
+	return [...byTitle.values()];
+}
+
+/**
+ * One list row. Closed, it shows the latest entry (or pair) and +N inside the last pill.
+ * The chevron sits in the callout's empty strip left of the icon, so neither one can
+ * widen the label column. Search belongs to the open list only.
+ */
 function paintQuickList(
 	parent: HTMLElement,
 	icon: string,
@@ -786,14 +804,10 @@ function paintQuickList(
 	metWith = '',
 ): HTMLElement {
 	const row = factRow(parent, icon, label, '');
-	const labelEl = row.querySelector('.rv-qf-label');
 	const valueEl = row.querySelector('.rv-qf-value');
-	const all = items.map((item) => item.trim()).filter((item) => item.length > 0);
+	const all = distinctFacts(items, kind);
 	const width = limit === 2 ? 2 : 1;
 	const ordered = pairBlankPartner(orderedChips(all, kind, width, metWith), width);
-	const collapsed = chipsFor(all, kind, width, metWith);
-	const shown = collapsed.filter((chip) => !chip.empty && !(kind === 'name' && chip.met && !all.some((item) => item.toLowerCase() === chip.full.toLowerCase()))).length;
-	const extra = Math.max(0, all.length - shown);
 	if (!(valueEl instanceof HTMLElement)) return row;
 	if (ordered.length === 0) {
 		valueEl.createSpan({ cls: 'rv-qf-pill rv-qf-dash', text: '—' });
@@ -807,52 +821,62 @@ function paintQuickList(
 		for (const chip of slice) paintFactChip(host, chip);
 		lines.push(host);
 	}
-	if (extra > 0 && labelEl instanceof HTMLElement) {
-		valueEl.classList.add('is-overflow');
-		labelEl.createSpan({ cls: 'rv-qf-plus', text: `+${extra}` });
-		const chevron = labelEl.createSpan({
-			cls: 'rv-qf-chevron',
-			attr: { role: 'button', tabindex: '0', 'aria-expanded': 'false', 'aria-label': `${label} list` },
-		});
-		setIcon(chevron, 'chevron-down');
-		const searchWrap = valueEl.createSpan('rv-qf-search-wrap');
-		const searchIcon = searchWrap.createSpan('rv-qf-search-icon');
-		setIcon(searchIcon, 'search');
-		const search = searchWrap.createEl('input', {
-			cls: 'rv-qf-search',
-			attr: { type: 'search', placeholder: 'Search', 'aria-label': `Search ${label}` },
-		});
-		search.addEventListener('input', () => {
-			const query = search instanceof HTMLInputElement ? search.value.trim().toLowerCase() : '';
-			for (const line of lines) {
-				const chips = Array.from(line.querySelectorAll('.rv-qf-chip'));
-				let any = false;
-				for (const chip of chips) {
-					if (!(chip instanceof HTMLElement)) continue;
-					const hit = query.length === 0 || (chip.dataset.rvText ?? '').includes(query);
-					chip.hidden = !hit;
-					if (hit) any = true;
-				}
-				line.hidden = !any;
-			}
-		});
-		const toggle = (event: Event): void => {
-			event.preventDefault();
-			event.stopPropagation();
-			const open = !stack.classList.contains('is-open');
-			stack.classList.toggle('is-open', open);
-			valueEl.classList.toggle('is-open', open);
-			chevron.setAttr('aria-expanded', open ? 'true' : 'false');
-			setIcon(chevron, open ? 'chevron-up' : 'chevron-down');
-		};
-		chevron.addEventListener('click', toggle);
-		chevron.addEventListener('keydown', (event) => {
-			if (!(event instanceof KeyboardEvent)) return;
-			if (event.key !== 'Enter' && event.key !== ' ') return;
-			toggle(event);
-		});
-	}
+	const extra = Math.max(0, ordered.length - width);
+	if (extra > 0) armFactList(row, valueEl, stack, lines, label, extra);
 	return row;
+}
+
+/** The chevron, the +N, and the search of a list with more than its closed row shows. */
+function armFactList(row: HTMLElement, valueEl: HTMLElement, stack: HTMLElement, lines: readonly HTMLElement[], label: string, extra: number): void {
+	row.classList.add('has-more');
+	const chevron = row.createSpan({
+		cls: 'rv-qf-chevron',
+		attr: { role: 'button', tabindex: '0', 'aria-expanded': 'false', 'aria-label': `${label} list, ${extra} more` },
+	});
+	setIcon(chevron, 'chevron-down');
+	row.insertBefore(chevron, valueEl);
+	const plus = lines[0]?.lastElementChild?.createSpan({ cls: 'rv-qf-plus', text: `+${extra}` });
+	const searchWrap = valueEl.createSpan('rv-qf-search-wrap');
+	const searchIcon = searchWrap.createSpan('rv-qf-search-icon');
+	setIcon(searchIcon, 'search');
+	const search = searchWrap.createEl('input', {
+		cls: 'rv-qf-search',
+		attr: { type: 'search', placeholder: 'Search', 'aria-label': `Search ${label}` },
+	});
+	const filter = (): void => {
+		const query = search.value.trim().toLowerCase();
+		for (const line of lines) {
+			let any = false;
+			for (const chip of Array.from(line.querySelectorAll('.rv-qf-chip'))) {
+				if (!(chip instanceof HTMLElement)) continue;
+				const hit = query.length === 0 || (chip.dataset.rvText ?? '').includes(query);
+				chip.hidden = !hit;
+				if (hit) any = true;
+			}
+			line.hidden = !any;
+		}
+	};
+	search.addEventListener('input', filter);
+	const toggle = (event: Event): void => {
+		event.preventDefault();
+		event.stopPropagation();
+		collapseChipReveal();
+		const open = !row.classList.contains('is-open');
+		for (const el of [row, valueEl, stack]) el.classList.toggle('is-open', open);
+		chevron.setAttr('aria-expanded', open ? 'true' : 'false');
+		setIcon(chevron, open ? 'chevron-up' : 'chevron-down');
+		if (open) return;
+		search.value = '';
+		filter();
+		search.blur();
+	};
+	chevron.addEventListener('click', toggle);
+	plus?.addEventListener('click', toggle);
+	chevron.addEventListener('keydown', (event) => {
+		if (!(event instanceof KeyboardEvent)) return;
+		if (event.key !== 'Enter' && event.key !== ' ') return;
+		toggle(event);
+	});
 }
 
 function paintFactChip(host: HTMLElement, chip: FactChip): void {

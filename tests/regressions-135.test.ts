@@ -126,15 +126,6 @@ describe('visit share writes', () => {
 });
 
 describe('logged paths', () => {
-	it('sends in-note Home through logNoteHome and returns', () => {
-		const script = readFileSync('extras/templater-metabind/rvLog.js', 'utf8');
-		const body = script.slice(script.indexOf('async function rvLog'));
-		const call = body.indexOf('logNoteHome');
-		const insert = body.indexOf('insertHomeHeading');
-		assert.ok(call > 0 && call < insert);
-		assert.match(body.slice(call, insert), /return;/);
-	});
-
 	it('opens a suggester on a user focus, not when the modal mounts', () => {
 		const source = readFileSync('src/suggest-field.ts', 'utf8');
 		assert.match(source, /addEventListener\('focus'/);

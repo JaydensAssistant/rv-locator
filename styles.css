@@ -1499,6 +1499,17 @@ table.rv-locator-digest-table {
 
 .rv-locator-suggest-meta,
 .rv-locator-privacy,
+.rv-fade-timings {
+	max-height: 50vh;
+	overflow: auto;
+	margin: 0;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	white-space: pre-wrap;
+	user-select: text;
+	-webkit-user-select: text;
+}
+
 .rv-locator-modal-copy,
 .rv-locator-progress {
 	color: var(--text-muted);
@@ -1995,21 +2006,16 @@ body:not(.is-phone) .modal.rv-onboarding {
 }
 
 /*
-  Meta Bind 1.x renders BUTTON[a, b] as:
-    .mb-button-group.mb-button-group-inline
-      > span.mb-button.mb-button-inline
-        > button.mb-button-inner
-  The class from the button block lands on the span, not the <button>.
-  button.mb-button never matches, so these rules do not use it.
-  They also do not require cssclass rv-dashboard. The buttons sit inside
-  the RV Dashboard quote callout.
+  The note buttons: .rv-visit-btns > span.rv-visit-btn > button.rv-visit-btn-face.
+  They do not require cssclass rv-dashboard. The buttons sit inside the RV
+  Dashboard quote callout.
 */
-/* RV-78A. The note's own button blocks, when Meta Bind is not there to hide them. */
+/* The hidden button blocks an older note has at the top. */
 pre.rv-native-hidden {
 	display: none !important;
 }
 
-.mb-button-group.mb-button-group-inline:has(> .mb-button.rv-visit-btn) {
+.rv-visit-btns.rv-visit-btns:has(> .rv-visit-btn.rv-visit-btn) {
 	display: inline-flex;
 	flex-wrap: nowrap;
 	align-items: stretch;
@@ -2020,19 +2026,19 @@ pre.rv-native-hidden {
 	vertical-align: middle;
 }
 
-body.rv-wide-visit-buttons .mb-button-group.mb-button-group-inline:has(> .mb-button.rv-visit-btn) {
+body.rv-wide-visit-buttons .rv-visit-btns.rv-visit-btns:has(> .rv-visit-btn.rv-visit-btn) {
 	width: 100%;
 }
 
 /* Five icon-only buttons on one line, sharing the dashboard column. The tooltip gives each one its name. */
-span.mb-button.rv-visit-btn {
+span.rv-visit-btn.rv-visit-btn {
 	display: inline-flex;
 	flex: 1 1 0;
 	min-width: 0;
 	max-width: none;
 }
 
-.mb-button-group.mb-button-group > span.mb-button.rv-visit-btn > button.mb-button-inner {
+.rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn > button.rv-visit-btn-face {
 	--rv-visit-btn-bg: var(--interactive-accent);
 	box-sizing: border-box;
 	display: inline-flex;
@@ -2054,16 +2060,16 @@ span.mb-button.rv-visit-btn {
 	line-height: 1;
 }
 
-.mb-button-group.mb-button-group > span.mb-button.rv-visit-btn > button.mb-button-inner:hover {
+.rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn > button.rv-visit-btn-face:hover {
 	filter: brightness(1.12);
 }
 
-span.mb-button.rv-visit-btn > button.mb-button-inner :is(.mb-icon-wrapper, .mb-button-icon) {
+span.rv-visit-btn.rv-visit-btn > button.rv-visit-btn-face .rv-visit-btn-icon {
 	display: inline-flex;
 	margin: 0;
 }
 
-span.mb-button.rv-visit-btn > button.mb-button-inner svg {
+span.rv-visit-btn.rv-visit-btn > button.rv-visit-btn-face svg {
 	width: var(--icon-s, 16px);
 	height: var(--icon-s, 16px);
 }
@@ -2074,33 +2080,33 @@ span.mb-button.rv-visit-btn > button.mb-button-inner svg {
   lighter than a hard mix toward black. relative color() clamps lightness
   when the browser has it; color-mix is the fallback.
 */
-.mb-button-group.mb-button-group > span.mb-button.rv-visit-btn:nth-child(1) > button.mb-button-inner {
+.rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn:nth-child(1) > button.rv-visit-btn-face {
 	--rv-visit-btn-bg: color-mix(in oklab, var(--interactive-accent) 82%, oklch(0.64 0 0));
 	--rv-visit-btn-bg: oklch(from var(--interactive-accent) clamp(0.54, l, 0.68) c h);
 }
 
-.mb-button-group.mb-button-group > span.mb-button.rv-visit-btn:nth-child(2) > button.mb-button-inner {
+.rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn:nth-child(2) > button.rv-visit-btn-face {
 	--rv-visit-btn-bg: color-mix(in oklab, var(--interactive-accent) 70%, oklch(0.54 0 0));
 	--rv-visit-btn-bg: oklch(from var(--interactive-accent) clamp(0.48, calc(l - 0.06), 0.62) c h);
 }
 
-.mb-button-group.mb-button-group > span.mb-button.rv-visit-btn:nth-child(3) > button.mb-button-inner {
+.rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn:nth-child(3) > button.rv-visit-btn-face {
 	--rv-visit-btn-bg: color-mix(in oklab, var(--interactive-accent) 58%, oklch(0.46 0 0));
 	--rv-visit-btn-bg: oklch(from var(--interactive-accent) clamp(0.42, calc(l - 0.12), 0.56) c h);
 }
 
-.mb-button-group.mb-button-group > span.mb-button.rv-visit-btn:nth-child(4) > button.mb-button-inner {
+.rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn:nth-child(4) > button.rv-visit-btn-face {
 	--rv-visit-btn-bg: color-mix(in oklab, var(--interactive-accent) 46%, oklch(0.38 0 0));
 	--rv-visit-btn-bg: oklch(from var(--interactive-accent) clamp(0.36, calc(l - 0.18), 0.5) c h);
 }
 
-.mb-button-group.mb-button-group > span.mb-button.rv-visit-btn:nth-child(5) > button.mb-button-inner {
+.rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn:nth-child(5) > button.rv-visit-btn-face {
 	--rv-visit-btn-bg: color-mix(in oklab, var(--interactive-accent) 36%, oklch(0.32 0 0));
 	--rv-visit-btn-bg: oklch(from var(--interactive-accent) clamp(0.3, calc(l - 0.24), 0.46) c h);
 }
 
-.mb-button-group.mb-button-group > span.mb-button.rv-visit-btn:first-child > button.mb-button-inner,
-.mb-button-group.mb-button-group > span.mb-button.rv-visit-btn:last-child > button.mb-button-inner {
+.rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn:first-child > button.rv-visit-btn-face,
+.rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn:last-child > button.rv-visit-btn-face {
 	border-top-left-radius: var(--radius-s, 6px);
 	border-top-right-radius: var(--radius-s, 6px);
 	border-bottom-right-radius: var(--radius-s, 6px);
@@ -2290,7 +2296,7 @@ body.rv-attempt-log-wide .rv-dashboard .callout.rv-locator-return-suggestions > 
 }
 
 /*
-  Visit notes under each stamp are Meta Bind textAreas. One line when
+  Visit notes under each stamp. One line when
   empty, growing with the text to five lines, then scrolling. The plugin
   sets the height as you type and on every open; field-sizing does the same
   where the browser supports it.
@@ -2358,7 +2364,7 @@ body.rv-attempt-log-wide .rv-dashboard .callout.rv-locator-return-suggestions > 
   shifts left because the icon is out of the flex row, not covered.
   Scoped to cssclasses rv-dashboard.
 
-  RV notes open in Reading view, and visit notes are Meta Bind textAreas,
+  RV notes open in Reading view, and visit notes are text boxes,
   so the callout source is not revealed while typing a note.
 */
 .rv-dashboard .callout-icon {
@@ -3218,8 +3224,8 @@ h3.rv-visit-notes-heading.is-collapsed > .collapse-indicator {
 }
 
 /*
-  Collapsed visit sections hide their Meta Bind textAreas. display:none on the
-  same paragraph loses to the center-notes rule, and a late Meta Bind mount
+  Collapsed visit sections hide their notes boxes. display:none on the
+  same paragraph loses to the center-notes rule, and a late mount
   clears the inline fold style. !important keeps the field hidden in Reading
   view and Live Preview until the section is expanded. The note file is not rewritten.
 */
@@ -3796,6 +3802,8 @@ button.rv-suggest-chevron {
 }
 
 .rv-map-scale {
+	/* On a narrow map the credit wraps, and its box reaches under the scale. */
+	z-index: 6;
 	left: 0;
 	right: auto;
 	display: inline-flex;
@@ -4127,7 +4135,7 @@ a.rv-address-link.is-empty {
   leaf has the note's urgency vars. Otherwise the first frame uses the theme accent.
 */
 .workspace-leaf-content:not(.is-urgency-ready) :is(
-	.mb-button.rv-visit-btn,
+	.rv-visit-btn.rv-visit-btn,
 	.rv-qf-badges,
 	.rv-stamp-ago,
 	.rv-hub-chip,
@@ -4137,12 +4145,12 @@ a.rv-address-link.is-empty {
 	opacity: 0;
 }
 
-.rv-dashboard .mb-button-group.mb-button-group > span.mb-button.rv-visit-btn > button.mb-button-inner,
-.rv-dashboard .mb-button-group.mb-button-group > span.mb-button.rv-visit-btn > button.mb-button-inner svg {
+.rv-dashboard .rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn > button.rv-visit-btn-face,
+.rv-dashboard .rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn > button.rv-visit-btn-face svg {
 	color: #fff;
 }
 
-.rv-dashboard .mb-button-group.mb-button-group > span.mb-button.rv-visit-btn > button.mb-button-inner svg {
+.rv-dashboard .rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn > button.rv-visit-btn-face svg {
 	stroke: #fff;
 }
 
@@ -4153,27 +4161,27 @@ a.rv-address-link.is-empty {
   so a white icon still reads. Chroma stays in a sane band so yellow does
   not collapse into brown. Outside the note the accent steps still apply.
 */
-.rv-dashboard .mb-button-group.mb-button-group > span.mb-button.rv-visit-btn:nth-child(1) > button.mb-button-inner {
+.rv-dashboard .rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn:nth-child(1) > button.rv-visit-btn-face {
 	--rv-visit-btn-bg: var(--rv-urgency-accent, var(--interactive-accent));
 	--rv-visit-btn-bg: oklch(from var(--rv-urgency-accent, var(--interactive-accent)) clamp(0.46, l, 0.80) clamp(0.05, c, 0.16) h);
 }
 
-.rv-dashboard .mb-button-group.mb-button-group > span.mb-button.rv-visit-btn:nth-child(2) > button.mb-button-inner {
+.rv-dashboard .rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn:nth-child(2) > button.rv-visit-btn-face {
 	--rv-visit-btn-bg: color-mix(in srgb, var(--rv-urgency-accent, var(--interactive-accent)) 88%, black);
 	--rv-visit-btn-bg: oklch(from var(--rv-urgency-accent, var(--interactive-accent)) clamp(0.42, calc(l - 0.06), 0.74) clamp(0.05, c, 0.16) h);
 }
 
-.rv-dashboard .mb-button-group.mb-button-group > span.mb-button.rv-visit-btn:nth-child(3) > button.mb-button-inner {
+.rv-dashboard .rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn:nth-child(3) > button.rv-visit-btn-face {
 	--rv-visit-btn-bg: color-mix(in srgb, var(--rv-urgency-accent, var(--interactive-accent)) 76%, black);
 	--rv-visit-btn-bg: oklch(from var(--rv-urgency-accent, var(--interactive-accent)) clamp(0.38, calc(l - 0.12), 0.68) clamp(0.05, c, 0.16) h);
 }
 
-.rv-dashboard .mb-button-group.mb-button-group > span.mb-button.rv-visit-btn:nth-child(4) > button.mb-button-inner {
+.rv-dashboard .rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn:nth-child(4) > button.rv-visit-btn-face {
 	--rv-visit-btn-bg: color-mix(in srgb, var(--rv-urgency-accent, var(--interactive-accent)) 64%, black);
 	--rv-visit-btn-bg: oklch(from var(--rv-urgency-accent, var(--interactive-accent)) clamp(0.36, calc(l - 0.18), 0.62) clamp(0.05, c, 0.16) h);
 }
 
-.rv-dashboard .mb-button-group.mb-button-group > span.mb-button.rv-visit-btn:nth-child(5) > button.mb-button-inner {
+.rv-dashboard .rv-visit-btns.rv-visit-btns > span.rv-visit-btn.rv-visit-btn:nth-child(5) > button.rv-visit-btn-face {
 	--rv-visit-btn-bg: color-mix(in srgb, var(--rv-urgency-accent, var(--interactive-accent)) 52%, black);
 	--rv-visit-btn-bg: oklch(from var(--rv-urgency-accent, var(--interactive-accent)) clamp(0.34, calc(l - 0.24), 0.56) clamp(0.05, c, 0.16) h);
 }
@@ -5644,8 +5652,7 @@ body.rv-wide-hubs .rv-dashboard .callout[data-callout="quote"]:not(.rv-locator-r
 }
 
 .rv-stamp-when {
-	flex: 0 1 auto;
-	min-width: 0;
+	flex: 0 0 auto;
 	overflow: visible;
 	text-overflow: clip;
 	white-space: nowrap;
@@ -6430,6 +6437,11 @@ body.rv-wide-hubs .rv-dashboard a.internal-link.rv-hub-chip {
 	color: var(--text-faint);
 	font-size: 12.9px;
 	font-weight: 400;
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
@@ -7063,7 +7075,7 @@ body.rv-center-visit-notes .rv-older-heading {
 	overflow: visible;
 }
 
-/* One bar band and one top band. Hub, base, note, and the swap cover read these.
+/* One bar band and one top band. Hub, base, and note read these.
    The band is the status-bar inset once, then the pad above where the title
    text used to start. `--view-header-top-offset` is that inset when Obsidian
    sets it; otherwise the safe area is. */
@@ -8550,11 +8562,6 @@ textarea.rv-native-notes-area {
 	background: transparent;
 }
 
-textarea.rv-mb-notes-silenced,
-.rv-mb-notes-silenced {
-	display: none !important;
-}
-
 button.rv-study-change,
 button.rv-study-skip,
 .rv-study-change,
@@ -8604,7 +8611,8 @@ body.rv-hide-note-status .status-bar {
 	display: none !important;
 }
 
-.cm-line.rv-mb-hidden {
+.cm-line.rv-lp-fence-hidden,
+.cm-line.rv-lp-head-gap {
 	display: none !important;
 	height: 0 !important;
 	padding: 0 !important;
@@ -9130,9 +9138,9 @@ body.rv-center-visit-notes .rv-stamp-row > .rv-visit-more {
 }
 
 .rv-lp-notes.rv-older-hidden,
-.rv-mb-locked,
-.rv-older-hidden.rv-mb-locked,
-.rv-mb-locked textarea,
+.rv-field-locked,
+.rv-older-hidden.rv-field-locked,
+.rv-field-locked textarea,
 .rv-older-hidden textarea:not(.rv-native-notes-area) {
 	display: none !important;
 	visibility: hidden !important;
@@ -10259,10 +10267,6 @@ body.is-phone .rv-dashboard .rv-qf-head-dot {
 	gap: 0.3em;
 }
 
-.rv-qf-plus {
-	color: var(--text-muted);
-}
-
 .rv-qf-chevron {
 	display: inline-flex;
 	align-items: center;
@@ -10272,11 +10276,6 @@ body.is-phone .rv-dashboard .rv-qf-head-dot {
 	background: transparent;
 	color: var(--text-muted);
 	cursor: pointer;
-}
-
-.rv-qf-chevron svg {
-	width: 14px;
-	height: 14px;
 }
 
 .rv-qf-drop {
@@ -10379,11 +10378,14 @@ body.is-phone .rv-dashboard .rv-qf-head-dot {
 	color: var(--text-muted);
 }
 
-/* Time and "with" are one normal space apart. */
+/* Time and "with" are one normal space apart. The time never shrinks. Names that do not fit
+   beside it take the line under it, and end in an ellipsis when that is too short too (RV-B179). */
 .rv-stamp-when-group {
 	display: inline-flex;
+	flex-wrap: wrap;
 	align-items: baseline;
 	gap: 0.25em;
+	row-gap: 0;
 	flex: 0 1 auto;
 	min-width: 0;
 	font-size: 15px;
@@ -10837,33 +10839,67 @@ body.is-mobile:not(.is-phone) .rv-map-bar button {
 	border-left-width: 1px;
 }
 
-.rv-qf-label .rv-qf-plus,
-.rv-qf-label .rv-qf-chevron {
-	display: inline-flex !important;
-	flex: 0 0 auto !important;
+/*
+  Visit Facts lists. The chevron sits in the empty strip left of the icons and +N inside the pill,
+  so the label column is as wide with ten entries as with one. The strip is Obsidian 1.16's own
+  callout indent, written out so older versions have it too.
+*/
+.rv-dashboard .callout-content.rv-qf-body {
+	--rv-qf-gutter: calc(var(--icon-size, 18px) + 8px);
+	padding-left: var(--rv-qf-gutter);
+	overflow: visible;
+}
+
+.rv-qf-body > .rv-qf-row {
+	position: relative;
+}
+
+.rv-qf-body .rv-qf-chevron {
+	position: absolute;
+	top: 0;
+	left: calc(-8px - var(--rv-qf-gutter));
+	display: flex;
 	align-items: center;
 	justify-content: center;
 	box-sizing: border-box;
-	width: auto !important;
-	min-width: 28px !important;
-	height: 28px !important;
-	min-height: 28px !important;
-	border: 0;
-	background: transparent;
-	box-shadow: none;
-	padding: 0 4px;
+	width: calc(8px + var(--rv-qf-gutter));
+	height: calc(24px + 0.56em);
 	color: var(--text-muted);
-	font-size: 13px !important;
-	font-weight: 400;
-	line-height: 1 !important;
-	pointer-events: auto !important;
-	overflow: visible !important;
-	visibility: visible !important;
+	-webkit-tap-highlight-color: transparent;
 }
 
-.rv-qf-label .rv-qf-chevron svg {
-	width: 12px;
-	height: 12px;
+.rv-qf-body .rv-qf-chevron svg {
+	width: 18px;
+	height: 18px;
+}
+
+.rv-qf-body .rv-qf-plus {
+	flex: 0 0 auto;
+	align-self: stretch;
+	display: inline-flex;
+	align-items: center;
+	padding-inline: 6px 2px;
+	color: var(--rv-urgency-ink, var(--rv-urgency-accent, var(--text-accent)));
+	font-weight: 650;
+	cursor: pointer;
+}
+
+.rv-qf-chip:has(> .rv-qf-plus) > .rv-qf-chip-group {
+	flex: 1 1 auto;
+}
+
+.rv-qf-row.is-open .rv-qf-plus {
+	display: none;
+}
+
+/* Open, the icon and the label stay level with the first pill. */
+.rv-qf-body > .rv-qf-row.is-open {
+	align-items: start;
+}
+
+.rv-qf-body > .rv-qf-row.is-open > :is(.rv-qf-icon, .rv-qf-label) {
+	align-items: center;
+	height: 24px;
 }
 
 .rv-qf-row:not(:has(~ .rv-qf-row)) {
@@ -11067,9 +11103,7 @@ h5.rv-visit-stamp + .rv-item-strip {
 }
 
 .rv-qf-value.is-open .rv-qf-search-wrap,
-.rv-qf-value.is-overflow .rv-qf-search-wrap,
-.rv-qf-value.is-open .rv-qf-search-wrap:focus-within,
-.rv-qf-value.is-overflow .rv-qf-search-wrap:focus-within {
+.rv-qf-value.is-open .rv-qf-search-wrap:focus-within {
 	display: flex;
 }
 
@@ -11422,62 +11456,10 @@ body.rv-hide-mobile-nav .mobile-navbar {
 	display: none !important;
 }
 
-body.rv-hub-swapping:not(.rv-phone-nav) .mobile-navbar {
-	display: none !important;
-}
-
-/* The cached hub stays inside the leaf while Obsidian builds the real view,
-   so the phone paints that hub instead of the old note or an empty frame. */
-.workspace-leaf > .rv-hub-swap-cover {
-	position: absolute !important;
-	top: 0 !important;
-	right: 0 !important;
-	bottom: var(--rv-bar-band) !important;
-	left: 0 !important;
-	z-index: 1 !important;
-	display: flex;
-	flex-direction: column;
-	width: 100% !important;
-	height: auto !important;
-	overflow: hidden !important;
-	box-sizing: border-box;
-	margin: 0 !important;
-	pointer-events: none !important;
-	background: var(--background-primary);
-}
-
-/* The cover is what the user is looking at. It takes every tap, including a
-   gap, so the hidden live list cannot open a different card. */
-.workspace-leaf > .rv-hub-swap-cover,
-.workspace-leaf > .rv-hub-swap-cover * {
-	pointer-events: auto !important;
-}
-
-/* The live list under the cover is a second paint. Hide it and keep it out
-   of the hit path until the cover drops. */
-.workspace-leaf.is-rv-cover-held > :not(.rv-hub-swap-cover) {
-	opacity: 0 !important;
-	pointer-events: none !important;
-}
-
-.workspace-leaf > .rv-hub-swap-cover > .view-header {
-	position: relative !important;
-	top: auto !important;
-	right: auto !important;
-	bottom: auto !important;
-	left: auto !important;
-	flex: 0 0 auto;
-	box-sizing: border-box;
-	width: 100% !important;
-	pointer-events: none;
-}
-
-/* Hub, base, note, and the cover share this band. It ends where the centered title used to start.
+/* Hub, base, and note share this band. It ends where the centered title used to start.
    The mobile selectors beat Obsidian's header height and safe-area padding. */
 .workspace-leaf-content.is-rv-app > .view-header,
-.workspace-leaf > .rv-hub-swap-cover > .view-header,
-html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-header,
-html body.is-mobile .workspace-leaf > .rv-hub-swap-cover > .view-header {
+html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-header {
 	height: var(--rv-top-band) !important;
 	min-height: var(--rv-top-band) !important;
 	max-height: var(--rv-top-band) !important;
@@ -11490,9 +11472,8 @@ html body.is-mobile .workspace-leaf > .rv-hub-swap-cover > .view-header {
 }
 
 /* Own rule so a later Obsidian header (height and safe-area padding, often !important)
-   cannot keep the cloned cover header taller than the live one. */
-html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-header,
-html body.is-mobile .workspace-leaf > .rv-hub-swap-cover > .view-header {
+   cannot make the header taller than the band. */
+html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-header {
 	height: var(--rv-top-band) !important;
 	min-height: var(--rv-top-band) !important;
 	max-height: var(--rv-top-band) !important;
@@ -11505,16 +11486,13 @@ html body.is-mobile .workspace-leaf > .rv-hub-swap-cover > .view-header {
 }
 
 /* RV-B121. Phone: every header control is hidden, so the band is an empty
-   forehead. Live header and swap cover collapse together, or the cover
-   jumps when it lifts. Content scrolls under the island; the scrim keeps
+   forehead. Content scrolls under the island; the scrim keeps
    the clock readable. */
-html body.is-phone .workspace-leaf > .workspace-leaf-content.is-rv-app > .view-header,
-html body.is-phone .workspace-leaf > .rv-hub-swap-cover > .view-header {
+html body.is-phone .workspace-leaf > .workspace-leaf-content.is-rv-app > .view-header {
 	display: none !important;
 }
 
-html body.is-phone .workspace-leaf > .workspace-leaf-content.is-rv-app::before,
-html body.is-phone .workspace-leaf > .rv-hub-swap-cover::before {
+html body.is-phone .workspace-leaf > .workspace-leaf-content.is-rv-app::before {
 	content: "";
 	position: absolute;
 	inset: 0 0 auto 0;
@@ -11524,8 +11502,7 @@ html body.is-phone .workspace-leaf > .rv-hub-swap-cover::before {
 	z-index: 2;
 }
 
-.workspace-leaf-content.is-rv-app > .view-header :is(.view-header-title, .view-header-title-container),
-.workspace-leaf > .rv-hub-swap-cover > .view-header :is(.view-header-title, .view-header-title-container) {
+.workspace-leaf-content.is-rv-app > .view-header :is(.view-header-title, .view-header-title-container) {
 	min-height: 0 !important;
 	margin: 0 !important;
 	padding-top: 0 !important;
@@ -11533,66 +11510,6 @@ html body.is-phone .workspace-leaf > .rv-hub-swap-cover::before {
 	font-size: 0 !important;
 	line-height: 0 !important;
 	color: transparent !important;
-}
-
-/* The cover already ends on the bar band. Its sort row would be a second empty strip. */
-.workspace-leaf > .rv-hub-swap-cover .rv-locator-sortbar,
-.workspace-leaf > .rv-hub-swap-cover .rv-bar-spacer {
-	display: none !important;
-	flex: 0 0 0 !important;
-	height: 0 !important;
-	min-height: 0 !important;
-	max-height: 0 !important;
-	margin: 0 !important;
-	padding: 0 !important;
-	border: 0 !important;
-}
-
-.workspace-leaf > .rv-hub-swap-cover > .view-header :is(
-	.view-header-nav-buttons,
-	.view-header-left-button,
-	.view-header-left-buttons,
-	.view-header-icon,
-	.view-actions,
-	.view-header-right-buttons,
-	.clickable-icon,
-	.view-action,
-	button
-) {
-	display: none !important;
-	visibility: hidden !important;
-	pointer-events: none !important;
-	width: 0 !important;
-	min-width: 0 !important;
-	height: 0 !important;
-	margin: 0 !important;
-	padding: 0 !important;
-	overflow: hidden !important;
-	opacity: 0 !important;
-}
-
-/* Same top pad as the live full-base preview. `--rv-hub-top` already includes
-   the safe area, and the header band includes it once, so this does not add it again. */
-.rv-hub-snapshot-body {
-	flex: 1 1 auto;
-	min-height: 0;
-	display: flex;
-	flex-direction: column;
-	overflow: hidden;
-	box-sizing: border-box;
-	padding-top: var(--rv-scroll-top, var(--rv-hub-top));
-	background: var(--background-primary);
-	pointer-events: none;
-}
-
-.rv-hub-snapshot-body > .rv-locator-view {
-	flex: 1 1 auto;
-	min-height: 0;
-	height: 100%;
-}
-
-.rv-hub-snapshot-body .rv-locator-glancable.is-stacked .rv-locator-sortbar {
-	padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 body.rv-hide-mobile-nav.is-mobile .workspace-leaf-content .rv-locator-glancable.is-stacked .rv-locator-sortbar {
@@ -11675,6 +11592,11 @@ html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-co
 html body.is-phone.rv-iphone .workspace-leaf .workspace-leaf-content.is-rv-app.is-rv-note > .view-content > .markdown-reading-view > .markdown-preview-view:not(.rv-locator-full-base),
 html body.is-phone.rv-iphone .workspace-leaf .workspace-leaf-content.is-rv-app.is-rv-note > .view-content > .markdown-source-view.mod-cm6 > .cm-editor > .cm-scroller {
 	padding-top: calc(var(--rv-scroll-top) + 28px) !important;
+}
+
+/* Reading view has 6px over the dashboard inside the page. The editor has none, so it goes here. */
+html body.is-phone.rv-iphone .workspace-leaf .workspace-leaf-content.is-rv-app.is-rv-note > .view-content > .markdown-source-view.mod-cm6.is-live-preview > .cm-editor > .cm-scroller {
+	padding-top: calc(var(--rv-scroll-top) + 34px) !important;
 }
 
 /* RV-B121. Direct base: no top pad of its own, so it takes the scroller pad.
@@ -12203,8 +12125,7 @@ body.is-phone .workspace-leaf-content:has(.rv-locator-full-base) > .view-content
 	color: var(--rv-modal-ink, #fff);
 }
 
-body.is-phone .workspace-leaf-content:has(.rv-locator-full-base) > .view-header::after,
-body.is-phone .workspace-leaf > .rv-hub-swap-cover > .view-header::after {
+body.is-phone .workspace-leaf-content:has(.rv-locator-full-base) > .view-header::after {
 	content: 'Return Visits';
 	position: absolute;
 	left: 0;
@@ -12223,38 +12144,8 @@ body.is-phone .workspace-leaf > .rv-hub-swap-cover > .view-header::after {
 }
 
 body.is-phone .workspace-leaf-content.is-rv-app > .view-header::after,
-body.is-phone .workspace-leaf-content:has(.rv-locator-full-base) > .view-header::after,
-body.is-phone .workspace-leaf > .rv-hub-swap-cover > .view-header::after {
+body.is-phone .workspace-leaf-content:has(.rv-locator-full-base) > .view-header::after {
 	content: none !important;
-	display: none !important;
-}
-
-body.is-phone .workspace-leaf > .rv-hub-swap-cover > .view-header .view-header-title {
-	font-size: 0 !important;
-	text-align: center;
-}
-
-body.is-phone .workspace-leaf > .rv-hub-swap-cover > .view-header .view-header-title > * {
-	display: none !important;
-}
-
-/* The cover is cloned from the open note. Hide that note's folder crumb and
-   bookmark so the bar matches the settled hub header: centered title, edit, more. */
-body.is-phone .workspace-leaf > .rv-hub-swap-cover > .view-header :is(
-	.view-header-title-parent,
-	.view-header-breadcrumb,
-	.view-header-breadcrumb-container
-) {
-	display: none !important;
-}
-
-body.is-phone .workspace-leaf > .rv-hub-swap-cover > .view-header .view-action:is(
-	[aria-label*="bookmark" i],
-	[aria-label*="Bookmark"],
-	:has(svg.lucide-bookmark),
-	:has(svg.lucide-bookmark-check),
-	:has(svg.lucide-bookmark-minus)
-) {
 	display: none !important;
 }
 
@@ -12497,10 +12388,11 @@ body.is-mobile .markdown-preview-view .rv-item-strip:not(.is-ghost) .rv-type {
 }
 
 /* iPhone map buttons: glass circles. applyLayoutClasses sets `rv-iphone`. In a split map
-   they are 40px, inside the map. Split or full, one column: the center is 42px from the right,
-   the center of Obsidian's own top-right button. Here 22 + 40 / 2, in full screen 20 + 44 / 2. */
+   they are 40px, inside the map, and in full screen 44px. Split or full, their right edge is
+   12px from the screen, the margin of a hub card. */
 body.rv-iphone .rv-map-bar {
-	right: calc(env(safe-area-inset-right, 0px) + 22px);
+	--rv-map-stack-gap: 12px;
+	right: calc(env(safe-area-inset-right, 0px) + var(--rv-map-stack-gap));
 }
 
 body.rv-iphone .rv-map-bar button {
@@ -12522,11 +12414,11 @@ body.rv-iphone .rv-map-bar button svg {
 }
 
 /* A map that reaches the top of the screen beside Obsidian's own buttons: ours start under its
-   top-right button, which is 44px, 20px from the right, and at the top safe area. */
+   top-right button, which is 44px and at the top safe area. */
 body.rv-iphone :is(.rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen, .workspace-leaf-content.is-note-map-side, .workspace-leaf-content[data-type="rv-locator-map"]) .rv-map-bar {
 	position: fixed;
 	top: calc(env(safe-area-inset-top, 0px) + 56px);
-	right: calc(env(safe-area-inset-right, 0px) + 20px);
+	right: calc(env(safe-area-inset-right, 0px) + var(--rv-map-stack-gap));
 	gap: 12px;
 }
 
@@ -12547,8 +12439,6 @@ body.rv-iphone :is(.rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen, .w
    The numbers here are our own, to be tuned by eye against the native buttons. */
 body.rv-iphone {
 	--rv-glass-a: rgba(38, 38, 38, 0.74);
-	--rv-glass-b: rgba(47, 47, 47, 0.6);
-	--rv-glass-c: rgba(56, 56, 56, 0.5);
 	--rv-glass-e: rgba(60, 60, 60, 0.49);
 	--rv-glass-nav: var(--rv-glass-e);
 	--rv-glass-lit: rgba(70, 70, 75, 0.78);
@@ -12571,33 +12461,12 @@ body.theme-light.rv-iphone {
 	--rv-glass-nav: var(--rv-glass-a);
 }
 
+body.theme-light.rv-iphone .rv-map-bar button,
 body.theme-light.rv-iphone .rv-nav button.rv-nav-selector,
 body.theme-light.rv-iphone .rv-nav .rv-nav-tray,
 body.theme-light.rv-phone-nav.is-phone .rv-bar-shell {
 	-webkit-backdrop-filter: blur(20px) saturate(140%);
 	backdrop-filter: blur(20px) saturate(140%);
-}
-
-/* The capsule, tray, and strip are E, above. The map is a phone comparison, top to bottom: A, B,
-   C, and B again on Hide map. map-view.ts sets the classes. To finish, put the winner on every
-   button there. Filter values are written out, because older iOS ignores a variable in the
-   prefixed property. */
-body.rv-iphone .rv-map-bar button.rv-glass-a {
-	background: var(--rv-glass-a);
-	-webkit-backdrop-filter: blur(20px) saturate(140%);
-	backdrop-filter: blur(20px) saturate(140%);
-}
-
-body.rv-iphone .rv-map-bar button.rv-glass-b {
-	background: var(--rv-glass-b);
-	-webkit-backdrop-filter: blur(16px) saturate(180%);
-	backdrop-filter: blur(16px) saturate(180%);
-}
-
-body.rv-iphone .rv-map-bar button.rv-glass-c {
-	background: var(--rv-glass-c);
-	-webkit-backdrop-filter: blur(12px) saturate(180%);
-	backdrop-filter: blur(12px) saturate(180%);
 }
 
 /* The rim. On a map button it is brightest along the top and fades down the sides. */
@@ -12651,31 +12520,18 @@ body.rv-iphone .rv-nav button.rv-nav-selector {
 		transform 350ms var(--rv-glass-spring),
 		background-color 240ms ease-out,
 		width var(--rv-nav-move) var(--rv-nav-ease) var(--rv-nav-wait),
-		padding-left var(--rv-nav-move) var(--rv-nav-ease) var(--rv-nav-wait),
-		opacity 200ms ease-in-out,
-		scale 300ms ease-out,
-		filter 300ms ease-out,
-		visibility 0s;
+		padding-left var(--rv-nav-move) var(--rv-nav-ease) var(--rv-nav-wait);
 }
 
-/* Leaves and comes back with Obsidian's own buttons: it fades out while it grows and blurs, and
-   comes back from there. `scale` is apart from the press, which uses `transform`. The times are
-   those of `.mobile-navbar` in Obsidian 1.15 app.css, the same both ways and with no delay:
-   opacity 0.2s ease-in-out, movement 0.3s ease-out. */
+/* Where the capsule ends up when it leaves with Obsidian's own buttons. The way there and back is
+   a scripted fade, src/capsule-fade.ts. `scale` is apart from the press, which uses `transform`. */
 body.rv-iphone .rv-nav.is-away button.rv-nav-selector {
 	opacity: 0;
-	scale: 1.14;
-	filter: blur(8px);
+	scale: 1.1;
+}
+
+body.rv-iphone .rv-nav.is-away:not(.is-fading) button.rv-nav-selector {
 	visibility: hidden;
-	transition:
-		transform 350ms var(--rv-glass-spring),
-		background-color 240ms ease-out,
-		width 0s,
-		padding-left 0s,
-		opacity 200ms ease-in-out,
-		scale 300ms ease-out,
-		filter 300ms ease-out,
-		visibility 0s linear 200ms;
 }
 
 .rv-nav.is-away,
@@ -12707,8 +12563,8 @@ body.rv-iphone .rv-nav button.rv-nav-selector:is(:active, .is-pressed) {
    The width keeps its own time through a press. */
 body.rv-iphone .rv-nav button.rv-nav-selector:is(:active, .is-pressed) {
 	transform: scale(1.06);
-	transition-duration: 160ms, 160ms, var(--rv-nav-move), var(--rv-nav-move), 200ms, 300ms, 300ms, 0s;
-	transition-timing-function: ease-out, ease-out, var(--rv-nav-ease), var(--rv-nav-ease), ease-in-out, ease-out, ease-out, linear;
+	transition-duration: 160ms, 160ms, var(--rv-nav-move), var(--rv-nav-move);
+	transition-timing-function: ease-out, ease-out, var(--rv-nav-ease), var(--rv-nav-ease);
 }
 
 /* iPhone navigation (src/nav-selector.ts). The script sets right, bottom, width, height, and
@@ -12933,10 +12789,6 @@ body.rv-phone-nav:not(.rv-map-open) .rv-locator-glancable.is-stacked .rv-locator
 	padding-bottom: calc(var(--rv-bar-band) + 12px);
 }
 
-body.rv-phone-nav:not(.rv-map-open) .workspace-leaf > .rv-hub-swap-cover {
-	bottom: 0 !important;
-}
-
 body.rv-phone-nav .workspace-leaf-content.is-rv-note:not(.is-note-map) > .view-content {
 	padding-bottom: 0;
 }
@@ -12946,28 +12798,61 @@ body.rv-phone-nav .workspace-leaf-content.is-rv-note:not(.is-note-map) > .view-c
 	padding-bottom: calc(var(--rv-bar-band) + 12px) !important;
 }
 
-/* The map runs to the bottom of the screen, split or full. Its credit and scale sit in the gap
-   under the native row and the capsule, clear of the screen's round corners. The open tray is
-   see-through and sits lower than the row, so they go while it is open. */
+/* The map runs to the bottom of the screen, split or full. Its credit and scale are bare text in
+   the 28px under the native row and the capsule: 11.2px of line with 8.4px above and below, 24px
+   from the sides, clear of the screen's round corners. A halo in the page's own shade keeps the
+   letters legible on a pale road and on dark water. The open tray is see-through and sits lower
+   than the row, so they go while it is open. */
 body.rv-phone-nav :is(.rv-map-shell, .rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) :is(.rv-map-credit, .rv-map-scale) {
-	bottom: 13px;
+	bottom: 8.4px;
+	padding: 0;
+	background: none;
+	color: rgba(255, 255, 255, 0.88);
+	font-size: 8px;
+	font-weight: 500;
+	line-height: 11.2px;
+	white-space: nowrap;
+	text-shadow: 0 0 1px #000, 0 0 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.75), 0 1px 1px rgba(0, 0, 0, 0.8);
+	-webkit-text-size-adjust: none;
+	text-size-adjust: none;
+}
+
+body.theme-light.rv-phone-nav :is(.rv-map-shell, .rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) :is(.rv-map-credit, .rv-map-scale) {
+	color: rgba(0, 0, 0, 0.82);
+	text-shadow: 0 0 1px #fff, 0 0 2px #fff, 0 0 4px rgba(255, 255, 255, 0.9), 0 1px 1px rgba(255, 255, 255, 0.9);
 }
 
 body.rv-phone-nav :is(.rv-map-shell, .rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) .rv-map-scale {
 	left: 24px;
 }
 
+body.rv-phone-nav :is(.rv-map-shell, .rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) .rv-map-scale-bar {
+	box-sizing: border-box;
+	border: 1.2px solid currentColor;
+	border-top: 0;
+	filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
+}
+
+body.theme-light.rv-phone-nav :is(.rv-map-shell, .rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) .rv-map-scale-bar {
+	filter: drop-shadow(0 0 1px #fff);
+}
+
 body.rv-phone-nav :is(.rv-map-shell, .rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) .rv-map-credit {
 	right: 24px;
+	max-width: none;
+}
+
+body.rv-phone-nav :is(.rv-map-shell, .rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) .rv-map-credit a {
+	color: inherit;
+	text-decoration: none;
+}
+
+body.rv-phone-nav :is(.rv-map-shell, .rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) .rv-map-credit a:focus-visible {
+	text-decoration: underline;
 }
 
 /* No room for both on one line. The credit is the one that has to show. */
-@media (max-width: 359px) {
-	body.rv-phone-nav :is(.rv-map-shell, .rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) .rv-map-credit {
-		max-width: none;
-		white-space: nowrap;
-	}
-
+@media (max-width: 319px) {
 	body.rv-phone-nav :is(.rv-map-shell, .rv-map.is-fullscreen, .rv-locator-view.is-map-fullscreen) .rv-map-scale {
 		display: none;
 	}
@@ -13006,8 +12891,6 @@ body.rv-phone-nav.rv-map-open {
 
 	body.rv-iphone .rv-nav.is-away button.rv-nav-selector {
 		scale: none;
-		filter: none;
-		transition: none;
 	}
 
 	body.rv-iphone .rv-map-bar button:is(:active, .is-pressed),
@@ -13019,8 +12902,6 @@ body.rv-phone-nav.rv-map-open {
 @media (prefers-reduced-transparency: reduce) {
 	body.rv-iphone {
 		--rv-glass-a: rgb(50, 50, 53);
-		--rv-glass-b: rgb(50, 50, 53);
-		--rv-glass-c: rgb(50, 50, 53);
 		--rv-glass-e: rgb(50, 50, 53);
 		--rv-glass-lit: rgb(74, 74, 79);
 	}
@@ -13062,4 +12943,301 @@ body .rv-locator-full-base .bases-embed .bases-view:has(.rv-locator-glancable) {
 	border: 1px solid color-mix(in srgb, var(--text-normal) 22%, transparent);
 	border-radius: 12px;
 	background: var(--background-primary);
+}
+
+/* A computer has no home button or island to clear. The dashboard starts 16px under the bar, the
+   same in Reading view and in the editor. */
+body:not(.is-mobile) .workspace-leaf-content.is-rv-note .markdown-reading-view > .markdown-preview-view,
+body:not(.is-mobile) .workspace-leaf-content.is-rv-note .markdown-source-view.is-live-preview .cm-scroller {
+	padding-top: 16px;
+}
+
+body:not(.is-mobile) .workspace-leaf-content.is-rv-note .rv-dashboard .el-div > .callout[data-callout="quote"]:not(.rv-locator-return-suggestions) {
+	margin-top: 0;
+}
+
+/* A long list in sections. Heights are fixed, so a section keeps its place before its rows are drawn. */
+.rv-suggest-panel.is-sections {
+	display: block;
+	overflow-anchor: none;
+}
+
+.rv-suggest-section {
+	box-sizing: border-box;
+	overflow: hidden;
+	contain: layout paint style;
+}
+
+.rv-suggest-section > .rv-suggest-band {
+	height: var(--rv-section-head);
+	padding: 0 10px;
+	line-height: var(--rv-section-head);
+}
+
+.rv-suggest-panel .rv-section-rows > .rv-suggest-option:not(#\#) {
+	gap: 8px;
+	height: var(--rv-section-row);
+	min-height: var(--rv-section-row);
+	max-height: var(--rv-section-row);
+	margin: 0;
+	border-bottom: 1px solid var(--background-modifier-border);
+	color: var(--text-normal);
+	touch-action: pan-y;
+}
+
+.theme-dark .rv-suggest-panel .rv-section-rows > .rv-suggest-option:not(#\#) {
+	border-bottom-color: #373737;
+}
+
+.rv-suggest-panel .rv-section-rows > .rv-suggest-option:not(#\#):is(:hover, .is-highlighted) {
+	background: var(--background-modifier-hover);
+}
+
+.rv-section-text {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.rv-section-note {
+	flex: 0 0 auto;
+	margin-left: auto;
+	font-size: var(--font-ui-smaller);
+}
+
+.rv-section-note + .rv-suggest-check {
+	margin-left: 0;
+}
+
+.rv-suggest-panel .rv-suggest-option.is-invalid:not(#\#):not(#\#) :is(.rv-section-text, .rv-section-note, .rv-suggest-check) {
+	color: var(--text-error);
+}
+
+/* Home counties, closed: a saved value, not a hint. The name gives way first, then nothing does. */
+.rv-county-field .rv-closed-title :is(.rv-title-text, .rv-title-suffix) {
+	flex: 0 1 auto;
+	color: var(--text-normal);
+}
+
+.rv-county-field .rv-closed-title .rv-title-suffix {
+	flex: 0 0 auto;
+}
+
+.rv-county-field .rv-closed-title .rv-count-pill {
+	margin-left: auto;
+	padding-left: 6px;
+}
+
+.rv-county-field .rv-suggest-host:has(> .rv-suggest-panel:not([hidden])) > .rv-suggest-chevron svg {
+	transform: rotate(180deg);
+}
+
+.rv-county-field.is-unnamed .setting-item-info {
+	display: none;
+}
+
+/* Why a card is in a search: the words of its note around the match. */
+.rv-locator-card > .rv-card-snippet {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	color: var(--text-muted);
+	font-size: calc(var(--font-ui-smaller) * var(--rv-font-scale, 1));
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+	text-align: start;
+}
+
+.rv-card-snippet-hit {
+	color: var(--text-normal);
+	font-weight: 600;
+}
+
+/* The magnifier belongs to the iPhone pill. The field on a computer names itself. */
+.rv-locator-search-icon {
+	display: none;
+}
+
+/* iPhone search: one glass pill, as tall as the app's round X beside it and level with it. That X
+   closes the keyboard and the search, so the pill has none of its own. */
+body.rv-phone-nav.is-phone .rv-bar-shell.is-search-open {
+	right: var(--rv-nav-strip-right, var(--rv-nav-side, 28px)) !important;
+	height: 44px !important;
+	min-height: 44px !important;
+	max-height: 44px !important;
+	border-radius: 22px;
+	/* The width follows the keyboard with the place. */
+	transition: bottom 300ms cubic-bezier(0.12, 0, 0.44, 0.99), right 300ms cubic-bezier(0.12, 0, 0.44, 0.99);
+}
+
+body.rv-phone-nav.is-phone .rv-bar-shell > .rv-locator-search-slot {
+	height: 44px;
+	min-height: 44px;
+	padding: 0 16px 0 14px;
+}
+
+body.rv-phone-nav.is-phone .rv-bar-shell .rv-locator-search.rv-suggest-host {
+	--rv-modal-accent: #fff;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 44px;
+	border-radius: 0;
+	box-shadow: none;
+}
+
+body.rv-phone-nav.is-phone .rv-locator-search-icon {
+	display: flex;
+	flex: 0 0 20px;
+	align-items: center;
+	justify-content: center;
+	color: rgba(255, 255, 255, 0.72);
+	pointer-events: none;
+}
+
+body.rv-phone-nav.is-phone .rv-locator-search-icon svg {
+	width: 20px;
+	height: 20px;
+}
+
+body.rv-phone-nav.is-phone .rv-bar-shell input.rv-locator-search-input:not(#\#) {
+	flex: 1 1 auto;
+	height: 44px;
+	min-height: 44px;
+	max-height: 44px;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	color: #fff;
+	font-size: 17px;
+	line-height: 22px;
+}
+
+body.rv-phone-nav.is-phone .rv-bar-shell input.rv-locator-search-input:not(#\#)::placeholder {
+	color: rgba(255, 255, 255, 0.6);
+}
+
+body.rv-phone-nav.is-phone .rv-bar-shell .rv-locator-search-close {
+	display: none !important;
+}
+
+/* The app cuts the page to the height above the keyboard. With a split map that lifts the map and
+   leaves a line of note. The keyboard covers the map first and only cuts what is left. */
+body.is-phone.rv-map-open .app-container {
+	max-height: calc(100vh - max(0px, var(--keyboard-height, 0px) - var(--rv-map-room, 0px)));
+}
+
+/* Hiding the phone bars must not restyle the whole page (RV-B178).
+   While the bars are away, Obsidian gives the body other values for its two page edges. Every
+   element inherits them, so each hide and show restyled every card, and the iPhone's own buttons
+   waited for it. Here the body keeps the edges of visible bars at all times, and only the elements
+   that draw an edge get the one for hidden bars. Keep these on the body: set lower down, the values
+   cost more than before. `--view-top-inset` is Obsidian 1.16; 1.15 has the safe area alone.
+   Run `npm run check:hide` after every Obsidian update. */
+body.is-phone:not(.is-floating-nav) {
+	--view-top-fade-mask: linear-gradient(to bottom, #000 0%, #000 1px);
+	--view-bottom-fade-mask: linear-gradient(to top, #000 0%, #000 1px);
+}
+
+body.is-phone.is-floating-nav {
+	--view-top-fade-mask: linear-gradient(to bottom, rgba(0, 0, 0, var(--view-top-fade-opacity)) 0%, #000000 calc(var(--view-top-inset, var(--safe-area-inset-top)) + var(--view-header-height) + 12px));
+	--view-bottom-fade-mask: linear-gradient(to top, rgba(0, 0, 0, var(--view-bottom-fade-opacity)) 0%, #000000 calc(var(--safe-area-inset-bottom) - var(--keyboard-height) + 12px));
+}
+
+/* The edges for hidden bars. The page pictures in the 1.16 tab switcher have none. */
+body.is-phone.is-hidden-nav:is(.is-floating-nav, .auto-full-screen) .mod-root:not(.mobile-tab-preview-snapshot-frame *),
+body.is-phone.is-hidden-nav .mobile-tab-switcher-scroll {
+	-webkit-mask-image: linear-gradient(to top, #000 0%, #000 1px);
+	mask-image: linear-gradient(to top, #000 0%, #000 1px);
+}
+
+body.is-phone.is-hidden-nav:is(.is-floating-nav, .auto-full-screen) .mod-root .workspace-leaf-content[data-type=markdown] .view-content:not(.mobile-tab-preview-snapshot-frame *) {
+	-webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--view-top-fade-opacity)) 0%, #000000 var(--safe-area-inset-top));
+	mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--view-top-fade-opacity)) 0%, #000000 var(--safe-area-inset-top));
+}
+
+/* A long value never covers or pushes out the fact beside it (RV-B179). The value gives way first.
+   Cards: the partner name shortens, the visit count stays whole. */
+.rv-foot-line > .rv-foot-bit:has(> .rv-locator-return-visits) {
+	flex: 0 0 auto;
+}
+
+/* Visit Facts dates: one line. The age used to wrap under the pill, where it was cut off. */
+.rv-qf-body .rv-qf-value > .rv-qf-pill.rv-qf-when {
+	flex-wrap: nowrap;
+}
+
+.rv-qf-pill > .rv-qf-when-lead {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Visit Facts title: only the count gives way. Its percent drops to a second line that is not shown. */
+.rv-dashboard .rv-qf-head > .rv-qf-head-label,
+.rv-dashboard .callout[data-callout="rv"] > .callout-title > :is(.callout-fold, .rv-qf-badges) {
+	flex: 0 0 auto;
+	white-space: nowrap;
+}
+
+.rv-dashboard .rv-qf-head > .rv-qf-head-count,
+.rv-dashboard .rv-qf-head-count > .rv-qf-head-ratio {
+	min-width: min-content;
+}
+
+.rv-dashboard .rv-qf-head-count > .rv-qf-head-icon {
+	flex: 0 0 auto;
+}
+
+.rv-dashboard .rv-qf-head-count > .rv-qf-head-ratio {
+	max-height: 11px;
+	overflow: hidden;
+	white-space: normal;
+	text-align: start;
+}
+
+@media (max-width: 429px) {
+	body.is-phone .rv-qf-body .rv-qf-value > .rv-qf-pill.rv-qf-when {
+		gap: 3px;
+		padding-inline: 3px;
+	}
+
+	body.is-phone .rv-qf-body .rv-qf-pill.rv-qf-when > .rv-stamp-ago {
+		padding-inline: 4px;
+	}
+
+	body.is-phone .rv-qf-pill > .rv-qf-when-lead {
+		font-size: 0.92em;
+	}
+}
+
+@media (max-width: 389px) {
+	body.is-phone .rv-qf-pill > .rv-qf-when-lead {
+		font-size: 0.75em;
+	}
+
+	body.is-phone .rv-dashboard .callout[data-callout="rv"] > .callout-title {
+		column-gap: 4px;
+	}
+
+	body.is-phone .rv-dashboard .callout[data-callout="rv"] > .callout-title > .callout-fold {
+		padding-right: 2px;
+	}
+
+	body.is-phone .rv-dashboard .callout[data-callout="rv"] > .callout-title > .rv-qf-badges {
+		gap: 4px;
+	}
+}
+
+/* The narrowest phones have room for the calendar tile and the age only. */
+@media (max-width: 349px) {
+	body.is-phone .rv-qf-pill > .rv-qf-when-lead,
+	body.is-phone .rv-dashboard .rv-qf-head > :is(.rv-qf-head-dot, .rv-qf-head-count) {
+		display: none;
+	}
 }

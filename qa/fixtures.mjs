@@ -178,10 +178,6 @@ export function buildVault({ root, kind, plugin, deps, crowded = 0, data = null,
 		plugins.push('obsidian-meta-bind-plugin', 'templater-obsidian');
 		installPlugin(root, 'obsidian-meta-bind-plugin', path.join(deps, 'meta'));
 		installPlugin(root, 'templater-obsidian', path.join(deps, 'templ'));
-		put('.obsidian/plugins/templater-obsidian/data.json', JSON.stringify({ templates_folder: 'Templates', user_scripts_folder: 'Scripts' }));
-		const extras = path.join(plugin, 'extras/templater-metabind');
-		for (const file of ['New RV.md', 'RV Log Home.md', 'RV Log Miss.md']) { mkdirSync(path.join(root, 'Templates'), { recursive: true }); cpSync(path.join(extras, file), path.join(root, 'Templates', file)); }
-		for (const file of ['newRv.js', 'rvLog.js', 'geocodeNewRv.js']) { mkdirSync(path.join(root, 'Scripts'), { recursive: true }); cpSync(path.join(extras, file), path.join(root, 'Scripts', file)); }
 		put('Return Visits Hub.md', HUB);
 		put('Full page hub.md', '---\ncssclasses:\n  - rv-locator-full-base\n---\n\n![[Return Visits.base]]\n');
 		put('Fictional Cul De Sac Hub.md', 'Household hub.\n');

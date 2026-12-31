@@ -113,10 +113,8 @@ describe('map band stays in the flow', () => {
 		assert.equal(edited.minute, 50);
 	});
 
-	it('opens the live hub sort row and a hub pin, and covers the leaf until the hub has cards', () => {
+	it('opens the live hub sort row and a hub pin', () => {
 		const main = source('src/main.ts');
-		const hook = main.slice(main.indexOf('proto.openFile = function'), main.indexOf('proto.setViewState = function'));
-		assert.ok(hook.indexOf('holdLeafForHubPaint') < hook.indexOf('openFile.call'));
 		assert.match(main, /registerHubSortOpener/);
 		assert.match(source('src/nearby-view.ts'), /registerHubSortOpener/);
 		assert.match(source('src/map-view.ts'), /this\.host\.openMapNote\(path\)/);
@@ -328,7 +326,6 @@ describe('dark phone layout', () => {
 			const hit = hitAt(doc, styleOf, boxes, point.left + 8, point.top + 8, hidden);
 			assert.equal(hit?.getAttribute('data-rv-path'), 'People/Yellow Lane.md');
 		}
-		assert.equal(doc.querySelector('.rv-hub-swap-cover'), null);
 		const pinHit = hitAt(doc, styleOf, boxes, pinBox.left + 8, pinBox.top + 8, new Set([doc.getElementById('hub')!]));
 		assert.equal(pinHit?.getAttribute('data-rv-path'), 'People/Red Lane.md');
 		const barH = usedPx(styleOf, bar, 'min-height');

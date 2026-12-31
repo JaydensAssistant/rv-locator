@@ -33,13 +33,12 @@ describe('locked gaps past 678111b', () => {
 		assert.equal(pulled.left >= 8, true);
 	});
 
-	it('RV-188 a hub link lands on the visible card, not the swap cover', () => {
+	it('RV-188 a hub link lands on the visible card', () => {
 		const main = readFileSync('src/main.ts', 'utf8');
 		const view = readFileSync('src/glancable-view.ts', 'utf8');
 		assert.match(main, /peekHubArrival\(\)/);
 		assert.match(main, /notifyHubArrival\(\)/);
-		assert.match(view, /closest\('\.rv-hub-swap-cover'\)/);
-		assert.match(view, /if \(!cover\) this\.plugin\.takeHubArrival\(\)/);
+		assert.match(view, /this\.plugin\.takeHubArrival\(\)/);
 	});
 
 	it('RV-187 RV-188 RV-197 RV-B17 RV-B25 are wired', () => {

@@ -1,6 +1,7 @@
 import { appendCompanionTaken, companionDisplayName, companionKey, takenItems } from './companions';
 import { stripStampAge } from './dates';
 import { assignProperty, readProperty, removeProperty } from './frontmatter';
+import { notesKeyIn, notesMark } from './note-marks';
 import { parseLogBullet, stampDateTime } from './schedule';
 import { shareFromLine, visitExtraMarkup } from './visit-share';
 import {
@@ -17,7 +18,6 @@ import {
 	refreshHomeStampAges,
 	sectionEnd,
 	unfoldDashboard,
-	visitNotesField,
 	visitPhrase,
 	writeShareProperty,
 } from './visit-log';
@@ -54,7 +54,6 @@ export interface VisitEntry extends VisitFacts {
 }
 
 const STAMP_HEADING = /^(?:###|#####)\s+(.+?)\s*$/;
-const NOTES_FIELD = /`INPUT\[textArea:([A-Za-z0-9_-]+)\]`/;
 
 function logRegion(lines: string[]): { start: number; end: number; header: string } | null {
 	const found = findAttemptLog(lines);
@@ -101,7 +100,7 @@ export function listVisits(body: string): VisitEntry[] {
 		if (inRegion(index, region)) continue;
 		const when = headingWhen(lines[index] ?? '');
 		if (!when) continue;
-		const notesProperty = NOTES_FIELD.exec(lines[index + 1] ?? '')?.[1] ?? null;
+		const notesProperty = notesKeyIn(lines[index + 1] ?? '');
 		const partner = entries.find((entry) => entry.home && entry.headingLine == null && entry.bulletLine != null && entry.when.getTime() === when.getTime());
 		const share = shareFromLine(lines[index] ?? '');
 		if (partner) {
@@ -198,7 +197,7 @@ export function insertVisit(body: string, facts: VisitFacts, options: InsertVisi
 		const heading = extra ? `##### ${stamp} ${extra}` : `##### ${stamp}`;
 		const block = options.notesBlock && options.notesBlock.length > 0
 			? [heading, ...options.notesBlock.slice(1)]
-			: [heading, visitNotesField(property)];
+			: [heading, notesMark(property)];
 		const lines = next.split('\n');
 		const region = logRegion(lines);
 		const headings: Array<{ index: number; when: number }> = [];
@@ -212,7 +211,7 @@ export function insertVisit(body: string, facts: VisitFacts, options: InsertVisi
 		if (headings.length === 0) {
 			const placeholder = insertHomeHeading(next, stamp, property, share);
 			next = options.notesBlock && options.notesBlock.length > 0
-				? replaceInsertedBlock(placeholder, heading, visitNotesField(property), block)
+				? replaceInsertedBlock(placeholder, heading, notesMark(property), block)
 				: placeholder;
 		} else if (newer >= headings.length) {
 			const last = headings[headings.length - 1];

@@ -774,7 +774,7 @@ describe('RV note view', () => {
 		const at = lines.indexOf('##### Tue, 4pm — Sep 29, 2026 <span class="rv-stamp-ago">Today</span>');
 		assert.ok(at > 0);
 		assert.equal(lines[at - 1], '### Recent Notes:');
-		assert.equal(lines[at + 1], '`INPUT[textArea:sVisit2Notes]`');
+		assert.equal(lines[at + 1], '`rv-notes:sVisit2Notes`');
 		assert.ok(lines.indexOf('##### Wed, 2pm — Sep 9, 2026 <span class="rv-stamp-ago">20 days ago</span>') > at);
 		assert.equal(applyVisitBody(next, 'miss', now).startsWith('\n> [!quote] RV Dashboard'), true);
 		assert.equal(ensureDashboardLeadBlank('\n> [!quote]+ RV Dashboard\n'), '\n> [!quote]+ RV Dashboard\n');

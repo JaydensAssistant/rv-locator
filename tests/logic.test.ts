@@ -9,13 +9,13 @@ import { CampaignModal } from '../src/campaign-modal';
 import { CompanionSuggestModal } from '../src/modals';
 import { GLANCABLE_CARD_LINES, glancableLineId } from '../src/glancable-lines';
 import { displayCity, parseDisplayAddress } from '../src/address-display';
-import { DISTANCE_COLUMN_ID, GEOCODE_ENDPOINT, GEOAPIFY_ATTRIBUTION, OSM_ATTRIBUTION, PRIVACY_NOTICE } from '../src/constants';
+import { DISTANCE_COLUMN_ID, URGENCY_COLUMN_ID, GEOCODE_ENDPOINT, GEOAPIFY_ATTRIBUTION, OSM_ATTRIBUTION, PRIVACY_NOTICE } from '../src/constants';
 import { getCached, rememberResults, trimCache } from '../src/cache';
 import { coordString, formatDistance, haversineMeters, latLonFromUnknown } from '../src/distance';
 import { calendarDaysSince, dateCellDisplay, dateCellText, formatDriveDate, formatGlancableStampFromRaw, formatGlancableVisitStamp, formatWeekdayDate, isWeekdayProperty, parseDatePropertyNames, parseFlexibleDate, showsElapsedDays } from '../src/dates';
 import { applyGeocodeHit, ensureQuotedLocationList, fillCity, fillSuccessfulVisits, locationPair, planGeocodeWork, readAddress } from '../src/frontmatter';
 import { countyFilterParam, countyNameKey, decideGeocodePick, hitInHomeCounties, isFullConfidence, normalizeCountyList, parseHomeCountyLines, preferHomeRegion } from '../src/home-base';
-import { canonicalUsCounty, isListedUsCounty, listedUsCounties } from '../src/us-county-index';
+import { canonicalUsCounty, countySections, isListedUsCounty } from '../src/us-county-index';
 import { glancableCardSlotPx, glancableCardWidthPx } from '../src/glancable-density';
 import { schedulePickerDismiss } from '../src/picker-gate';
 import { applyVisitBody, applyVisitFrontmatter, formatFrontmatterDateTime, formatVisitStamp } from '../src/visit-log';
@@ -815,14 +815,14 @@ describe('settings', () => {
 		assert.deepEqual(saved.datePropertiesForWeekday, ['Last Spoke', 'Met', 'Last Attempted']);
 		const cleared = mergeSettings({ datePropertiesForWeekday: [] });
 		assert.deepEqual(cleared.datePropertiesForWeekday, ['Last Spoke', 'Met', 'Last Attempted']);
-		assert.deepEqual(sanitizeNearbySort(undefined), { property: DISTANCE_COLUMN_ID, direction: 'ASC' });
+		assert.deepEqual(sanitizeNearbySort(undefined), { property: URGENCY_COLUMN_ID, direction: 'DESC' });
 		assert.deepEqual(sanitizeNearbySort({ property: 'note.Priority', direction: 'DESC' }), {
 			property: 'note.Priority',
 			direction: 'DESC',
 		});
 		assert.deepEqual(sanitizeNearbySort({ property: 'note.Met', direction: 'SIDEWAYS' }), {
-			property: DISTANCE_COLUMN_ID,
-			direction: 'ASC',
+			property: URGENCY_COLUMN_ID,
+			direction: 'DESC',
 		});
 		assert.equal(merged.geoapifyApiKey, 'abc');
 		assert.equal(merged.distanceUnit, 'kilometers');
@@ -911,8 +911,8 @@ describe('home base pick', () => {
 		assert.equal(isListedUsCounty('Citrus County, FL'), true);
 		assert.equal(isListedUsCounty('Marion'), true);
 		assert.equal(isListedUsCounty('Not A Real County'), false);
-		assert.equal(listedUsCounties('citrus').includes('Citrus County, FL'), true);
-		assert.equal(listedUsCounties('marion').includes('Marion County, FL'), true);
+		assert.equal(countySections([], 'citrus').some((band) => band.rows.some((row) => row.value === 'Citrus County, FL')), true);
+		assert.equal(countySections([], 'marion').some((band) => band.rows.some((row) => row.value === 'Marion County, FL')), true);
 		assert.deepEqual(mergeSettings({ homeCounties: ['Citrus County, FL\nMarion County, FL'] }).homeCounties, ['Citrus County, FL', 'Marion County, FL']);
 		const frontmatter: Record<string, unknown> = { Address: 'keep me' };
 		applyGeocodeHit(frontmatter, maple, DEFAULT_SETTINGS);
@@ -969,7 +969,7 @@ describe('new RV note title', () => {
 describe('visit log', () => {
 	const now = new Date(2026, 8, 26, 23, 12, 4);
 	const stampLine = '##### Sat, 11:12pm — Sep 26, 2026 <span class="rv-stamp-ago">Today</span>';
-	const notesField = '`INPUT[textArea:sVisit1Notes]`';
+	const notesField = '`rv-notes:sVisit1Notes`';
 
 	it('logs a home visit without touching Address', () => {
 		assert.equal(formatVisitStamp(now), 'Sat, 11:12pm — Sep 26, 2026');
@@ -1665,13 +1665,6 @@ describe('household hubs and card return status', () => {
 		assert.deepEqual(saved, [null]);
 	});
 
-	it('drops icon and color from the New RV template frontmatter', () => {
-		const template = readFileSync('extras/templater-metabind/New RV.md', 'utf8');
-		const frontmatter = template.split('---')[1] ?? '';
-		assert.equal(/^\s*icon\s*:/m.test(frontmatter), false);
-		assert.equal(/^\s*color\s*:/m.test(frontmatter), false);
-		assert.equal(template.includes('icon: door-open'), true);
-	});
 });
 
 function collectText(root: Clickable): string {

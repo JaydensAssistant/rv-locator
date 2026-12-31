@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { withCounty } from '../src/settings-counties';
+import { toggleCounty, withCounty } from '../src/settings-counties';
 import { DEFAULT_SETTINGS, mergeSettings, settledSettings, type SettingsInput } from '../src/types';
 
 /** Another value of the same kind, so a stored one can never match by luck. */
@@ -40,5 +40,12 @@ describe('home counties', () => {
 		assert.deepEqual(withCounty([], '  Lake   County, FL '), ['Lake County, FL']);
 		assert.deepEqual(withCounty(['Lake County, FL'], 'lake county, fl'), ['Lake County, FL']);
 		assert.deepEqual(withCounty(['Lake County, FL'], '   '), ['Lake County, FL']);
+	});
+});
+
+describe('home counties, one tap', () => {
+	it('takes a county out when it is tapped again in the list', () => {
+		assert.deepEqual(toggleCounty(['Citrus', 'Lake County, FL'], 'Citrus County, FL'), ['Lake County, FL']);
+		assert.deepEqual(toggleCounty(['Lake County, FL'], 'Citrus County, FL'), ['Lake County, FL', 'Citrus County, FL']);
 	});
 });

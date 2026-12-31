@@ -177,7 +177,6 @@ function boxHidden(node: HTMLElement): boolean {
 
 /**
  * A spacer that is reserving flow in a live hub, base, or note.
- * The swap cover does not get one, and it is never a fallback.
  */
 export function visibleBarSpacer(doc: Document): HTMLElement | null {
 	if (doc == null || typeof doc.querySelectorAll !== 'function') return null;
@@ -185,7 +184,6 @@ export function visibleBarSpacer(doc: Document): HTMLElement | null {
 	for (let index = 0; index < nodes.length; index += 1) {
 		const node = nodes[index];
 		if (!(node instanceof HTMLElement) || !node.isConnected || boxHidden(node)) continue;
-		if (node.closest('.rv-hub-swap-cover')) continue;
 		const rect = node.getBoundingClientRect();
 		if (rect.width < MIN_BOX || rect.height < MIN_BOX) continue;
 		return node;
