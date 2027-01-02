@@ -556,7 +556,7 @@ export class RvMapView extends ItemView {
 		this.position.start();
 	}
 
-	/** Opening a map asks for nothing. The compass joins in once a tap on My location has allowed it. */
+	/** Opening a map never prompts. The compass joins in if it was allowed before, or once a tap on My location allows it. */
 	private watchHeading(): void {
 		const view = this.stage?.ownerDocument.defaultView;
 		if (!view || this.host.settings.distanceTest) return;
@@ -566,8 +566,8 @@ export class RvMapView extends ItemView {
 				this.headings.hearCompass(value, Date.now());
 				turn();
 			}),
-			watchCourse(({ course, speed }) => {
-				this.headings.hearCourse(course, Date.now(), speed);
+			watchCourse((course) => {
+				this.headings.hearCourse(course, Date.now());
 				turn();
 			}),
 		];

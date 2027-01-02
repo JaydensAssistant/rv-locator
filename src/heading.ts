@@ -1,10 +1,9 @@
 /**
  * Which way the person faces, or moves, in degrees clockwise from north.
  *
- * On foot or standing still the compass comes first: it says which way the phone is
- * held. In a car it says that too, which is of no use there, and the metal around it
- * throws it off. So from riding speed on, the GPS course alone counts. With neither
- * there is no heading, and the map shows a dot.
+ * The compass comes first, at any speed: the beam shows the way the phone is turned,
+ * also for a passenger in a moving car. The GPS course only fills in while there is no
+ * compass to hear. With neither there is no heading, and the map shows a dot.
  */
 
 import { haversineMeters } from './distance';
@@ -17,14 +16,6 @@ export const COMPASS_FRESH_MS = 3_000;
 export const COURSE_FRESH_MS = 10_000;
 /** Slower than this, a course is drift. About a slow step. */
 const WALKING_MPS = 0.4;
-/** Riding starts here, 11 km/h. Nobody walks this fast. */
-export const RIDE_FROM_MPS = 3;
-/** And it is not over above this, so a slow corner does not hand the beam back. */
-export const RIDE_UNTIL_MPS = 1.5;
-/** One reading can be a jump of the GPS. */
-const RIDE_READINGS = 2;
-/** A stop sign or a light. The car still points the way it came, and the compass in it is still wrong. */
-export const RIDE_HOLD_MS = 12_000;
 /** Time in which the beam covers most of the way to a new heading. The GPS speaks once a second, so its steps are spread more. */
 const SETTLE_MS: Record<HeadingSource, number> = { compass: 140, gps: 320 };
 
@@ -76,22 +67,22 @@ export function readCourse(coords: { heading?: number | null; speed?: number | n
 }
 
 export interface Place { lat: number; lon: number; at: number }
-export interface Travel { course: number | null; speed: number | null }
 
 /** Closer together than this, the direction from one fix to the next is noise. */
 const LEG_M = 12;
 const LEG_MS = { least: 500, most: 15_000 } as const;
+/** And slower than this, 11 km/h, so is a longer one. */
+const LEG_MPS = 3;
 
-/** Course and speed of a fix. What the device leaves out comes from the fix before it. */
-export function readTravel(coords: { heading?: number | null; speed?: number | null }, here: Place, before: Place | null): Travel {
-	const told = typeof coords.speed === 'number' && coords.speed >= 0 ? coords.speed : null;
-	const course = readCourse(coords);
-	if (told !== null && (course !== null || told < RIDE_FROM_MPS)) return { course, speed: told };
-	const ms = before ? here.at - before.at : 0;
-	if (!before || ms < LEG_MS.least || ms > LEG_MS.most) return { course, speed: told };
+/** The course of a fix. Some devices leave it out while moving fast. Then it comes from the fix before. */
+export function travelCourse(coords: { heading?: number | null; speed?: number | null }, here: Place, before: Place | null): number | null {
+	const told = readCourse(coords);
+	if (told !== null || !before) return told;
+	const ms = here.at - before.at;
+	if (ms < LEG_MS.least || ms > LEG_MS.most) return null;
 	const meters = haversineMeters(before, here);
-	const speed = told ?? (meters < LEG_M ? 0 : meters / (ms / 1000));
-	return { course: course ?? (meters >= LEG_M && speed >= RIDE_FROM_MPS ? bearingTo(before, here) : null), speed };
+	const speed = typeof coords.speed === 'number' && coords.speed >= 0 ? coords.speed : meters / (ms / 1000);
+	return meters >= LEG_M && speed >= LEG_MPS ? bearingTo(before, here) : null;
 }
 
 function bearingTo(from: Place, to: Place): number | null {
@@ -108,10 +99,6 @@ interface Reading { value: number; at: number }
 export class HeadingSources {
 	private compass: Reading | null = null;
 	private course: Reading | null = null;
-	private fast = 0;
-	private riding = false;
-	/** When a ride fell under riding speed. Null while it has not. */
-	private slowSince: number | null = null;
 
 	/** A null leaves the last reading, which then goes stale by itself. */
 	hearCompass(value: number | null, now: number): void {
@@ -119,51 +106,39 @@ export class HeadingSources {
 	}
 
 	/** A null is an answer here: no longer moving. */
-	hearCourse(value: number | null, now: number, speed: number | null = null): void {
-		const pace = speed ?? 0;
-		this.fast = value !== null && pace >= RIDE_FROM_MPS ? this.fast + 1 : 0;
-		if (this.fast >= RIDE_READINGS) this.riding = true;
-		if (this.riding) {
-			if (pace >= RIDE_UNTIL_MPS) this.slowSince = null;
-			else this.slowSince ??= now;
-			if (this.rides(now)) {
-				// Creeping or stopped, the course drifts. The last good one holds.
-				if (value !== null && this.slowSince === null) this.course = { value, at: now };
-				else if (this.course) this.course = { ...this.course, at: now };
-				return;
-			}
-		}
+	hearCourse(value: number | null, now: number): void {
 		this.course = value === null ? null : { value, at: now };
 	}
 
+	/** A fresh compass always wins. How fast the GPS says we go has no say in it. */
 	read(now: number): { source: HeadingSource; value: number } | null {
-		const course = this.course && now - this.course.at < COURSE_FRESH_MS ? this.course : null;
-		if (course && this.rides(now)) return { source: 'gps', value: course.value };
 		if (this.compass && now - this.compass.at < COMPASS_FRESH_MS) return { source: 'compass', value: this.compass.value };
-		return course ? { source: 'gps', value: course.value } : null;
-	}
-
-	private rides(now: number): boolean {
-		if (this.riding && this.slowSince !== null && now - this.slowSince >= RIDE_HOLD_MS) {
-			this.riding = false;
-			this.slowSince = null;
-		}
-		return this.riding;
+		if (this.course && now - this.course.at < COURSE_FRESH_MS) return { source: 'gps', value: this.course.value };
+		return null;
 	}
 }
 
 interface AskableOrientation { requestPermission?: () => Promise<string> }
 
+/**
+ * iOS still counts a timer that a tap started as part of that tap, for one second.
+ * After that, asking can only repeat the answer it already has. It cannot prompt.
+ */
+export const COMPASS_RECHECK_MS = 1_500;
+
 const EVENTS = ['deviceorientation', 'deviceorientationabsolute'] as const;
 
 /**
- * The compass of one window. Nothing listens and nothing is asked until `ask`,
- * which only a tap calls. After that, maps that open later listen at once.
+ * The compass of one window. Only `ask`, which only a tap calls, can bring up the
+ * question. After a yes, maps that open later listen at once. A reload of the plugin
+ * forgets that yes, but iOS keeps it until the app is closed, so an opening map looks
+ * for it without a prompt.
  */
 export class Compass {
 	private allowed = false;
 	private asking = false;
 	private listening = false;
+	private recheck = 0;
 	private readonly heard = new Set<(heading: number) => void>();
 
 	constructor(private readonly win: Window) {}
@@ -171,7 +146,7 @@ export class Compass {
 	/** Call inside a tap. A refusal is quiet: the GPS or the dot remains. */
 	ask(): void {
 		if (this.allowed || this.asking) return;
-		const kind = (this.win as Window & { DeviceOrientationEvent?: AskableOrientation }).DeviceOrientationEvent;
+		const kind = this.kind();
 		if (!kind) return;
 		if (typeof kind.requestPermission !== 'function') {
 			this.allow();
@@ -192,11 +167,36 @@ export class Compass {
 	/** Hear it while a map is open. The sensor rests when nobody does. */
 	listen(heard: (heading: number) => void): () => void {
 		this.heard.add(heard);
+		this.resume();
 		this.sync();
 		return () => {
 			this.heard.delete(heard);
 			this.sync();
 		};
+	}
+
+	private kind(): AskableOrientation | undefined {
+		return (this.win as Window & { DeviceOrientationEvent?: AskableOrientation }).DeviceOrientationEvent;
+	}
+
+	/** Pick up a yes from before. Where nothing has to be asked, that is always one. */
+	private resume(): void {
+		if (this.allowed || this.recheck) return;
+		const kind = this.kind();
+		if (!kind) return;
+		if (typeof kind.requestPermission !== 'function') {
+			this.allowed = true;
+			return;
+		}
+		this.recheck = this.win.setTimeout(() => {
+			this.recheck = 0;
+			if (this.allowed || this.asking || this.heard.size === 0) return;
+			try {
+				kind.requestPermission?.().then((answer) => { if (answer === 'granted') this.allow(); }, () => {});
+			} catch {
+				// No answer yet. The next tap on My location asks.
+			}
+		}, COMPASS_RECHECK_MS);
 	}
 
 	private allow(): void {
@@ -205,12 +205,16 @@ export class Compass {
 	}
 
 	private sync(): void {
+		if (this.heard.size === 0 && this.recheck) {
+			this.win.clearTimeout(this.recheck);
+			this.recheck = 0;
+		}
 		const on = this.allowed && this.heard.size > 0;
 		if (on === this.listening) return;
 		this.listening = on;
 		for (const name of EVENTS) {
-			if (on) this.win.addEventListener(name, this.turned as EventListener);
-			else this.win.removeEventListener(name, this.turned as EventListener);
+			if (on) this.win.addEventListener(name, this.turned);
+			else this.win.removeEventListener(name, this.turned);
 		}
 	}
 

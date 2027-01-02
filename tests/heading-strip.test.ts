@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { JSDOM } from 'jsdom';
 import {
-	COMPASS_FRESH_MS, COURSE_FRESH_MS, RIDE_HOLD_MS, readTravel, Compass, HeadingSources, arrowAngle, easeHeading, headingStep, readCompass, readCourse, wrapHeading,
+	COMPASS_FRESH_MS, COMPASS_RECHECK_MS, COURSE_FRESH_MS, travelCourse, Compass, HeadingSources, arrowAngle, easeHeading, headingStep, readCompass, readCourse, wrapHeading,
 } from '../src/heading';
 import { SIDE_SCROLLERS, guardSideScrollers } from '../src/swipe-guard';
 import { cycleFilter, filterValuesOf, type StripSource } from '../src/strip-fill';
@@ -130,69 +130,102 @@ describe('Heading on the map', () => {
 		assert.match(readFileSync('src/map-view.ts', 'utf8'), /const BEAM = \{ from: 10\.8, whole: 14\.7, tip: 32, half: 34 \}/);
 	});
 
-	describe('on a ride', () => {
-		const ride = (): HeadingSources => {
-			const heard = new HeadingSources();
-			heard.hearCompass(40, 0);
-			heard.hearCourse(200, 0, 12);
-			heard.hearCourse(200, 1_000, 12);
-			heard.hearCompass(40, 1_000);
-			return heard;
+	it('listens again after a plugin reload, without a prompt and outside the tap', (t) => {
+		t.mock.timers.enable({ apis: ['setTimeout'] });
+		const page = new JSDOM('').window as unknown as Window & { DeviceOrientationEvent?: unknown };
+		page.setTimeout = ((run: () => void, ms: number) => setTimeout(run, ms)) as unknown as typeof page.setTimeout;
+		page.clearTimeout = ((id: number) => { clearTimeout(id); }) as typeof page.clearTimeout;
+		let asked = 0;
+		let answer: string | null = null;
+		page.DeviceOrientationEvent = { requestPermission: () => {
+			asked += 1;
+			return answer ? Promise.resolve(answer) : Promise.reject(new Error('requires a user gesture to prompt'));
+		} };
+		const got: number[] = [];
+		const turn = (value: number): void => {
+			const event = new (page as unknown as { Event: typeof Event }).Event('deviceorientation');
+			page.dispatchEvent(Object.assign(event, { webkitCompassHeading: value }));
 		};
+		const settle = async (): Promise<void> => { for (let i = 0; i < 4; i += 1) await Promise.resolve(); };
+		assert.ok(COMPASS_RECHECK_MS > 1_000, 'iOS passes a tap on to timers for one second');
+		return (async () => {
+			const compass = new Compass(page);
+			const stop = compass.listen((value) => { got.push(value); });
+			t.mock.timers.tick(COMPASS_RECHECK_MS - 1);
+			assert.equal(asked, 0, 'not while it still counts as the tap');
+			t.mock.timers.tick(1);
+			assert.equal(asked, 1);
+			await settle();
+			turn(10);
+			assert.deepEqual(got, [], 'never allowed: quiet');
+			stop();
+			answer = 'granted';
+			const shut = compass.listen(() => {});
+			shut();
+			t.mock.timers.tick(COMPASS_RECHECK_MS);
+			assert.equal(asked, 1, 'a map closed again looks for nothing');
+			compass.listen((value) => { got.push(value); });
+			t.mock.timers.tick(COMPASS_RECHECK_MS);
+			await settle();
+			turn(20);
+			assert.deepEqual(got, [20]);
+		})();
+	});
 
-		it('follows the GPS although the compass is fresh, and turns with the road', () => {
-			const heard = ride();
-			assert.deepEqual(heard.read(1_001), { source: 'gps', value: 200 });
-			heard.hearCourse(290, 2_000, 9);
-			heard.hearCompass(41, 2_000);
-			assert.deepEqual(heard.read(2_001), { source: 'gps', value: 290 });
+	it('listens at once where there is nothing to ask', () => {
+		const page = new JSDOM('').window as unknown as Window & { DeviceOrientationEvent?: unknown };
+		page.DeviceOrientationEvent = {};
+		const got: number[] = [];
+		new Compass(page).listen((value) => { got.push(value); });
+		const event = new (page as unknown as { Event: typeof Event }).Event('deviceorientationabsolute');
+		page.dispatchEvent(Object.assign(event, { absolute: true, alpha: 90 }));
+		assert.deepEqual(got, [270]);
+	});
+
+	describe('in a moving car', () => {
+		const road = { lat: 28.8, lon: -82.3, at: 0 };
+		/** About 12 m/s, due east. */
+		const mile = (at: number): typeof road => ({ ...road, lon: road.lon + at * 0.000125 / 1_000, at });
+
+		it('follows the phone, whatever the road does', () => {
+			const heard = new HeadingSources();
+			for (let at = 0; at <= 20_000; at += 1_000) {
+				const facing = (at / 1_000) * 30 % 360;
+				heard.hearCourse(travelCourse({ heading: 200, speed: 30 }, mile(at), null), at);
+				heard.hearCompass(facing, at);
+				assert.deepEqual(heard.read(at + 1), { source: 'compass', value: facing });
+			}
 		});
 
-		it('does not take one jump of the GPS, or a walk, for a ride', () => {
+		it('takes the GPS only once the compass is quiet, and gives back at the first word', () => {
 			const heard = new HeadingSources();
 			heard.hearCompass(40, 0);
-			heard.hearCourse(200, 0, 8);
-			assert.equal(heard.read(1)?.source, 'compass');
-			for (let at = 1; at < 6; at += 1) {
-				heard.hearCompass(40, at * 1_000);
-				heard.hearCourse(200, at * 1_000, 1.8);
-				assert.equal(heard.read(at * 1_000)?.source, 'compass');
-			}
+			for (let at = 0; at <= 30_000; at += 1_000) heard.hearCourse(200, at);
+			assert.deepEqual(heard.read(30_001), { source: 'gps', value: 200 });
+			heard.hearCompass(75, 30_002);
+			assert.deepEqual(heard.read(30_002), { source: 'compass', value: 75 });
+			assert.equal(heard.read(30_001 + COMPASS_FRESH_MS)?.source, 'compass');
+			assert.equal(heard.read(30_002 + COMPASS_FRESH_MS)?.source, 'gps');
 		});
 
-		it('keeps the GPS through a slow corner, and the last course at a light', () => {
-			const heard = ride();
-			heard.hearCourse(210, 2_000, 2);
-			heard.hearCompass(40, 2_000);
-			assert.deepEqual(heard.read(2_001), { source: 'gps', value: 210 });
-			for (let at = 3_000; at < 3_000 + RIDE_HOLD_MS; at += 1_000) {
-				heard.hearCourse(null, at, 0);
-				heard.hearCompass(40, at);
-				assert.deepEqual(heard.read(at), { source: 'gps', value: 210 });
-			}
-			heard.hearCourse(220, 14_500, 7);
-			assert.deepEqual(heard.read(14_501), { source: 'gps', value: 220 }, 'off again before the hold was over');
+		it('holds nothing over once the car stops', () => {
+			const heard = new HeadingSources();
+			for (let at = 0; at <= 10_000; at += 1_000) heard.hearCourse(200, at);
+			heard.hearCourse(null, 11_000);
+			assert.equal(heard.read(11_001), null, 'no compass: the dot');
+			heard.hearCompass(40, 11_002);
+			assert.deepEqual(heard.read(11_002), { source: 'compass', value: 40 });
 		});
 
-		it('hands back to the compass once it has been slow long enough, also when the GPS went quiet', () => {
-			const heard = ride();
-			heard.hearCourse(null, 2_000, 0);
-			heard.hearCompass(40, 2_000 + RIDE_HOLD_MS);
-			assert.deepEqual(heard.read(2_000 + RIDE_HOLD_MS), { source: 'compass', value: 40 });
-			const tunnel = ride();
-			tunnel.hearCompass(40, 1_000 + COURSE_FRESH_MS);
-			assert.equal(tunnel.read(1_000 + COURSE_FRESH_MS)?.source, 'compass');
-		});
-
-		it('works out what the device leaves out from the fix before', () => {
-			const from = { lat: 28.8, lon: -82.3, at: 0 };
-			const east = { lat: 28.8, lon: -82.2995, at: 4_000 };
-			const made = readTravel({ heading: null, speed: null }, east, from);
-			assert.ok(made.speed! > 11 && made.speed! < 13, String(made.speed));
-			assert.ok(Math.abs(made.course! - 90) < 0.1);
-			assert.deepEqual(readTravel({ heading: 12, speed: 9 }, east, from), { course: 12, speed: 9 });
-			assert.deepEqual(readTravel({ heading: null, speed: 0 }, east, from), { course: null, speed: 0 });
-			assert.deepEqual(readTravel({ heading: null, speed: null }, { ...from, lon: -82.30005, at: 1_000 }, from), { course: null, speed: 0 }, 'noise');
+		it('works out a course the device leaves out, and not from noise', () => {
+			const made = travelCourse({ heading: null, speed: null }, mile(4_000), road);
+			assert.ok(made !== null && Math.abs(made - 90) < 0.1, String(made));
+			assert.ok(Math.abs(travelCourse({ heading: -1, speed: 12 }, mile(4_000), road)! - 90) < 0.1);
+			assert.equal(travelCourse({ heading: 12, speed: 9 }, mile(4_000), road), 12);
+			assert.equal(travelCourse({ heading: null, speed: 0 }, mile(4_000), road), null);
+			assert.equal(travelCourse({ heading: null, speed: null }, { ...road, lon: -82.30005, at: 1_000 }, road), null);
+			assert.equal(travelCourse({ heading: null, speed: null }, mile(20_000), road), null, 'too long ago');
+			assert.equal(travelCourse({ heading: null, speed: null }, mile(4_000), null), null);
 		});
 	});
 });
