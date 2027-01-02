@@ -39,6 +39,7 @@ import { concealHubList, hostIsHidden, isHubSwapFile, noteSurfaceShown, tabEleme
 import { HubKeeper, type KeeperLeaf, type ViewMakers } from './hub-keeper';
 import { NoteArrival, drawRest, rendererIsDone } from './note-arrival';
 import { mountNewRvCover, waitForDashboard } from './new-rv-cover';
+import { compassOf } from './heading';
 import { activeLeafElement, HubOpenerList } from './hub-openers';
 import { shownHubStage } from './map-handoff';
 import { copyShellBand, mapFloorRatio, createMapShell, destroyMapShell, ensureMapSpacer, holdShellSize, markShellSide, mapRoomPx, matchShellToSlot, noteNeedsMapSlot, pickNoteMapHost, placeShellOver, removeMapSpacers, shellBandPx, showMapShell, sizeMapSpacer, trackGripDrag, visibleMapSpacer, writeShellBand, writeMapRoom, writeShellUnder } from './map-shell';
@@ -899,12 +900,20 @@ export default class RVLocatorPlugin extends Plugin {
 		return this.navSelector?.tookTap(event) === true;
 	}
 
+	/** Every tap that opens a map asks for the compass, so the heading is there from the start. iOS asks once until it is closed. */
+	private askCompass(): void {
+		const view = this.shellContainer().ownerDocument?.defaultView;
+		if (view && !this.settings.distanceTest) compassOf(view).ask();
+	}
+
 	private onNavTab(id: NavTabId, state: NavState): void {
 		const turn = this.hubControlTurn += 1;
 		if (id !== 'map' && id !== 'hub') {
 			this.goToTab(id, state);
 			return;
 		}
+		// Now, inside the tap. After the next paint iOS no longer counts it as one.
+		if (id === 'map' && !state.on?.includes('map')) this.askCompass();
 		// A map or a page takes the browser a while. The dock is on its way down before that starts, or it
 		// would stand still and then be gone.
 		afterNextPaint(window, () => { if (!this.unloaded && turn === this.hubControlTurn) this.goToTab(id, state); });
@@ -3321,6 +3330,7 @@ export default class RVLocatorPlugin extends Plugin {
 	 * The hub earth turns off. The note earth turns on. The pin stays centered on that RV.
 	 */
 	keepMapWithNote(path: string): void {
+		this.askCompass();
 		this.mapFocusPath = path;
 		const file = this.app.vault.getFileByPath(path);
 		if (!(file instanceof TFile)) return;
@@ -3413,6 +3423,7 @@ export default class RVLocatorPlugin extends Plugin {
 		if (lit) {
 			this.forgetMap();
 		} else {
+			this.askCompass();
 			this.hubMapOpen = true;
 			this.mapFocusPath = path;
 		}
@@ -3437,6 +3448,7 @@ export default class RVLocatorPlugin extends Plugin {
 			this.settleReadingPlace(restore);
 			return;
 		}
+		if (path || !this.hubMapOpen) this.askCompass();
 		let restore: (() => void) | null;
 		if (path) {
 			this.mapFocusPath = path;
@@ -3829,6 +3841,7 @@ export default class RVLocatorPlugin extends Plugin {
 	/** Blank card body while the map is open. Centers and flashes the pin. No popup. */
 	highlightMapPin(path: string): void {
 		if (!this.hubMapOpen) return;
+		this.askCompass();
 		this.mapSelectedPath = path;
 		for (const canvas of this.mapCanvases) canvas.focus(path, true, 'card');
 	}

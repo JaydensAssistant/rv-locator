@@ -20,7 +20,7 @@ In testing. The public version is 1.3.5.
 - Show all on the map comes as close as the pins allow, 12px from the edge, clear of the map buttons and the navigation. It keeps the map's direction.
 - iPhone: the button for the files is on hubs and bases too.
 - iPhone: hubs, bases, and visits have the same top, and everything fades under it the same way, with a map or without, at rest or scrolled. On a computer they fade under the bar.
-- On the map you are a 22px green dot with a beam for the way you face. The beam follows the compass, also in a moving car. The first tap on My location may ask for it. Without a compass the beam shows the way you move, and standing still there is only the dot.
+- On the map you are a 22px green dot with a beam for the way you face. The beam follows the compass, also in a moving car. It is there from the tap that opens the map, also after Obsidian was closed. The iPhone may ask for it once; after a no it does not ask again until Obsidian is closed. Without a compass the beam shows the way you move, and standing still there is only the dot.
 - The map buttons keep their size and spacing. The map no longer gets smaller than they need.
 - Opening a visit from a full screen map shows the visit alone. Going back shows the hub with its split map.
 - iPhone: a drag along the sorts, or any other row that scrolls sideways, no longer opens a sidebar.

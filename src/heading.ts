@@ -122,30 +122,38 @@ interface AskableOrientation { requestPermission?: () => Promise<string> }
 
 /**
  * iOS still counts a timer that a tap started as part of that tap, for one second.
- * After that, asking can only repeat the answer it already has. It cannot prompt.
+ * After that, asking can only repeat the answer it already has. It cannot prompt, and
+ * with no answer yet it rejects and leaves the question open for the next tap.
  */
 export const COMPASS_RECHECK_MS = 1_500;
 
 const EVENTS = ['deviceorientation', 'deviceorientationabsolute'] as const;
 
+/** The ends of a touch that iOS lets ask. A drag ends in a touchend and has no click. */
+const ASKING_TOUCHES = ['touchend', 'click'] as const;
+/** Closing the map, or reading where it came from, is not using it. */
+const NOT_MAP_USE = '.rv-map-hide, .rv-map-credit';
+
 /**
- * The compass of one window. Only `ask`, which only a tap calls, can bring up the
- * question. After a yes, maps that open later listen at once. A reload of the plugin
- * forgets that yes, but iOS keeps it until the app is closed, so an opening map looks
- * for it without a prompt.
+ * The compass of one window. iOS forgets its answer when the app is closed, and gives a
+ * new one only inside a touch. So every touch that opens or uses a map calls `ask`, and
+ * the first one settles it. After a yes, maps that open later listen at once. A reload of
+ * the plugin forgets that yes, but iOS does not, so an opening map looks for it without a prompt.
  */
 export class Compass {
 	private allowed = false;
 	private asking = false;
+	/** They said no. iOS keeps that until the app is closed, so nobody asks again. */
+	private refused = false;
 	private listening = false;
 	private recheck = 0;
 	private readonly heard = new Set<(heading: number) => void>();
 
 	constructor(private readonly win: Window) {}
 
-	/** Call inside a tap. A refusal is quiet: the GPS or the dot remains. */
+	/** Call inside a touch, before anything waits for a frame. A refusal is quiet: the GPS or the dot remains. */
 	ask(): void {
-		if (this.allowed || this.asking) return;
+		if (this.allowed || this.asking || this.refused) return;
 		const kind = this.kind();
 		if (!kind) return;
 		if (typeof kind.requestPermission !== 'function') {
@@ -153,15 +161,26 @@ export class Compass {
 			return;
 		}
 		this.asking = true;
+		// Without an answer iOS did not take this for a touch. The next one asks again.
 		const done = (answer?: string): void => {
 			this.asking = false;
-			if (answer === 'granted') this.allow();
+			this.hearAnswer(answer);
 		};
 		try {
 			kind.requestPermission().then(done, () => { done(); });
 		} catch {
 			done();
 		}
+	}
+
+	/** The first touch on this map asks. Until then a map that opened by itself has asked nothing. */
+	askOnTouch(map: HTMLElement): void {
+		const touched = (event: Event): void => {
+			const target = event.target as Element | null;
+			if (!target?.closest?.(NOT_MAP_USE)) this.ask();
+		};
+		// On the way down, as pins and cards keep their taps to themselves.
+		for (const name of ASKING_TOUCHES) map.addEventListener(name, touched, { capture: true, passive: true });
 	}
 
 	/** Hear it while a map is open. The sensor rests when nobody does. */
@@ -181,7 +200,7 @@ export class Compass {
 
 	/** Pick up a yes from before. Where nothing has to be asked, that is always one. */
 	private resume(): void {
-		if (this.allowed || this.recheck) return;
+		if (this.allowed || this.refused || this.recheck) return;
 		const kind = this.kind();
 		if (!kind) return;
 		if (typeof kind.requestPermission !== 'function') {
@@ -190,13 +209,18 @@ export class Compass {
 		}
 		this.recheck = this.win.setTimeout(() => {
 			this.recheck = 0;
-			if (this.allowed || this.asking || this.heard.size === 0) return;
+			if (this.allowed || this.asking || this.refused || this.heard.size === 0) return;
 			try {
-				kind.requestPermission?.().then((answer) => { if (answer === 'granted') this.allow(); }, () => {});
+				kind.requestPermission?.().then((answer) => { this.hearAnswer(answer); }, () => {});
 			} catch {
-				// No answer yet. The next tap on My location asks.
+				// No answer yet. The next touch on the map asks.
 			}
 		}, COMPASS_RECHECK_MS);
+	}
+
+	private hearAnswer(answer?: string): void {
+		if (answer === 'granted') this.allow();
+		else if (answer === 'denied') this.refused = true;
 	}
 
 	private allow(): void {

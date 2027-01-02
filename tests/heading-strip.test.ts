@@ -98,12 +98,18 @@ describe('Heading on the map', () => {
 		await new Promise((done) => setTimeout(done, 0));
 		turn(10);
 		assert.deepEqual(got, []);
-		answer = 'granted';
 		compass.ask();
+		assert.equal(asked, 1, 'a no is not asked again until the app is closed');
+		stop();
+		answer = 'granted';
+		const reopened = new Compass(page);
+		const shut = reopened.listen((value) => { got.push(value); });
+		reopened.ask();
 		await new Promise((done) => setTimeout(done, 0));
+		assert.equal(asked, 2);
 		turn(20);
 		assert.deepEqual(got, [20]);
-		stop();
+		shut();
 		turn(30);
 		assert.deepEqual(got, [20], 'the sensor rests with no map open');
 	});
@@ -114,13 +120,6 @@ describe('Heading on the map', () => {
 		new Compass(page).ask();
 		page.DeviceOrientationEvent = { requestPermission: () => { throw new Error('not in a tap'); } };
 		new Compass(page).ask();
-	});
-
-	it('asks from the My location button before anything else, and nowhere else', () => {
-		const map = readFileSync('src/map-view.ts', 'utf8');
-		assert.match(map, /private locateMe\(\): void \{[^}]*compassOf\(view\)\.ask\(\);/);
-		assert.equal(map.match(/\.ask\(\)/g)?.length, 1);
-		assert.doesNotMatch(main, /compassOf|requestPermission/);
 	});
 
 	it('is a 22px dot centered on the place, with a 68 degree beam to 32px', () => {

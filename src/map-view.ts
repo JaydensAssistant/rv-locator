@@ -556,11 +556,12 @@ export class RvMapView extends ItemView {
 		this.position.start();
 	}
 
-	/** Opening a map never prompts. The compass joins in if it was allowed before, or once a tap on My location allows it. */
+	/** A map that opens by itself never prompts. The compass joins in if it was allowed before, or once the first touch here allows it. */
 	private watchHeading(): void {
 		const view = this.stage?.ownerDocument.defaultView;
 		if (!view || this.host.settings.distanceTest) return;
 		const turn = (): void => { this.queueHeading(view); };
+		if (this.stage) compassOf(view).askOnTouch(this.stage);
 		const stops = [
 			compassOf(view).listen((value) => {
 				this.headings.hearCompass(value, Date.now());
@@ -1768,9 +1769,6 @@ export class RvMapView extends ItemView {
 
 	/** A tap centers on the held position at once, then on a new one when it lands. */
 	private locateMe(): void {
-		const view = this.stage?.ownerDocument.defaultView;
-		// First, while this is still the tap itself. iOS asks for the compass only inside one.
-		if (view && !this.host.settings.distanceTest) compassOf(view).ask();
 		const held = this.user;
 		if (held) this.centerOnUser(held);
 		const geo = typeof navigator === 'undefined' ? undefined : navigator.geolocation;
