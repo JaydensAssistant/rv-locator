@@ -1,6 +1,6 @@
 {
 	"name": "rv-locator",
-	"version": "1.3.5",
+	"version": "1.4.0-beta.1",
 	"description": "Geocode return-visit addresses and browse live distance in Obsidian Bases.",
 	"main": "main.js",
 	"type": "module",
@@ -9,7 +9,8 @@
 		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
 		"version": "node version-bump.mjs && git add manifest.json versions.json",
 		"lint": "eslint .",
-		"test": "node scripts/run-tests.mjs"
+		"test": "node scripts/run-tests.mjs",
+		"check:hide": "node qa/hide-cost.mjs"
 	},
 	"keywords": [],
 	"license": "MIT",

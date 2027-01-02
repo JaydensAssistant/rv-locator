@@ -5,7 +5,7 @@ import { decorateAttemptLog, isLogCalloutTitle } from '../src/attempt-digest';
 import { GLANCE_MATCH_SCOPE, glanceRecordFromNote, matchesGlanceQuery, parseGlanceQuery } from '../src/glance-search';
 import { refillKeepingFocus } from '../src/keep-focus';
 import { EditAttributesModal, NewRvIdentityModal, type NewRvIdentity } from '../src/new-rv-modal';
-import { applyReadingPlace, keepReadingPlace, noteReadingScroller } from '../src/reading-anchor';
+import { applyReadingPlace, noteReadingScroller } from '../src/reading-anchor';
 import { stampAgeCount } from '../src/dates';
 import { applyLiveUrgency, decorateNoteChrome, revealAttemptLogWhenReady, type NoteChromeHost } from '../src/note-chrome';
 import { shouldHideStatusBar } from '../src/status-bar';
@@ -913,16 +913,7 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		assert.doesNotMatch(main, /querySelector(?:All)?\([^)]*inline-title/);
 		assert.equal(main.includes('view-header-title'), false);
 		assert.equal(main.includes('view-header-breadcrumb'), false);
-		assert.match(main, /collisionSuffixOnly/);
-		const script = readFileSync('extras/templater-metabind/newRv.js', 'utf8');
-		assert.match(script, /alreadyStamped/);
-		assert.match(script, /if \(alreadyStamped\)/);
-		assert.match(script, /!alreadyStamped/);
-		assert.equal(script.includes('templateFile'), false);
-		const newRv = readFileSync('extras/templater-metabind/New RV.md', 'utf8');
-		assert.match(newRv, /templateFile: Templates\/RV Log Home\.md/);
-		assert.match(newRv, /templateFile: Templates\/RV Log Miss\.md/);
-		assert.equal(newRv.includes('99 RV Log'), false);
+		assert.match(main, /uniqueNewRvTitle\(nativeRvTitle/);
 		const chrome = readFileSync('src/note-chrome.ts', 'utf8');
 		assert.match(chrome, /link\.textContent = text/);
 		assert.doesNotMatch(chrome, /fitEndEllipsis\(link, text\)/);
@@ -938,7 +929,6 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		assert.match(map, /event\.button > 0/);
 		assert.match(map, /zoomToRevealPin\(zed\)/);
 		assert.match(map, /rv-map-tile-back/);
-		assert.match(map, /captureParentSettle/);
 		const css = readFileSync('styles.css', 'utf8');
 		assert.match(css, /\.rv-hub-line \{[^}]*grid-template-columns: max-content minmax\(0, 1fr\) 40px/s);
 		assert.doesNotMatch(css, /Phone width: the label sits above/);
@@ -999,7 +989,7 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		map.zoom = 12;
 		map.paint();
 		assert.ok(root.querySelectorAll('.rv-map-tile-back[data-rv-parent="1"]').length > 0);
-		assert.ok((root.querySelector('.rv-map-settle')?.childElementCount ?? 0) > 0);
+		assert.ok((root.querySelector('.rv-map-ground > .rv-map-level')?.childElementCount ?? 0) > 0);
 		const pin = root.querySelector('button.rv-map-pin');
 		assert.ok(pin instanceof window.HTMLElement);
 		const PointerEventCtor = window.PointerEvent ?? window.MouseEvent;
@@ -1215,6 +1205,8 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 			const card = root.querySelector<HTMLElement>('.rv-map-card');
 			assert.ok(card);
 			tap(card, 370, 220);
+			assert.equal(root.querySelector('.rv-map-card .rv-locator-file-link')?.textContent, 'Left Edge', 'a tap on the card stays on it');
+			tap(buttons[1]!, 370, 220);
 			assert.equal(root.querySelector('.rv-map-card .rv-locator-file-link')?.textContent, 'Right Edge');
 			void map.onClose();
 			root.remove();
@@ -1380,7 +1372,7 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		}
 	});
 
-	it('recolors the note from a fresh Last Attempted while Last Spoke is still old', () => {
+	it('keeps a stale Last Spoke urgent after a fresh Last Attempted', () => {
 		const root = window.document.createElement('div');
 		root.className = 'rv-dashboard';
 		const stale = {
@@ -1398,7 +1390,7 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		applyLiveUrgency(root, 'RVs/Ada.md', chromeHost(fresh, { count: 0 }));
 		const after = root.style.getPropertyValue('--rv-urgency-accent').toLowerCase();
 		assert.equal(before, '#d63c3c');
-		assert.equal(after, '#1f8a4c');
+		assert.equal(after, '#d63c3c');
 	});
 
 	it('RV-166A repaints a nested dashboard and Visit Facts callout without chrome', () => {
@@ -1429,7 +1421,7 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		buttons.className = 'el-pre';
 		buttons.style.setProperty('--rv-urgency-accent', '#d63c3c');
 		const home = window.document.createElement('span');
-		home.className = 'mb-button rv-visit-btn';
+		home.className = 'rv-visit-btn';
 		home.textContent = 'Home';
 		buttons.appendChild(home);
 		const outside = window.document.createElement('div');
@@ -1611,6 +1603,84 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		root.remove();
 	});
 
+	const paintFacts = (data: Record<string, unknown>): { root: HTMLElement; row: (label: string) => HTMLElement; press: (el: Element | null) => void } => {
+		const root = window.document.createElement('div');
+		root.className = 'rv-dashboard';
+		root.innerHTML = '<div class="callout" data-callout="rv"><div class="callout-title"><div class="callout-title-inner">Visit Facts</div></div><div class="callout-content"></div></div>';
+		decorateNoteChrome(root, 'RVs/Lists.md', chromeHost({ cssclasses: ['rv-dashboard'], Status: 'Active', ...data }, { count: 0 }));
+		const row = (label: string): HTMLElement => {
+			const found = Array.from(root.querySelectorAll<HTMLElement>('.rv-qf-row')).find((node) => node.querySelector('.rv-qf-label')?.textContent === label);
+			assert.ok(found, `${label}: the label holds its name and nothing else`);
+			return found;
+		};
+		return { root, row, press: (el) => { el?.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); } };
+	};
+	const MANY = {
+		'Left Publications': ['First Brochure', 'Second Brochure', 'Third Brochure'],
+		'Shared Media': ['First Video', 'Second Video', 'Third Video'],
+		'Lessons Studied': ['Lesson 1 Pt 1', 'Lesson 1 Pt 2', 'Lesson 2 Pt 1', 'Lesson 3 Pt 1'],
+		Taken: ['Ada', 'Bo', 'Cy', 'Di'],
+	};
+
+	it('RV-B176: every Visit Facts list has its chevron in the gutter and +N in the last closed pill', () => {
+		const { root, row, press } = paintFacts(MANY);
+		for (const label of ['Literature', 'Media', 'Lessons', 'Taken']) {
+			const list = row(label);
+			const chevron = list.querySelector('.rv-qf-chevron');
+			assert.equal(chevron?.parentElement, list, `${label}: not in the label`);
+			const closed = list.querySelector('.rv-qf-chips');
+			const plus = list.querySelector('.rv-qf-plus');
+			assert.equal(plus?.textContent, '+2', label);
+			assert.equal(plus?.parentElement, closed?.lastElementChild, label);
+			assert.equal(list.classList.contains('is-open'), false);
+			press(chevron);
+			for (const el of [list, list.querySelector('.rv-qf-value'), list.querySelector('.rv-qf-stack')]) assert.equal(el?.classList.contains('is-open'), true, label);
+			assert.equal(chevron?.getAttribute('aria-expanded'), 'true');
+			assert.notEqual(window.document.activeElement, list.querySelector('.rv-qf-search'), 'the keyboard stays down');
+			assert.equal(list.querySelector('.rv-qf-value')?.lastElementChild?.className, 'rv-qf-search-wrap', 'search is last');
+			press(chevron);
+			assert.equal(list.classList.contains('is-open'), false);
+		}
+		root.remove();
+	});
+
+	it('RV-B176: closing a Visit Facts list clears its search', () => {
+		const { root, row, press } = paintFacts(MANY);
+		const list = row('Literature');
+		const search = list.querySelector<HTMLInputElement>('.rv-qf-search');
+		assert.ok(search);
+		press(list.querySelector('.rv-qf-chevron'));
+		search.value = 'first';
+		search.dispatchEvent(new window.Event('input'));
+		const hidden = (): number => Array.from(list.querySelectorAll<HTMLElement>('.rv-qf-chips')).filter((line) => line.hidden).length;
+		assert.equal(hidden(), 2);
+		press(list.querySelector('.rv-qf-chevron'));
+		assert.deepEqual([search.value, hidden()], ['', 0]);
+		root.remove();
+	});
+
+	it('RV-B176: +N counts each title once and agrees with the open list', () => {
+		const { root, row } = paintFacts({
+			'Left Publications': ['Good News Brochure', 'True God Tract', 'good  news Brochure', 'Advice Tract'],
+			'Shared Media': ['Bible Video', 'Bible Video'],
+			'Lessons Studied': ['Lesson 1 Pt 1', 'Lesson 1 Pt 2', 'Lesson 1 Pt 1'],
+			Taken: ['Ada', 'ada', 'Bo', 'Cy'],
+		});
+		const read = (label: string): [string | undefined, number] => [row(label).querySelector('.rv-qf-plus')?.textContent, row(label).querySelectorAll('.rv-qf-chip').length];
+		assert.deepEqual(read('Literature'), ['+2', 3]);
+		assert.deepEqual(read('Media'), [undefined, 1]);
+		assert.deepEqual(read('Lessons'), [undefined, 2]);
+		assert.deepEqual(read('Taken'), ['+1', 3]);
+		assert.match(row('Literature').querySelector('.rv-qf-chip')?.textContent ?? '', /Advice/, 'the latest one is shown');
+		root.remove();
+	});
+
+	it('RV-B176: a Visit Facts row with one entry or none has no list controls', () => {
+		const { root } = paintFacts({ 'Left Publications': ['Only Brochure'], 'Shared Media': [], 'Lessons Studied': ['Lesson 1 Pt 1'], Taken: ['Ada'] });
+		assert.equal(root.querySelectorAll('.rv-qf-chevron, .rv-qf-plus, .rv-qf-search, .has-more').length, 0);
+		root.remove();
+	});
+
 	it('shows a dash pill when a Visit Facts list is empty', () => {
 		const root = window.document.createElement('div');
 		root.className = 'rv-dashboard';
@@ -1760,13 +1830,15 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		pin.remove();
 	});
 
-	it('focuses the visit textarea after the Templater prompt closes', async () => {
+	it('focuses the visit textarea after an open sheet closes', async () => {
 		hostGlobals.MutationObserver = window.MutationObserver;
 		const root = window.document.createElement('div');
 		window.document.body.appendChild(root);
+		const sheet = window.document.createElement('div');
+		sheet.className = 'modal-container';
 		const prompt = window.document.createElement('input');
-		prompt.className = 'templater-prompt-input';
-		window.document.body.appendChild(prompt);
+		sheet.appendChild(prompt);
+		window.document.body.appendChild(sheet);
 		prompt.focus();
 		const stop = armVisitNoteFocus(root);
 		const area = window.document.createElement('textarea');
@@ -1777,7 +1849,7 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		assert.equal(window.document.activeElement, prompt);
 		await new Promise((resolve) => window.setTimeout(resolve, 0));
 		assert.notEqual(window.document.activeElement, area);
-		prompt.remove();
+		sheet.remove();
 		await new Promise((resolve) => window.setTimeout(resolve, 20));
 		assert.equal(window.document.activeElement, area);
 		stop();
@@ -1919,7 +1991,7 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		assert.match(css, /input\.rv-address-input\[hidden\],\s*a\.rv-address-link\[hidden\] \{\s*display: none !important;/);
 		const visit = readFileSync('src/visit-display.ts', 'utf8');
 		const arm = visit.slice(visit.indexOf('export function armVisitNoteFocus'), visit.indexOf('export function placeVisitNoteFocus'));
-		assert.match(arm, /templater-prompt-input/);
+		assert.match(arm, /modal-container/);
 		assert.doesNotMatch(arm, /setTimeout/);
 	});
 
@@ -2151,7 +2223,8 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		assert.ok(content instanceof window.HTMLElement);
 		assert.equal(content.querySelector('.rv-cal-day')?.textContent, '9');
 		assert.equal(content.querySelector('.rv-qf-plus')?.textContent, '+3');
-		assert.ok(content.querySelector('.rv-qf-value.is-overflow .rv-qf-search'));
+		assert.equal(content.querySelector('.rv-qf-value.is-open'), null, 'closed, so its search is not on screen');
+		assert.ok(content.querySelector('.has-more .rv-qf-search'));
 		const key = content.dataset.rvFactsPaint ?? '';
 		content.classList.add('rv-qf-body');
 		const stale = window.document.createElement('span');
@@ -2306,8 +2379,9 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 			get: () => top,
 			set: (value: number) => { top = value; },
 		});
+		view.style.overflowY = 'auto';
 		assert.equal(noteReadingScroller(leaf), view);
-		const restore = keepReadingPlace(view);
+		const restore = (): void => applyReadingPlace(view, 876);
 		content = 935;
 		restore();
 		const spacer = view.querySelector('.rv-reading-anchor');

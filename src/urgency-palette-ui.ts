@@ -28,7 +28,7 @@ function paintSwatches(strip: HTMLElement, colors: readonly string[]): void {
 /**
  * Palette dropdown with a live preview strip, then one color picker per
  * urgency level. Editing a level switches the palette to Custom.
- * Settings and the setup wizard both use this.
+ * Settings uses this.
  */
 export function renderUrgencyPalette(
 	containerEl: HTMLElement,
@@ -36,14 +36,12 @@ export function renderUrgencyPalette(
 	set: (choice: UrgencyPaletteChoice) => void | Promise<void>,
 ): void {
 	const host = containerEl.createDiv('rv-urgency-palette');
-	let strip: HTMLElement | null = null;
 	const pickers: ColorComponent[] = [];
 	/** ColorComponent.setValue fires onChange. A repaint is not an edit. */
 	let painting = false;
 
 	const refresh = (repaintPickers: boolean) => {
 		const { palette, custom } = get();
-		if (strip) paintSwatches(strip, urgencyColorsFor(palette, custom));
 		if (!repaintPickers) return;
 		const editable = editableUrgencyColors(palette, custom);
 		painting = true;
@@ -56,7 +54,6 @@ export function renderUrgencyPalette(
 	const paletteSetting = new Setting(host)
 		.setName('Urgency colors')
 		.setDesc('Colors the card edge, urgency marks, and chips in Nearby, from low urgency on the left to high on the right.');
-	strip = paletteSetting.controlEl.createDiv('rv-urgency-preview');
 	const picker = paletteSetting.controlEl.createEl('button', {
 		cls: 'rv-palette-picker',
 		attr: { type: 'button', 'aria-label': 'Urgency palette' },

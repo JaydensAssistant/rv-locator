@@ -3,7 +3,7 @@ import { StateEffect, StateField } from '@codemirror/state';
 import { setIcon } from 'obsidian';
 import { APP_TABS } from './app-bar';
 import { ensureBarSpacer } from './bar-shell';
-import { hostIsHidden } from './hub-cover';
+import { hostIsHidden } from './hub-surface';
 import { expandOlderVisits, syncOlderVisitsChrome } from './visit-older';
 
 /** The hub bottom bar, mounted on an RV note so the map does not jump. */
@@ -43,7 +43,7 @@ export function clearNoteHubBar(leaf: HTMLElement): void {
  * persistent bar when one is passed. The leaf does not grow a second band.
  * Typing stays in the field. Matches are marks, not the document selection.
  */
-export function openNoteFind(leaf: HTMLElement, bar?: HTMLElement | null): HTMLElement {
+export function openNoteFind(leaf: HTMLElement, bar?: HTMLElement | null, closed?: () => void): HTMLElement {
 	const doc = leaf.ownerDocument;
 	closeNoteFind(leaf);
 	const row = doc.createElement('div');
@@ -57,13 +57,17 @@ export function openNoteFind(leaf: HTMLElement, bar?: HTMLElement | null): HTMLE
 	input.placeholder = 'Find in note';
 	const close = doc.createElement('button');
 	close.type = 'button';
-	close.className = 'rv-suggest-chevron rv-note-find-close';
+	close.className = 'rv-suggest-chevron rv-locator-search-close rv-note-find-close';
 	close.setAttribute('aria-label', 'Close find');
 	setIcon(close, 'x');
 	let step = 0;
 	let composing = false;
 	input.addEventListener('compositionstart', () => { composing = true; });
 	input.addEventListener('compositionend', () => { composing = false; });
+	const shut = (): void => {
+		closeNoteFind(leaf);
+		closed?.();
+	};
 	const go = (delta: number): void => {
 		const content = leaf.querySelector('.view-content') ?? leaf;
 		step = revealNoteMatch(content, input.value, step + delta);
@@ -78,7 +82,7 @@ export function openNoteFind(leaf: HTMLElement, bar?: HTMLElement | null): HTMLE
 	input.addEventListener('keydown', (event) => {
 		if (event.key === 'Escape') {
 			event.preventDefault();
-			closeNoteFind(leaf);
+			shut();
 			return;
 		}
 		if (event.key === 'Enter') {
@@ -86,8 +90,11 @@ export function openNoteFind(leaf: HTMLElement, bar?: HTMLElement | null): HTMLE
 			go(event.shiftKey ? -1 : 1);
 		}
 	});
-	close.addEventListener('click', () => closeNoteFind(leaf));
-	field.append(input, close);
+	close.addEventListener('click', shut);
+	const icon = doc.createElement('span');
+	icon.className = 'rv-locator-search-icon';
+	setIcon(icon, 'search');
+	field.append(icon, input, close);
 	row.appendChild(field);
 	const host = bar && bar.classList ? bar : leaf;
 	host.appendChild(row);

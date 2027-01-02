@@ -7,8 +7,8 @@ import { parseLogBullet, stampDateTime } from './schedule';
 import { readProperty } from './frontmatter';
 import { pinnedText } from './visit-paint-guard';
 import { hubRefs, resolveReturnHub, type HubRef } from './hub-row';
-import { displayedUrgency } from './row-score';
-import { urgencyAccentColor, urgencyMark } from './scoring';
+import { urgencyFromSpoke, type SpokeUrgency } from './row-score';
+import { urgencyColorsFor } from './urgency-palette';
 import { appendBadge, concealRawBaseEmbed, pinBadgeStroke } from './glancable-view';
 import { isRvDashboardNote } from './rv-note-view';
 import { resolveStatus, sanitizeGender, statusIcon, type RvStatus } from './status';
@@ -20,7 +20,6 @@ import { SNOOZE_SLATE } from './snooze';
 import { armHoverTooltip, displayTitle, fitEndEllipsis, overlayOnChip, plainTitleTruncated, showTitlePopover } from './title-fit';
 import { cardPersonTitle } from './note-name';
 import { ageCaption, appendPersonMeta } from './person-meta';
-import { urgencyColorsFor } from './urgency-palette';
 
 export interface NoteChromeHost {
 	frontmatter(path: string): Record<string, unknown> | null;
@@ -309,10 +308,9 @@ export function applyLiveUrgency(start: HTMLElement, path: string, host: NoteChr
 		return;
 	}
 	const priority = finiteNumber(readProperty(data, 'Priority'));
-	const urgency = noteUrgency(path, data, priority, host);
-	const colors = urgencyColorsFor(host.settings.urgencyPalette, host.settings.urgencyCustomColors);
+	const spoken = noteUrgency(path, data, priority, host);
 	const snoozed = host.ghostIcon(path) === 'moon';
-	const accent = snoozed ? SNOOZE_SLATE : urgencyAccentColor(urgency, priority, colors);
+	const accent = snoozed ? SNOOZE_SLATE : spoken.color;
 	markSnoozedDashboard(start, hosts, snoozed);
 	const inkHost = hosts[0];
 	if (inkHost) paintUrgencyInk(inkHost, accent);
@@ -489,10 +487,9 @@ function paintQuickFactsCallout(callout: HTMLElement, path: string, data: Record
 	const key = factsPaintKey(data);
 	const priority = finiteNumber(readProperty(data, 'Priority'));
 	const status = resolveStatus(readProperty(data, 'Status'), priority);
-	const urgency = noteUrgency(path, data, priority, host);
-	const colors = urgencyColorsFor(host.settings.urgencyPalette, host.settings.urgencyCustomColors);
+	const spoken = noteUrgency(path, data, priority, host);
 	const snoozed = host.ghostIcon(path) === 'moon';
-	const accent = snoozed ? SNOOZE_SLATE : urgencyAccentColor(urgency, priority, colors);
+	const accent = snoozed ? SNOOZE_SLATE : spoken.color;
 	callout.style.setProperty('--rv-urgency-accent', accent);
 	paintUrgencyInk(callout, accent);
 	const dashboard = callout.closest('.rv-dashboard');
@@ -503,7 +500,7 @@ function paintQuickFactsCallout(callout: HTMLElement, path: string, data: Record
 	}
 	const rowsLive = content.querySelector(':scope > .rv-qf-row') != null;
 	if (content.dataset.rvFactsPaint === key && content.classList.contains('rv-qf-body') && rowsLive) return;
-	paintFactsTitle(title, path, data, status, priority, urgency, host);
+	paintFactsTitle(title, path, data, status, priority, spoken, host);
 	paintFactsBody(content, path, data, status, priority, host);
 	content.dataset.rvFactsPaint = key;
 }
@@ -589,7 +586,7 @@ function paintFactsTitle(
 	data: Record<string, unknown>,
 	status: RvStatus,
 	priority: number | null,
-	urgency: number | null,
+	spoken: SpokeUrgency,
 	host: NoteChromeHost,
 ): void {
 	const inner = title.querySelector('.callout-title-inner');
@@ -605,7 +602,7 @@ function paintFactsTitle(
 	if (!(badges instanceof HTMLElement)) return;
 	const snoozed = host.ghostIcon(path) === 'moon';
 	const signature = [
-		host.settings.showUrgencyBadge ? `u:${urgency ?? ''}:${priority ?? ''}:${snoozed ? 'moon' : ''}` : '',
+		host.settings.showUrgencyBadge ? `u:${spoken.score ?? ''}:${spoken.glyphs}:${priority ?? ''}:${snoozed ? 'moon' : ''}` : '',
 		host.settings.showPriorityBadge && priority != null ? `p:${priority}` : '',
 		host.settings.showRouteBadge ? 'r:1' : '',
 	].join('|');
@@ -618,10 +615,9 @@ function paintFactsTitle(
 	badges.empty();
 	const name = path.split('/').pop()?.replace(/\.md$/i, '') ?? path;
 	if (host.settings.showUrgencyBadge) {
-		const marks = urgencyMark(urgency, priority);
 		const button = snoozed
-			? appendBadge(badges, { kind: 'icon', icon: 'moon', band: marks.band, label: 'Urgency' })
-			: appendBadge(badges, { kind: 'urgency', glyphs: marks.glyphs, band: marks.band, label: 'Urgency' });
+			? appendBadge(badges, { kind: 'icon', icon: 'moon', band: spoken.band, label: 'Urgency' })
+			: appendBadge(badges, { kind: 'urgency', glyphs: spoken.glyphs, band: spoken.band, label: 'Urgency' });
 		button.addEventListener('click', (event) => {
 			event.preventDefault();
 			event.stopPropagation();
@@ -780,6 +776,24 @@ function factDateRow(parent: HTMLElement, icon: string, label: string, value: un
 	});
 }
 
+/** One of each title, in the order of its latest entry. The +N and the open list both count these. */
+function distinctFacts(items: readonly string[], kind: ChipKind): string[] {
+	const byTitle = new Map<string, string>();
+	for (const raw of items) {
+		const item = raw.trim();
+		if (!item) continue;
+		const key = chipParts(item, kind).full.replace(/\s+/g, ' ').toLowerCase();
+		byTitle.delete(key);
+		byTitle.set(key, item);
+	}
+	return [...byTitle.values()];
+}
+
+/**
+ * One list row. Closed, it shows the latest entry (or pair) and +N inside the last pill.
+ * The chevron sits in the callout's empty strip left of the icon, so neither one can
+ * widen the label column. Search belongs to the open list only.
+ */
 function paintQuickList(
 	parent: HTMLElement,
 	icon: string,
@@ -790,14 +804,10 @@ function paintQuickList(
 	metWith = '',
 ): HTMLElement {
 	const row = factRow(parent, icon, label, '');
-	const labelEl = row.querySelector('.rv-qf-label');
 	const valueEl = row.querySelector('.rv-qf-value');
-	const all = items.map((item) => item.trim()).filter((item) => item.length > 0);
+	const all = distinctFacts(items, kind);
 	const width = limit === 2 ? 2 : 1;
 	const ordered = pairBlankPartner(orderedChips(all, kind, width, metWith), width);
-	const collapsed = chipsFor(all, kind, width, metWith);
-	const shown = collapsed.filter((chip) => !chip.empty && !(kind === 'name' && chip.met && !all.some((item) => item.toLowerCase() === chip.full.toLowerCase()))).length;
-	const extra = Math.max(0, all.length - shown);
 	if (!(valueEl instanceof HTMLElement)) return row;
 	if (ordered.length === 0) {
 		valueEl.createSpan({ cls: 'rv-qf-pill rv-qf-dash', text: '—' });
@@ -811,52 +821,62 @@ function paintQuickList(
 		for (const chip of slice) paintFactChip(host, chip);
 		lines.push(host);
 	}
-	if (extra > 0 && labelEl instanceof HTMLElement) {
-		valueEl.classList.add('is-overflow');
-		labelEl.createSpan({ cls: 'rv-qf-plus', text: `+${extra}` });
-		const chevron = labelEl.createSpan({
-			cls: 'rv-qf-chevron',
-			attr: { role: 'button', tabindex: '0', 'aria-expanded': 'false', 'aria-label': `${label} list` },
-		});
-		setIcon(chevron, 'chevron-down');
-		const searchWrap = valueEl.createSpan('rv-qf-search-wrap');
-		const searchIcon = searchWrap.createSpan('rv-qf-search-icon');
-		setIcon(searchIcon, 'search');
-		const search = searchWrap.createEl('input', {
-			cls: 'rv-qf-search',
-			attr: { type: 'search', placeholder: 'Search', 'aria-label': `Search ${label}` },
-		});
-		search.addEventListener('input', () => {
-			const query = search instanceof HTMLInputElement ? search.value.trim().toLowerCase() : '';
-			for (const line of lines) {
-				const chips = Array.from(line.querySelectorAll('.rv-qf-chip'));
-				let any = false;
-				for (const chip of chips) {
-					if (!(chip instanceof HTMLElement)) continue;
-					const hit = query.length === 0 || (chip.dataset.rvText ?? '').includes(query);
-					chip.hidden = !hit;
-					if (hit) any = true;
-				}
-				line.hidden = !any;
-			}
-		});
-		const toggle = (event: Event): void => {
-			event.preventDefault();
-			event.stopPropagation();
-			const open = !stack.classList.contains('is-open');
-			stack.classList.toggle('is-open', open);
-			valueEl.classList.toggle('is-open', open);
-			chevron.setAttr('aria-expanded', open ? 'true' : 'false');
-			setIcon(chevron, open ? 'chevron-up' : 'chevron-down');
-		};
-		chevron.addEventListener('click', toggle);
-		chevron.addEventListener('keydown', (event) => {
-			if (!(event instanceof KeyboardEvent)) return;
-			if (event.key !== 'Enter' && event.key !== ' ') return;
-			toggle(event);
-		});
-	}
+	const extra = Math.max(0, ordered.length - width);
+	if (extra > 0) armFactList(row, valueEl, stack, lines, label, extra);
 	return row;
+}
+
+/** The chevron, the +N, and the search of a list with more than its closed row shows. */
+function armFactList(row: HTMLElement, valueEl: HTMLElement, stack: HTMLElement, lines: readonly HTMLElement[], label: string, extra: number): void {
+	row.classList.add('has-more');
+	const chevron = row.createSpan({
+		cls: 'rv-qf-chevron',
+		attr: { role: 'button', tabindex: '0', 'aria-expanded': 'false', 'aria-label': `${label} list, ${extra} more` },
+	});
+	setIcon(chevron, 'chevron-down');
+	row.insertBefore(chevron, valueEl);
+	const plus = lines[0]?.lastElementChild?.createSpan({ cls: 'rv-qf-plus', text: `+${extra}` });
+	const searchWrap = valueEl.createSpan('rv-qf-search-wrap');
+	const searchIcon = searchWrap.createSpan('rv-qf-search-icon');
+	setIcon(searchIcon, 'search');
+	const search = searchWrap.createEl('input', {
+		cls: 'rv-qf-search',
+		attr: { type: 'search', placeholder: 'Search', 'aria-label': `Search ${label}` },
+	});
+	const filter = (): void => {
+		const query = search.value.trim().toLowerCase();
+		for (const line of lines) {
+			let any = false;
+			for (const chip of Array.from(line.querySelectorAll('.rv-qf-chip'))) {
+				if (!(chip instanceof HTMLElement)) continue;
+				const hit = query.length === 0 || (chip.dataset.rvText ?? '').includes(query);
+				chip.hidden = !hit;
+				if (hit) any = true;
+			}
+			line.hidden = !any;
+		}
+	};
+	search.addEventListener('input', filter);
+	const toggle = (event: Event): void => {
+		event.preventDefault();
+		event.stopPropagation();
+		collapseChipReveal();
+		const open = !row.classList.contains('is-open');
+		for (const el of [row, valueEl, stack]) el.classList.toggle('is-open', open);
+		chevron.setAttr('aria-expanded', open ? 'true' : 'false');
+		setIcon(chevron, open ? 'chevron-up' : 'chevron-down');
+		if (open) return;
+		search.value = '';
+		filter();
+		search.blur();
+	};
+	chevron.addEventListener('click', toggle);
+	plus?.addEventListener('click', toggle);
+	chevron.addEventListener('keydown', (event) => {
+		if (!(event instanceof KeyboardEvent)) return;
+		if (event.key !== 'Enter' && event.key !== ' ') return;
+		toggle(event);
+	});
 }
 
 function paintFactChip(host: HTMLElement, chip: FactChip): void {
@@ -1218,7 +1238,6 @@ function decorateHubRow(root: HTMLElement, path: string, data: Record<string, un
 			decorateAddress(paragraph, path, data, host);
 			continue;
 		}
-		hubLabel.textContent = 'Hub:';
 		const address = labeledStrong(paragraph, 'address');
 		let line = paragraph.querySelector(':scope > .rv-hub-line');
 		if (!(line instanceof HTMLElement)) {
@@ -1536,7 +1555,6 @@ function showAddressLink(paragraph: HTMLElement, input: HTMLInputElement, path: 
 	link.style.setProperty('overflow', 'hidden', 'important');
 	link.style.setProperty('text-overflow', 'ellipsis', 'important');
 	link.style.setProperty('line-height', '1.25', 'important');
-	link.style.removeProperty('max-height');
 	link.style.setProperty('max-height', 'none', 'important');
 	const text = input.value.trim();
 	link.classList.toggle('is-empty', !text);
@@ -1582,16 +1600,33 @@ function fitHubOverflow(row: HTMLElement): void {
 	});
 }
 
+/** The width and the names a row was last fitted for. The same again needs no measuring, which would lay out the whole note. */
+const fittedHubs = new WeakMap<HTMLElement, { width: number; names: string }>();
+
 function armHubOverflow(row: Element): void {
 	if (!(row instanceof HTMLElement)) return;
-	fitHubOverflow(row);
-	if (row.dataset.rvHubOverflow === '1') return;
+	const names = row.dataset.rvHubs ?? '';
+	const watched = row.dataset.rvHubOverflow === '1';
+	// A watched row hears of every change of its width.
+	if (watched && fittedHubs.get(row)?.names === names) return;
+	const fit = (width: number): void => {
+		fitHubOverflow(row);
+		if (width > 0) fittedHubs.set(row, { width, names: row.dataset.rvHubs ?? '' });
+	};
+	fit(row.clientWidth);
+	if (watched) return;
 	row.dataset.rvHubOverflow = '1';
-	const again = (): void => fitHubOverflow(row);
-	globalThis.setTimeout(again, 0);
-	if (typeof ResizeObserver === 'undefined') return;
+	if (typeof ResizeObserver === 'undefined') {
+		globalThis.setTimeout(() => fitHubOverflow(row), 0);
+		return;
+	}
 	try {
-		const observer = new ResizeObserver(again);
+		const observer = new ResizeObserver(() => {
+			const width = row.clientWidth;
+			const last = fittedHubs.get(row);
+			if (last?.width === width && last.names === (row.dataset.rvHubs ?? '')) return;
+			fit(width);
+		});
 		observer.observe(row);
 	} catch {
 		/* The row is not a browser node. */
@@ -1684,9 +1719,8 @@ function decorateSlotOverride(root: HTMLElement, path: string, data: Record<stri
 		const label = (inner?.textContent ?? title.textContent ?? '');
 		if (!isLogCalloutTitle(label)) continue;
 		const priority = finiteNumber(readProperty(data, 'Priority'));
-		const urgency = noteUrgency(path, data, priority, host);
-		const colors = urgencyColorsFor(host.settings.urgencyPalette, host.settings.urgencyCustomColors);
-		const accent = host.ghostIcon(path) === 'moon' ? SNOOZE_SLATE : urgencyAccentColor(urgency, priority, colors);
+		const spoken = noteUrgency(path, data, priority, host);
+		const accent = host.ghostIcon(path) === 'moon' ? SNOOZE_SLATE : spoken.color;
 		callout.style.setProperty('--rv-urgency-accent', accent);
 		let badges = title.querySelector(':scope > .rv-qf-badges');
 		if (!(badges instanceof HTMLElement)) badges = title.createSpan('rv-qf-badges');
@@ -1712,12 +1746,10 @@ function propertyDays(value: unknown): number | null {
 	return raw ? calendarDaysSince(raw, new Date()) : null;
 }
 
-function noteUrgency(path: string, data: Record<string, unknown>, priority: number | null, host: NoteChromeHost): number | null {
+function noteUrgency(path: string, data: Record<string, unknown>, priority: number | null, host: NoteChromeHost): SpokeUrgency {
 	const spoke = propertyDays(readProperty(data, 'Last Spoke'));
-	const attempted = propertyDays(readProperty(data, 'Last Attempted'));
-	const known = [spoke, attempted].filter((day): day is number => day != null);
-	const days = known.length === 0 ? null : Math.min(...known);
-	return displayedUrgency(days, priority, host.settings, host.snoozeUntil(path), new Date());
+	const colors = urgencyColorsFor(host.settings.urgencyPalette, host.settings.urgencyCustomColors);
+	return urgencyFromSpoke(spoke, priority, host.settings, host.snoozeUntil(path), new Date(), colors);
 }
 
 function textList(value: unknown): string[] {

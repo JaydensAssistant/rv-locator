@@ -9,7 +9,7 @@ import { layoutVisitNotes } from '../src/visit-display';
 import { clearOlderVisitsState, markPreviewOlderVisits, visitLineSpans } from '../src/visit-older';
 import {
 	isVisitGapLine,
-	lockHiddenMetaBindFields,
+	lockHiddenFields,
 	planLivePreviewVisits,
 	refreshVisitPreviewEffect,
 	setOlderVisitsOpen,
@@ -233,7 +233,7 @@ describe('live preview older visits', () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		view.dispatch({ effects: refreshVisitPreviewEffect.of(null) });
 		assert.equal(view.state.selection.main.from, 0);
-		assert.ok(view.dom.querySelector('.cm-line.rv-mb-hidden'));
+		assert.ok(view.dom.querySelector('.cm-line.rv-lp-fence-hidden'));
 		assert.equal(view.state.doc.toString(), doc);
 		view.destroy();
 	});
@@ -660,9 +660,9 @@ describe('live preview older visits', () => {
 			foreign.className = 'mb-input';
 			foreignHost.appendChild(foreign);
 			line.insertAdjacentElement('afterend', foreignHost);
-			lockHiddenMetaBindFields(view.dom);
+			lockHiddenFields(view.dom);
 			assert.equal(foreign.disabled, true);
-			assert.equal(foreignHost.classList.contains('rv-mb-locked'), true);
+			assert.equal(foreignHost.classList.contains('rv-field-locked'), true);
 			assert.equal(view.state.doc.toString(), doc);
 		} finally {
 			view.destroy();

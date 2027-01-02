@@ -329,6 +329,14 @@ export function mountClosedTitle(
 	input.addEventListener('change', paint);
 	input.addEventListener('rv-closed-refresh', paint);
 	paint();
+	// Settings can open as a window that gets its styles after the field is drawn. The font and
+	// inset copied then are the browser's own, so they are read again once the field has its size.
+	if (typeof ResizeObserver === 'undefined') return;
+	try {
+		new ResizeObserver(() => { if (!overlay.hidden) matchClosedField(input, overlay); }).observe(input);
+	} catch {
+		/* Not a browser node. */
+	}
 }
 
 function closedSpan(input: HTMLElement, cls: string, text: string): HTMLElement {

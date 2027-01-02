@@ -1,8 +1,9 @@
-import { DISTANCE_COLUMN_ID, IDEALITY_COLUMN_ID, URGENCY_COLUMN_ID } from './constants';
+import { DISTANCE_COLUMN_ID, URGENCY_COLUMN_ID } from './constants';
 import { interpolatePalette, type MapShadeMode } from './map-shade';
 import { SNOOZE_SLATE } from './snooze';
 import { STUDY_STATUS_COLOR } from './urgency-palette';
-import { urgencyAccentColor, urgencyMark, urgencyScore, insidePriorityFloor } from './scoring';
+import { urgencyAccentColor, urgencyScore, insidePriorityFloor } from './scoring';
+import { urgencyFromSpoke } from './row-score';
 import { compareUrgencyPlacement, sortRowsBy, type Sortable } from './sort';
 import { statusIcon, type GenderFilter, type ReturnScope, type RvGender, type RvStatus } from './status';
 import type { LatLon, PriorityDays } from './types';
@@ -103,7 +104,7 @@ export function pinLookForHub(property: string, scope: ReturnScope, gender: Gend
 	if (scope === 'studies' || scope === 'rvs' || scope === 'archive') return 'status';
 	const key = property.trim().toLowerCase();
 	if (key === 'note.priority') return 'priority';
-	if (key === 'note.last spoke' || key === 'note.last attempted' || key === 'note.met' || key === 'note.city' || key === 'rv-locator.ideality') {
+	if (key === 'note.last spoke' || key === 'note.last attempted' || key === 'note.met') {
 		return 'heat';
 	}
 	return 'urgency';
@@ -115,8 +116,6 @@ export function heatModeForSort(property: string): MapShadeMode {
 	if (key === 'note.last spoke') return 'spoke';
 	if (key === 'note.last attempted') return 'attempted';
 	if (key === 'note.met') return 'met';
-	if (key === 'note.city') return 'city';
-	if (key === 'rv-locator.ideality') return 'ideality';
 	return 'urgency';
 }
 
@@ -148,8 +147,9 @@ export function buildMapPins(
 	for (const row of rows) {
 		if ((row.inactive || row.priority <= 0) && !includeInactive) continue;
 		if (!Number.isFinite(row.lat) || !Number.isFinite(row.lon)) continue;
-		const urgency = urgencyScore(row.days, row.priority, thresholds);
-		const mark = urgencyMark(urgency, row.priority);
+		const spoken = urgencyFromSpoke(row.days, row.priority, { urgencyThresholdDays: thresholds }, null, new Date(), colors);
+		const urgency = spoken.score;
+		const mark = { glyphs: spoken.glyphs, band: spoken.band };
 		const fresh = row.days != null && insidePriorityFloor(row.days, row.priority, floors);
 		const genderMark = row.gender === 'Woman' ? '♀' : '♂';
 		const status = row.status ?? (row.inactive ? 'Inactive' : 'Active');
@@ -162,7 +162,7 @@ export function buildMapPins(
 			priority: row.priority,
 			urgency,
 			days: row.days,
-			color: snoozed ? SNOOZE_SLATE : urgencyAccentColor(urgency, row.priority, colors),
+			color: snoozed ? SNOOZE_SLATE : spoken.color,
 			glyph: mark.glyphs,
 			fresh,
 			stateIcon: snoozed ? SNOOZE_PIN_ICON : pinStateIcon(fresh, row.avoid === true),
@@ -474,7 +474,6 @@ export interface PinSortFacts {
 	attemptedDays: number | null;
 	metDays: number | null;
 	city: string;
-	ideality: number | null;
 	/** Active snooze. Absent means awake, so older callers keep their order. */
 	snoozed?: boolean;
 	snoozeEndMs?: number | null;
@@ -505,12 +504,10 @@ function pinSortKeys(row: PinSortFacts, thresholds: PriorityDays): Record<string
 	const urgency = row.snoozed === true && row.priority > 0 ? 0 : urgencyScore(row.days, row.priority, thresholds);
 	return {
 		[URGENCY_COLUMN_ID]: numberKey(urgency),
-		[IDEALITY_COLUMN_ID]: numberKey(row.ideality),
 		'note.Priority': numberKey(row.priority),
 		'note.Last Spoke': olderDateKey(row.days),
 		'note.Last Attempted': olderDateKey(row.attemptedDays),
 		'note.Met': olderDateKey(row.metDays),
-		'note.City': row.city.trim() ? { kind: 'text', value: row.city.trim() } : { kind: 'empty' },
 		'file.name': { kind: 'text', value: row.name },
 	};
 }

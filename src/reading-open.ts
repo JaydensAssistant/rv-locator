@@ -16,3 +16,14 @@ export function withReadingPreview<T extends ReadingOpenState>(open: T | undefin
 export function navigatingToFile(currentPath: string, nextPath: string): boolean {
 	return nextPath.length > 0 && nextPath !== currentPath;
 }
+
+/**
+ * Another plugin putting a note that shows in Reading view back into the editor.
+ * "Force note view mode" does that to every note without its own property, on
+ * each tab change, right after we opened the note in Reading view. Obsidian's
+ * own switch asks for the focus along with the mode, and that one is a person's.
+ */
+export function forcedOutOfReading(now: string, next: ReadingOpenState | undefined, eState: unknown): boolean {
+	if (now !== 'preview' || next?.state?.mode !== 'source') return false;
+	return (eState as { focus?: unknown } | null | undefined)?.focus !== true;
+}

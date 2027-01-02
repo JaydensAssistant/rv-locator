@@ -4,6 +4,13 @@
  */
 export const BOTTOM_CHROME = '.mobile-navbar, .mobile-toolbar, .status-bar';
 
+/**
+ * Top of the iPhone app's own button row, up from the bottom of the screen: a
+ * 48px row, 28px up. Checked on a phone. The page still lays out a hidden
+ * `.mobile-navbar` somewhere else, so its box does not say where that row is.
+ */
+export const NATIVE_ROW_TOP_PX = 76;
+
 export const TOAST_GAP_PX = 12;
 /** How long a toast keeps remeasuring while the mobile nav finishes layout. */
 export const TOAST_SETTLE_MS = 500;
@@ -36,7 +43,14 @@ export function readSafeAreaBottom(doc: Document): number {
 
 export function measureBottomChrome(doc: Document): ChromeBox[] {
 	const boxes: ChromeBox[] = [];
+	const view = doc.defaultView;
+	const native = view != null && doc.body?.classList.contains('rv-phone-nav') === true;
+	if (native) {
+		const { innerWidth: width, innerHeight: height } = view;
+		boxes.push({ top: height - NATIVE_ROW_TOP_PX, bottom: height, left: 0, right: width, width, height: NATIVE_ROW_TOP_PX });
+	}
 	doc.querySelectorAll<HTMLElement>(BOTTOM_CHROME).forEach((el) => {
+		if (native && el.classList.contains('mobile-navbar')) return;
 		const rect = el.getBoundingClientRect();
 		boxes.push({
 			top: rect.top,

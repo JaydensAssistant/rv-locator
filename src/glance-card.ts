@@ -8,8 +8,7 @@ import { cardReturnLead } from './schedule';
 import { appendBadge, type BadgeIconName } from './glancable-view';
 import { compactBadgePx, fittedFontScale, type CompactLineKind } from './glancable-density';
 import { cardPersonTitle } from './note-name';
-import { displayedUrgency } from './row-score';
-import { urgencyAccentColor, urgencyBand, urgencyMark } from './scoring';
+import { urgencyFromSpoke } from './row-score';
 import { paintUrgencyInk } from './color-math';
 import { resolveStatus, sanitizeGender, statusIcon } from './status';
 import { ageCaption, appendPersonMeta } from './person-meta';
@@ -51,7 +50,6 @@ export function paintNoteGlanceCard(parent: HTMLElement, path: string, host: Not
 	const viewW = parent.ownerDocument.defaultView?.innerWidth ?? 0;
 	const fitted = fittedFontScale(viewW, settings, settings.glancableFitCount);
 	parent.style.setProperty('--rv-font-scale', String(fitted));
-	parent.style.setProperty('--rv-icon-scale', String(settings.glancableIconScale));
 	parent.style.setProperty('--rv-control-size', `${Math.round(28 * fitted)}px`);
 	parent.style.setProperty('--rv-pad-y', `${settings.glancablePaddingY}px`);
 	parent.style.setProperty('--rv-pad-x', `${settings.glancablePaddingX}px`);
@@ -61,14 +59,14 @@ export function paintNoteGlanceCard(parent: HTMLElement, path: string, host: Not
 	const spokeRaw = dateRaw(readProperty(note, 'Last Spoke'));
 	const spokeDays = spokeRaw ? calendarDaysSince(spokeRaw) : null;
 	const snoozed = host.snoozeActiveFor(path);
-	const urgency = displayedUrgency(spokeDays, priority, settings, host.snoozeUntilFor(path), new Date());
 	const colors = urgencyColorsFor(settings.urgencyPalette, settings.urgencyCustomColors);
-	const accent = snoozed ? SNOOZE_SLATE : urgencyAccentColor(urgency, priority, colors);
+	const spoken = urgencyFromSpoke(spokeDays, priority, settings, host.snoozeUntilFor(path), new Date(), colors);
+	const accent = snoozed ? SNOOZE_SLATE : spoken.color;
 	const card = parent.createDiv('rv-locator-card');
 	card.setAttr('data-rv-path', path);
 	card.style.setProperty('--rv-urgency-accent', accent);
 	paintUrgencyInk(card, accent);
-	const band = priority != null && priority > 0 ? urgencyBand(urgency) : 0;
+	const band = spoken.band;
 	card.setAttr('data-urgency-band', String(band));
 	if (priority === 0) card.addClass('is-priority-zero');
 	if (snoozed) card.addClass('is-snoozed');
@@ -106,7 +104,7 @@ export function paintNoteGlanceCard(parent: HTMLElement, path: string, host: Not
 		);
 	}
 	const address = textOf(readProperty(note, settings.addressProperty.trim() || 'Address'));
-	const cityName = settings.cityProperty.trim() || 'City';
+	const cityName = 'City';
 	const city = displayCity(textOf(readProperty(note, cityName)), address) ?? '';
 	const street = parseDisplayAddress(address)?.street || address;
 	const showStreet = show('street') && Boolean(street);
@@ -164,7 +162,7 @@ export function paintNoteGlanceCard(parent: HTMLElement, path: string, host: Not
 		onOpen: () => { host.openAttemptLog(path); },
 	});
 	if (show('met-with') || show('visits')) compactLines.push('foot');
-	paintActions(card, host, path, file.basename, priority, urgency, address, compact ? compactLines : null, fitted, snoozed);
+	paintActions(card, host, path, file.basename, priority, spoken.glyphs, spoken.band, address, compact ? compactLines : null, fitted, snoozed);
 	return true;
 }
 
@@ -174,7 +172,8 @@ function paintActions(
 	path: string,
 	name: string,
 	priority: number | null,
-	urgency: number | null,
+	glyphs: string,
+	band: 0 | 1 | 2 | 3,
 	address: string,
 	compactLines: readonly CompactLineKind[] | null,
 	fitted: number,
@@ -194,7 +193,7 @@ function paintActions(
 		card.style.setProperty('--rv-control-size', `${size}px`);
 	}
 	const actions = card.createSpan('rv-locator-card-actions');
-	const marks = urgencyMark(urgency, priority);
+	const marks = { glyphs, band };
 	const ghost = host.ghostIconForCard(path);
 	const urgencyButton = snoozed || ghost === 'moon'
 		? appendBadge(actions, { kind: 'icon', icon: 'moon', band: marks.band, label: 'Urgency' })

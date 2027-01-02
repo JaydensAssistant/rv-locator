@@ -33,13 +33,12 @@ describe('locked gaps past 678111b', () => {
 		assert.equal(pulled.left >= 8, true);
 	});
 
-	it('RV-188 a hub link lands on the visible card, not the swap cover', () => {
+	it('RV-188 a hub link lands on the visible card', () => {
 		const main = readFileSync('src/main.ts', 'utf8');
 		const view = readFileSync('src/glancable-view.ts', 'utf8');
 		assert.match(main, /peekHubArrival\(\)/);
 		assert.match(main, /notifyHubArrival\(\)/);
-		assert.match(view, /closest\('\.rv-hub-swap-cover'\)/);
-		assert.match(view, /if \(!cover\) this\.plugin\.takeHubArrival\(\)/);
+		assert.match(view, /this\.plugin\.takeHubArrival\(\)/);
 	});
 
 	it('RV-187 RV-188 RV-197 RV-B17 RV-B25 are wired', () => {
@@ -51,9 +50,8 @@ describe('locked gaps past 678111b', () => {
 		assert.match(main, /openSplitNote\(path: string\)/);
 		assert.match(main, /this\.hubArrivalPath = sourcePath/);
 		assert.match(main, /void this\.linkHousehold\(null, file\)/);
-		assert.match(css, /mask-image: none !important/);
+		assert.match(css, /\.is-rv-app > \.view-content \{[^}]*mask-image: linear-gradient\([^;]*!important;/);
 		assert.match(css, /\.rv-new-rv-cover/);
-		assert.match(css, /\.rv-card-land::after/);
 		assert.match(css, /\.modal\.rv-locator-modal \.modal-header \{\s*border-bottom: 1px solid/);
 		assert.match(css, /padding-bottom: 16px !important/);
 		assert.match(css, /button:not\(\.mod-cta\):not\(\.rv-suggest-chevron\)/);

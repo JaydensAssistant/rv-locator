@@ -35,33 +35,78 @@ export function isNotesBox(target: EventTarget | null): target is HTMLTextAreaEl
 	);
 }
 
-/** Fit one notes box to its text. The scroll position of the note is kept. */
-export function fitNotesBox(area: HTMLTextAreaElement): void {
-	if (!area.isConnected) return;
-	const style = getComputedStyle(area);
-	const fontSize = parseFloat(style.fontSize) || 16;
-	const lineHeight = parseFloat(style.lineHeight) || fontSize * 1.45;
-	const paddingY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-	const borderY = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
-	const scroller = area.closest('.markdown-preview-view, .cm-scroller');
-	const scrollTop = scroller?.scrollTop ?? 0;
-	area.setCssStyles({ height: '0px', overflowY: 'hidden' });
-	const empty = area.value.length === 0;
-	const fit = notesBoxHeight({
-		scrollHeight: empty ? lineHeight + paddingY : area.scrollHeight,
-		lineHeight,
-		paddingY,
-		borderY,
-		borderBox: style.boxSizing === 'border-box',
-	});
-	area.setCssStyles({ height: `${fit.height}px`, overflowY: fit.scroll ? 'auto' : 'hidden' });
-	if (scroller && scroller.scrollTop !== scrollTop) scroller.scrollTop = scrollTop;
+interface BoxStyle {
+	lineHeight: number;
+	paddingY: number;
+	borderY: number;
+	borderBox: boolean;
 }
 
-/** Grow or shrink every visit notes box under `root`. */
-export function fitNotesBoxes(root: ParentNode): void {
-	root.querySelectorAll(NOTES_SELECTOR).forEach((area) => {
-		if (domInstanceOf(area, HTMLTextAreaElement)) fitNotesBox(area);
-	});
-	if (domInstanceOf(root, HTMLTextAreaElement) && root.matches(NOTES_SELECTOR)) fitNotesBox(root);
+/** Every notes box on a page is styled alike, so one is read for all of them in the same turn. */
+let turnStyles: Map<string, BoxStyle> | null = null;
+
+function boxStyle(area: HTMLTextAreaElement): BoxStyle {
+	if (!turnStyles) {
+		turnStyles = new Map();
+		queueMicrotask(() => { turnStyles = null; });
+	}
+	const key = `${area.className} ${area.closest('.cm-scroller') ? 'editor' : 'reading'}`;
+	const known = turnStyles.get(key);
+	if (known) return known;
+	const style = getComputedStyle(area);
+	const fontSize = parseFloat(style.fontSize) || 16;
+	const read: BoxStyle = {
+		lineHeight: parseFloat(style.lineHeight) || fontSize * 1.45,
+		paddingY: (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0),
+		borderY: (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0),
+		borderBox: style.boxSizing === 'border-box',
+	};
+	turnStyles.set(key, read);
+	return read;
+}
+
+function setBox(area: HTMLTextAreaElement, style: BoxStyle, scrollHeight: number): void {
+	const fit = notesBoxHeight({ scrollHeight, ...style });
+	const height = `${fit.height}px`;
+	const overflowY = fit.scroll ? 'auto' : 'hidden';
+	if (area.style.height !== height || area.style.overflowY !== overflowY) area.setCssStyles({ height, overflowY });
+}
+
+/** Fit notes boxes to their text, with one layout for all of them. The scroll position of the note is kept. */
+function fitBoxes(areas: readonly HTMLTextAreaElement[]): void {
+	const jobs: { area: HTMLTextAreaElement; style: BoxStyle }[] = [];
+	for (const area of areas) {
+		if (!area.isConnected) continue;
+		const style = boxStyle(area);
+		// An empty box is one line. Nothing has to be measured.
+		if (area.value.length === 0) setBox(area, style, style.lineHeight + style.paddingY);
+		else jobs.push({ area, style });
+	}
+	if (jobs.length === 0) return;
+	const scrolls = new Map<Element, number>();
+	for (const { area } of jobs) {
+		const scroller = area.closest('.markdown-preview-view, .cm-scroller');
+		if (scroller && !scrolls.has(scroller)) scrolls.set(scroller, scroller.scrollTop);
+	}
+	for (const { area } of jobs) area.setCssStyles({ height: '0px', overflowY: 'hidden' });
+	const heights = jobs.map(({ area }) => area.scrollHeight);
+	jobs.forEach(({ area, style }, index) => { setBox(area, style, heights[index] ?? 0); });
+	for (const [scroller, top] of scrolls) if (scroller.scrollTop !== top) scroller.scrollTop = top;
+}
+
+/** Fit one notes box to its text. */
+export function fitNotesBox(area: HTMLTextAreaElement): void {
+	fitBoxes([area]);
+}
+
+/** Grow or shrink every visit notes box under these roots. */
+export function fitNotesBoxes(...roots: ParentNode[]): void {
+	const areas = new Set<HTMLTextAreaElement>();
+	for (const root of roots) {
+		root.querySelectorAll(NOTES_SELECTOR).forEach((area) => {
+			if (domInstanceOf(area, HTMLTextAreaElement)) areas.add(area);
+		});
+		if (domInstanceOf(root, HTMLTextAreaElement) && root.matches(NOTES_SELECTOR)) areas.add(root);
+	}
+	fitBoxes([...areas]);
 }

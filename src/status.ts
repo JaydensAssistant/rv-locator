@@ -1,3 +1,5 @@
+import { RESTROOM_MAN, RESTROOM_WOMAN } from './person-meta';
+
 /** Study, Active, or Inactive. Stored on the note as `Status`. */
 export type RvStatus = 'Study' | 'Active' | 'Inactive';
 
@@ -16,13 +18,13 @@ export const GENDER_FILTER_ORDER: readonly GenderFilter[] = ['all', 'men', 'wome
 
 export const RETURN_SCOPE_LABEL: Record<ReturnScope, string> = {
 	active: 'Active',
-	rvs: 'RVs Only',
-	studies: 'Studies',
+	rvs: 'RV',
+	studies: 'Study',
 	archive: 'Archive',
 };
 
 export const GENDER_FILTER_LABEL: Record<GenderFilter, string> = {
-	all: 'Men+Women',
+	all: 'All',
 	men: 'Men',
 	women: 'Women',
 };
@@ -48,9 +50,9 @@ export function nextGenderFilter(current: GenderFilter): GenderFilter {
 export const CAMPAIGN_LIST_ORDER: readonly CampaignListFilter[] = ['all', 'uncovered', 'covered'];
 
 export const CAMPAIGN_LIST_LABEL: Record<CampaignListFilter, string> = {
-	all: 'Campaign',
-	uncovered: 'Campaign uncovered',
-	covered: 'Campaign covered',
+	all: 'All',
+	uncovered: 'Uncovered',
+	covered: 'Covered',
 };
 
 export function sanitizeCampaignListFilter(value: unknown): CampaignListFilter {
@@ -65,12 +67,12 @@ export function nextCampaignListFilter(current: CampaignListFilter): CampaignLis
 /** Glancable snooze cycle. Default shows snoozed and awake cards together. */
 export type SnoozeListFilter = 'all' | 'snoozed' | 'awake';
 
-export const SNOOZE_FILTER_ORDER: readonly SnoozeListFilter[] = ['all', 'snoozed', 'awake'];
+export const SNOOZE_FILTER_ORDER: readonly SnoozeListFilter[] = ['all', 'awake', 'snoozed'];
 
 export const SNOOZE_FILTER_LABEL: Record<SnoozeListFilter, string> = {
-	all: 'Snoozed + not',
-	snoozed: 'Snoozed only',
-	awake: 'Not snoozed',
+	all: 'All',
+	awake: 'Awake',
+	snoozed: 'Snoozed',
 };
 
 export function sanitizeSnoozeListFilter(value: unknown): SnoozeListFilter {
@@ -82,14 +84,74 @@ export function nextSnoozeListFilter(current: SnoozeListFilter): SnoozeListFilte
 	return SNOOZE_FILTER_ORDER[(index + 1) % SNOOZE_FILTER_ORDER.length] ?? 'all';
 }
 
-/** True when Campaign, Active, Men+Women, or Snooze is not the default list. */
+/** The four filters as they are now. */
+export interface FilterValues {
+	status: ReturnScope;
+	campaign: CampaignListFilter;
+	snooze: SnoozeListFilter;
+	gender: GenderFilter;
+}
+
+export type FilterId = keyof FilterValues;
+
+/** Tray order. The name and its icon are on the button until its filter is changed, so that icon is never one of the values' own. Campaign is last: it often has nothing to do. */
+export const FILTERS: readonly { id: FilterId; name: string; icon: string }[] = [
+	{ id: 'status', name: 'Status', icon: 'layers' },
+	{ id: 'snooze', name: 'Snooze', icon: 'alarm-clock' },
+	{ id: 'gender', name: 'Gender', icon: 'user' },
+	{ id: 'campaign', name: 'Campaign', icon: 'flag' },
+];
+
+/** The icons cards, notes, and buttons already use for these. A default shows its category's own. */
+const FILTER_VALUE_ICONS: {
+	status: Partial<Record<ReturnScope, string>>;
+	campaign: Partial<Record<CampaignListFilter, string>>;
+	snooze: Partial<Record<SnoozeListFilter, string>>;
+	gender: Partial<Record<GenderFilter, string>>;
+} = {
+	status: { rvs: 'user-round-check', studies: 'book-user', archive: 'archive' },
+	campaign: { uncovered: 'book-alert', covered: 'book-check' },
+	snooze: { awake: 'sun', snoozed: 'moon' },
+	gender: { men: RESTROOM_MAN, women: RESTROOM_WOMAN },
+};
+
+export function filterIcon(id: FilterId, values: FilterValues): string {
+	const icons: Partial<Record<string, string>> = FILTER_VALUE_ICONS[id];
+	return icons[values[id]] ?? FILTERS.find((filter) => filter.id === id)?.icon ?? '';
+}
+
+/** The value in one word, also for a default. */
+export function filterValue(id: FilterId, values: FilterValues): string {
+	if (id === 'status') return RETURN_SCOPE_LABEL[values.status];
+	if (id === 'campaign') return CAMPAIGN_LIST_LABEL[values.campaign];
+	if (id === 'snooze') return SNOOZE_FILTER_LABEL[values.snooze];
+	return GENDER_FILTER_LABEL[values.gender];
+}
+
+export function filterChanged(id: FilterId, values: FilterValues): boolean {
+	return values[id] !== (id === 'status' ? 'active' : 'all');
+}
+
+/**
+ * What the dock's Filter button says: the first changed filter in tray order,
+ * and how many more are changed. Read aloud, "+1" is "and 1 more".
+ */
+export function filterEcho(values: FilterValues): { label: string; spoken: string } | null {
+	const [first, ...more] = FILTERS.filter((filter) => filterChanged(filter.id, values));
+	if (!first) return null;
+	const value = filterValue(first.id, values);
+	if (more.length === 0) return { label: value, spoken: value };
+	return { label: `${value} +${more.length}`, spoken: `${value} and ${more.length} more` };
+}
+
+/** True when Status, Campaign, Snooze, or Gender is not the default list. */
 export function filtersDifferFromDefault(
 	scope: ReturnScope,
 	gender: GenderFilter,
 	campaign: CampaignListFilter,
 	snooze: SnoozeListFilter = 'all',
 ): boolean {
-	return scope !== 'active' || gender !== 'all' || campaign !== 'all' || snooze !== 'all';
+	return filterEcho({ status: scope, campaign, snooze, gender }) !== null;
 }
 
 export function sanitizeStatus(value: unknown): RvStatus | null {
@@ -165,7 +227,7 @@ export function matchesReturnScope(scope: ReturnScope, status: unknown, priority
 	return resolved === 'Active' || resolved === 'Study';
 }
 
-/** A note with no gender stays in Men+Women only. */
+/** A note with no gender shows only while Gender is not set. */
 export function matchesGenderFilter(filter: GenderFilter, gender: unknown): boolean {
 	if (filter === 'all') return true;
 	const named = sanitizeGender(gender);

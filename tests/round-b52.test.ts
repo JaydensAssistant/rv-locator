@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { describe, it } from 'node:test';
-import { fitHubCoverHeader, handoffCoverLanding, holdLeafForHubPaint, releaseHubSwapCover } from '../src/hub-cover';
 import { hubLandingReady, landingScrollFor } from '../src/hub-layout';
 
 const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>');
@@ -51,7 +50,6 @@ function actionLabels(header: HTMLElement): string[] {
 
 const css = readFileSync('styles.css', 'utf8');
 const glance = readFileSync('src/glancable-view.ts', 'utf8');
-const coverSource = readFileSync('src/hub-cover.ts', 'utf8');
 
 interface Rect {
 	top: number;
@@ -129,106 +127,11 @@ describe('RV-B52 hub landing', () => {
 		assert.equal(top, 0);
 	});
 
-	it('hands the cover scroll to the live card and leaves a direct open at the top', () => {
-		const doc = window.document;
-		const viewTop = 48;
-		const viewHeight = 700;
-		const coverList = mountList('cover', viewTop, viewHeight, 1200, cards);
-		const liveList = mountList('live', viewTop, viewHeight, 1200, cards);
-		coverList.scroll.scrollTop = 228;
-		const cover = doc.createElement('div');
-		cover.className = 'rv-hub-swap-cover';
-		cover.append(coverList.scroll);
-		const leaf = doc.createElement('div');
-		leaf.className = 'workspace-leaf';
-		leaf.append(cover, liveList.scroll);
-		doc.body.append(leaf);
-		const mid = coverList.nodes[1]!;
-		mid.classList.add('rv-card-land');
-		mid.dataset.rvLandAt = String(Date.now() - 200);
-		const before = mid.getBoundingClientRect().top;
-		let landed = '';
-		assert.equal(handoffCoverLanding(doc, (path) => { landed = path; }), true);
-		assert.equal(landed, 'People/Mid.md');
-		assert.ok(Math.abs(liveList.nodes[1]!.getBoundingClientRect().top - before) <= 2);
-		assert.equal(liveList.nodes[1]!.classList.contains('rv-card-land'), true);
-		assert.equal(liveList.scroll.scrollTop > 0, true);
-
-		liveList.scroll.scrollTop = 0;
-		mid.classList.remove('rv-card-land');
-		assert.equal(handoffCoverLanding(doc), false);
-		assert.equal(liveList.scroll.scrollTop, 0);
-		leaf.remove();
-	});
-
-	it('applies the landing before the cover drops and only consumes a laid-out card', () => {
-		const stop = coverSource.slice(coverSource.indexOf('const stop ='), coverSource.indexOf('const observer'));
-		const hand = stop.indexOf('handoffCoverLanding');
-		const drop = stop.indexOf('releaseHubSwapCover');
-		assert.ok(hand >= 0 && hand < drop);
+	it('only consumes a laid-out card', () => {
 		const land = glance.slice(glance.indexOf('private landArrival'), glance.indexOf('protected paint'));
 		const early = land.indexOf('clientHeight <= 1');
-		const take = land.indexOf('if (!cover) this.plugin.takeHubArrival()');
+		const take = land.indexOf('this.plugin.takeHubArrival()');
 		assert.ok(early >= 0 && early < take);
-		assert.match(land, /landingScrollExact/);
-		assert.match(css, /\.workspace-leaf > \.rv-hub-swap-cover > \.view-header \{[^}]*position:\s*relative !important/);
-		assert.match(css, /body\.is-phone \.workspace-leaf > \.rv-hub-swap-cover > \.view-header::after/);
-		assert.match(css, /animation-delay:\s*var\(--rv-land-delay, 0ms\)/);
-		assert.match(css, /\.view-header-title-parent/);
-		assert.match(css, /aria-label\*="bookmark" i/);
-		assert.match(coverSource, /fitHubCoverHeader\(header\)/);
-		assert.match(css, /\.theme-dark \.rv-locator-card\.rv-card-land \{[^}]*rgba\(255, 255, 255, 0\.09\)/);
-		assert.match(css, /\.theme-light \.rv-locator-card\.rv-card-land \{[^}]*rgba\(0, 0, 0, 0\.07\)/);
-	});
-
-	it('paints the hub header on the cover for a subfolder note and a root note', () => {
-		const doc = window.document;
-		const folder = noteHeader(doc, 'People', 'Dale Red');
-		fitHubCoverHeader(folder);
-		assert.equal(folder.textContent?.includes('People'), false);
-		assert.deepEqual(actionLabels(folder), ['Edit', 'More options']);
-		assert.match(folder.querySelector('.view-header-title')?.textContent ?? '', /Dale Red/);
-
-		const root = noteHeader(doc, '', 'Root Note');
-		fitHubCoverHeader(root);
-		assert.equal(root.querySelector('.view-header-title-parent'), null);
-		assert.equal(root.textContent?.includes('Bookmark'), false);
-		assert.deepEqual(actionLabels(root), ['Edit', 'More options']);
-
-		doc.body.classList.add('is-phone');
-		window.requestAnimationFrame = () => 0;
-		const leaf = doc.createElement('div');
-		leaf.className = 'workspace-leaf mod-active';
-		const note = doc.createElement('div');
-		note.className = 'markdown-preview-view';
-		note.textContent = 'A note in a folder';
-		leaf.append(noteHeader(doc, 'People', 'Dale Red'), note);
-		leaf.getBoundingClientRect = () => ({
-			width: 392, height: 806, top: 0, left: 0, right: 392, bottom: 806, x: 0, y: 0, toJSON() { return {}; },
-		}) as DOMRect;
-		doc.body.append(leaf);
-		try {
-			holdLeafForHubPaint(leaf, {
-				title: 'Return Visits Hub',
-				mount(host) {
-					const card = doc.createElement('div');
-					card.className = 'rv-locator-card';
-					const bar = doc.createElement('div');
-					bar.className = 'rv-locator-toolbar-actions';
-					bar.append(doc.createElement('button'));
-					host.append(card, bar);
-				},
-			});
-			const cover = leaf.querySelector(':scope > .rv-hub-swap-cover .view-header');
-			assert.ok(cover instanceof window.HTMLElement);
-			assert.equal(cover.textContent?.includes('People'), false);
-			assert.equal(cover.textContent?.includes('Bookmark'), false);
-			assert.deepEqual(actionLabels(cover), ['Edit', 'More options']);
-			assert.match(cover.textContent ?? '', /Return Visits Hub/);
-		} finally {
-			releaseHubSwapCover(doc);
-			leaf.remove();
-			doc.body.classList.remove('is-phone', 'rv-hub-swapping', 'rv-hide-mobile-nav');
-		}
+		assert.doesNotMatch(css, /rv-card-land|rv-land-fade/, 'the card a return lands on does not flash');
 	});
 });

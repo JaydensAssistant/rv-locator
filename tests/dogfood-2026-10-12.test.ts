@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { buildMapPins, groupPinStacks, pinUrgencyZ } from '../src/map-pins';
 import { SNOOZE_SLATE, snoozeCardCaption } from '../src/snooze';
 import { mountStudyPanel } from '../src/study-panel';
-import { DEFAULT_SETTINGS } from '../src/types';
+import { DEFAULT_SETTINGS, FRESH_VISIT_DAYS } from '../src/types';
 import type { App } from 'obsidian';
 import { clearVisitNoteCaches, mountVisitNotesInSection, rawVisitNoteKey } from '../src/visit-notes-field';
 import { bindVisitNoteFlush } from '../src/visit-notes-store';
@@ -70,7 +70,7 @@ describe('2026-10-12 dogfood round 2', () => {
 				media: '',
 				lessons: [],
 			},
-		}], DEFAULT_SETTINGS.idealityFloorDays, DEFAULT_SETTINGS.urgencyThresholdDays, ['#1f8a4c', '#d6a100', '#e06a00', '#d63c3c'], 'urgency');
+		}], FRESH_VISIT_DAYS, DEFAULT_SETTINGS.urgencyThresholdDays, ['#1f8a4c', '#d6a100', '#e06a00', '#d63c3c'], 'urgency');
 		assert.ok(pin);
 		assert.equal(pin.snoozed, true);
 		assert.equal(pin.stateIcon, 'moon');
@@ -89,7 +89,7 @@ describe('2026-10-12 dogfood round 2', () => {
 		assert.match(css, /\.rv-sort-close \{[^}]*flex:\s*0 0 40px !important/);
 		assert.match(css, /\.rv-locator-sortbar:has\(> \.rv-sort-close\) \.rv-locator-sort-preset \{[^}]*height:\s*40px !important/);
 		assert.match(css, /body\.rv-hide-backlinks \.status-bar \{\s*display:\s*none/);
-		assert.match(css, /\.theme-dark \.rv-map-tile-back/);
+		assert.match(css, /\.theme-dark \.rv-map-ground/);
 		assert.match(css, /\.workspace-leaf-content\.is-note-map > \.rv-note-map \.rv-map-pins \{[^}]*position:\s*absolute/);
 		assert.match(css, /--rv-note-map/);
 		assert.match(css, /\.rv-hub-map-handle::before \{[^}]*height:\s*40px/);
@@ -104,7 +104,7 @@ describe('2026-10-12 dogfood round 2', () => {
 		assert.doesNotMatch(paint, /\.rv-label-text/);
 		assert.doesNotMatch(paint, /\.rv-hub-chip/);
 		assert.doesNotMatch(paint, /\.rv-address-link/);
-		assert.doesNotMatch(paint, /\.mb-button-inner/);
+		assert.doesNotMatch(paint, /\.rv-visit-btn-face/);
 		assert.match(css, /\.rv-dashboard \.rv-label-icon \{\s*color: var\(--rv-urgency-accent/);
 		assert.match(css, /\.rv-dashboard \.rv-fit-stem \{\s*color: var\(--text-normal\) !important/);
 		assert.match(css, /a\.rv-map-button::after/);
@@ -325,7 +325,7 @@ describe('2026-10-12 dogfood round 2', () => {
 
 	it('joins the empty note header, centers the hub, and fits the narrow controls', () => {
 		assert.match(css, /body\.rv-hide-note-status \.status-bar \{\s*display:\s*none/);
-		assert.match(css, /\.cm-line\.rv-mb-hidden \{[^}]*display:\s*none/);
+		assert.match(css, /\.cm-line\.rv-lp-fence-hidden,[^{]*\{[^}]*display:\s*none/);
 		assert.match(css, /\.rv-dashboard p\.rv-hub-owned \.rv-hub-chip \{[^}]*justify-content:\s*flex-start/);
 		assert.doesNotMatch(css, /\.rv-item-strip\.is-ghost \{[^}]*display:\s*none/);
 		assert.match(css, /\.rv-item-strip\.is-ghost \{[^}]*display:\s*flex !important/);

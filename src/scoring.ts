@@ -6,29 +6,11 @@ import { defaultUrgencyColors } from './urgency-palette';
  * Under 3 days the ratio is multiplied by (days / 3) squared, so a high priority
  * stays well below 1 around 2 days. At day 3 the ramp is 1 and the score is the raw ratio.
  * There is no other urgency floor. The value keeps growing past 1.
- *
- * Ideality planner (the upcoming-slot ranking view, its toggle, and its command)
- * was removed in 1.2.6. It may return later. Ideality as a score stays.
  */
 export const URGENCY_RAMP_DAYS = 3;
 
 /** Squares the under-3-day fade so priority 5 is not near urgency 1 by about 2 days. */
 export const URGENCY_RAMP_POWER = 2;
-
-/** Chosen so P5 at 4 days at the territory span, and P1 at 6 weeks at 1 mile, both land near 1. */
-export const IDEALITY_ALPHA = 0.555;
-
-/** Same-point distance stays finite. About 80 meters. */
-const MIN_IDEALITY_MILES = 0.05;
-
-/**
- * Strong homes may raise ideality a little. The cap stays modest so a lower-urgency RV
- * does not leapfrog someone much more overdue just by being home.
- */
-export const LIKELIHOOD_HOME_CAP = 1.25;
-
-/** Strong empties pull down harder than homes bump up. */
-export const LIKELIHOOD_EMPTY_FLOOR = 0.45;
 
 export function urgencyScore(days: number | null, priority: number | null, thresholds: PriorityDays): number | null {
 	if (days == null || !Number.isFinite(days) || days < 0) return null;
@@ -194,64 +176,11 @@ export function urgencyAccentColor(
 	return colors[band] ?? 'var(--text-faint)';
 }
 
-export function distanceWeight(miles: number, territorySpan: number, alpha = IDEALITY_ALPHA): number | null {
-	if (!Number.isFinite(miles) || miles < 0) return null;
-	if (!Number.isFinite(territorySpan) || territorySpan <= 0) return null;
-	if (!Number.isFinite(alpha)) return null;
-	const safe = Math.max(miles, MIN_IDEALITY_MILES);
-	return (territorySpan / safe) ** alpha;
-}
-
-/**
- * Ideality is urgency times a distance weight. Inside a priority's floor window the score fades
- * toward 0 (day 0) instead of dropping off a cliff. `holdDistance` forces the weight to 1.
- */
-export function idealityScore(args: {
-	days: number | null;
-	priority: number | null;
-	miles: number | null;
-	thresholds: PriorityDays;
-	floors: PriorityDays;
-	territorySpan: number;
-	holdDistance?: boolean;
-}): number | null {
-	const urgency = urgencyScore(args.days, args.priority, args.thresholds);
-	if (urgency == null || args.days == null || !isPriorityBand(args.priority)) return null;
-	let weight = 1;
-	if (!args.holdDistance) {
-		if (args.miles == null) return null;
-		const weighted = distanceWeight(args.miles, args.territorySpan);
-		if (weighted == null) return null;
-		weight = weighted;
-	}
-	let score = urgency * weight;
-	if (insidePriorityFloor(args.days, args.priority, args.floors)) {
-		const floor = args.floors[args.priority];
-		score *= args.days / floor;
-	}
-	return score;
-}
-
-/** The ideality cliff. Inside this window a day is still "fresh" for that priority. */
+/** Inside this window a visit is still fresh for that priority. Its map pin shows an hourglass. */
 export function insidePriorityFloor(days: number, priority: number | null, floors: PriorityDays): boolean {
 	if (!isPriorityBand(priority)) return false;
 	const floor = floors[priority];
 	return Number.isFinite(floor) && floor > 0 && days < floor;
-}
-
-/**
- * Maps the Laplace rate onto a multiplier around 1.
- * No visits, and a thin sample, stay near 1. A real 50% rate stays 1.
- * Full-confidence homes approach {@link LIKELIHOOD_HOME_CAP}. Full-confidence empties approach {@link LIKELIHOOD_EMPTY_FLOOR}.
- */
-export function likelihoodMultiplier(homes: number, trials: number): number {
-	const n = Math.max(0, trials);
-	const h = Math.min(Math.max(0, homes), n);
-	const rate = (h + 1) / (n + 2);
-	const confidence = n / (n + 3);
-	const delta = rate - 0.5;
-	if (delta >= 0) return 1 + delta * 2 * (LIKELIHOOD_HOME_CAP - 1) * confidence;
-	return 1 + delta * 2 * (1 - LIKELIHOOD_EMPTY_FLOOR) * confidence;
 }
 
 export function isPriorityBand(priority: number | null): priority is PriorityBand {

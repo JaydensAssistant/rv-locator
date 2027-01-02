@@ -127,20 +127,17 @@ describe('RV-B53 snoozed cards on Urgency', () => {
 		};
 		const settings = {
 			urgencyThresholdDays: thresholds,
-			idealityFloorDays: thresholds,
-			territorySpanMiles: 10,
-			homeLikelihoodEnabled: false,
 		} as RVLocatorSettings;
-		const scored = annotateRowScores(row, null, settings, null, now, until);
+		const scored = annotateRowScores(row, settings, now, until);
 		assert.equal(scored.urgencySnoozed, true);
 		assert.equal(scored.urgencySnoozeEnd, until.getTime());
 		assert.deepEqual(scored.sortKeys[URGENCY_COLUMN_ID], { kind: 'number', value: 0 });
 		assert.equal(displayedUrgency(0, 5, settings, until, now), 0);
 		const facts = [
-			{ name: 'Alpha', lat: 0, lon: 0, priority: 5, days: 0, attemptedDays: null, metDays: null, city: '', ideality: null, snoozed: true, snoozeEndMs: 5_000 },
-			{ name: 'Mike', lat: 0, lon: 0, priority: 5, days: 0, attemptedDays: null, metDays: null, city: '', ideality: null },
-			{ name: 'Zulu', lat: 0, lon: 0, priority: 5, days: 0, attemptedDays: null, metDays: null, city: '', ideality: null },
-			{ name: 'Beta', lat: 0, lon: 0, priority: 5, days: 40, attemptedDays: null, metDays: null, city: '', ideality: null, snoozed: true, snoozeEndMs: 1_000 },
+			{ name: 'Alpha', lat: 0, lon: 0, priority: 5, days: 0, attemptedDays: null, metDays: null, city: '', snoozed: true, snoozeEndMs: 5_000 },
+			{ name: 'Mike', lat: 0, lon: 0, priority: 5, days: 0, attemptedDays: null, metDays: null, city: '' },
+			{ name: 'Zulu', lat: 0, lon: 0, priority: 5, days: 0, attemptedDays: null, metDays: null, city: '' },
+			{ name: 'Beta', lat: 0, lon: 0, priority: 5, days: 40, attemptedDays: null, metDays: null, city: '', snoozed: true, snoozeEndMs: 1_000 },
 		];
 		for (const direction of ['DESC', 'ASC'] as const) {
 			const mapOrder = orderByHubSort(facts, { property: URGENCY_COLUMN_ID, direction }, null, thresholds).map((item) => item.name);
@@ -241,10 +238,9 @@ describe('RV-B54 the map stays on screen', () => {
 		assert.match(keep, /this\.paintEarthStates\(\)/);
 		const hook = main.slice(main.indexOf('proto.openFile = function'), main.indexOf('proto.setViewState = function'));
 		assert.match(hook, /retainMapForHub/);
-		assert.ok(hook.indexOf('holdLeafForHubPaint') < hook.indexOf('openFile.call'));
+		assert.ok(hook.indexOf('retainMapForHub') < hook.indexOf('openFile.call'));
 		const link = main.slice(main.indexOf('private openHubLink'), main.indexOf('private coversHubOpen'));
 		assert.match(link, /this\.retainMapForHub\(\)/);
-		assert.match(link, /holdLeafForHubPaint/);
 		assert.doesNotMatch(link, /setTimeout\(\(\) => \{ this\.hubLinkOpen = false/);
 		const opened = main.slice(main.indexOf('private onNoteOpened'), main.indexOf('private scheduleReadingDecorate'));
 		const branch = opened.slice(opened.indexOf('this.noteMapOpen && file && file.path !== this.mapFocusPath'));
@@ -254,11 +250,6 @@ describe('RV-B54 the map stays on screen', () => {
 		assert.doesNotMatch(source('src/glancable-view.ts'), /relayMap\(/);
 		assert.doesNotMatch(main, /relayMap\(/);
 		assert.match(main, /ensureMapShell\(/);
-		assert.match(main, /handHubMapToLive/);
-		assert.match(source('src/hub-cover.ts'), /beforeRelease\?\.\(\)/);
-		const stop = source('src/hub-cover.ts');
-		const release = stop.slice(stop.indexOf('const stop ='), stop.indexOf('const observer'));
-		assert.ok(release.indexOf('handoffCoverLanding') < release.indexOf('beforeRelease'));
 		assert.match(source('src/glancable-view.ts'), /rv-map-spacer/);
 		const css = source('styles.css');
 		assert.match(css, /\.rv-map-park > \.rv-hub-map,\s*\n\.rv-map-park > \.rv-note-map \{[^}]*display:\s*flex !important/);
@@ -313,15 +304,14 @@ describe('RV-B54 the map stays on screen', () => {
 		assert.match(carry, /isRvDashboardNote/);
 		assert.match(carry, /this\.parkOpenMap\(\)/);
 		assert.match(carry, /this\.settleNoteMap\(file\.path, 0\)/);
-		assert.match(carry, /this\.hubMapOpen = false/);
-		assert.match(carry, /this\.noteMapOpen = false/);
+		assert.match(carry, /this\.forgetMap\(\);/);
 		assert.match(carry, /this\.applyLayoutClasses\(\)/);
 		assert.match(carry, /this\.syncNoteMap\(\)/);
 		assert.match(source('src/glancable-view.ts'), /hostIsHidden\(this\.root\)/);
 		assert.match(source('src/map-view.ts'), /stagePaintBox\(stage\.clientWidth, stage\.clientHeight/);
 	});
 
-	it('locks the handed map to the cover height before the cover leaves', () => {
+	it('keeps one map and its height when the hub takes it from a note', () => {
 		const dom = new JSDOM('<!doctype html><body class="is-phone theme-dark"></body>');
 		const doc = dom.window.document;
 		globalThis.HTMLElement = dom.window.HTMLElement;
@@ -349,7 +339,7 @@ describe('RV-B54 the map stays on screen', () => {
 		assert.equal(liveStage.contains(stage), false);
 		assert.equal(doc.querySelectorAll('.rv-map-stage').length, 1);
 		const main = source('src/main.ts');
-		const hand = main.slice(main.indexOf('private handHubMapToLive'), main.indexOf('private noteDirectHubOpen'));
+		const hand = main.slice(main.indexOf('private settleParkedHubMap'), main.indexOf('private noteDirectHubOpen'));
 		assert.doesNotMatch(hand, /relayMap\(/);
 		assert.match(hand, /invalidateSize\(\)/);
 		assert.doesNotMatch(source('src/main.ts'), /holdMapHeight\(/);
@@ -357,7 +347,7 @@ describe('RV-B54 the map stays on screen', () => {
 		const hook = main.slice(main.indexOf('proto.openFile = function'), main.indexOf('proto.setViewState = function'));
 		assert.match(hook, /noteDirectHubOpen\(\)/);
 		assert.match(hook, /pinDirectHubScroll\(\)/);
-		const link = main.slice(main.indexOf('private openHubLink'), main.indexOf('private openHubLink') + 900);
+		const link = main.slice(main.indexOf('private openHubLink'), main.indexOf('quiesceHubWork(): void'));
 		assert.match(link, /this\.hubLinkOpen = true/);
 		assert.match(source('src/glancable-view.ts'), /hubOpensAtTop\(\)/);
 	});
@@ -437,7 +427,7 @@ describe('RV-B54 the map stays on screen', () => {
 		assert.match(history, /landHistoryHubMap\(this\)/);
 		const opened = main.slice(main.indexOf('private onNoteOpened'), main.indexOf('private scheduleReadingDecorate'));
 		assert.match(opened, /this\.settleParkedHubMap\(0\)/);
-		const hand = main.slice(main.indexOf('private handHubMapToLive'), main.indexOf('private landHistoryHubMap'));
+		const hand = main.slice(main.indexOf('private settleParkedHubMap'), main.indexOf('private noteDirectHubOpen'));
 		assert.match(hand, /invalidateSize\(\)/);
 		assert.match(source('src/glancable-view.ts'), /ensureMapSpacer/);
 		const dom = new JSDOM('<!doctype html><body></body>');

@@ -29,17 +29,16 @@ import {
 import { formatLessonLine, partwayCopy } from '../src/lesson-stops';
 import { formatGlanceableCounter } from '../src/dates';
 import { CARD_BLANK_IGNORE, cardBlankOpensPin, clusterAppearance, mapPressIsClick, MAP_CLICK_SLOP_PX, orderByHubSort, pinStackZ, popupClearOfChrome, pinStateIcon, rankPinsFromRenderedList, zoomToRevealPin, type MapPin } from '../src/map-pins';
-import { SORT_PRESETS, visibleSortPresets } from '../src/active-layout';
+import { SORT_PRESETS } from '../src/active-layout';
 import { controlButtonWidth, equalPillWidth, glanceBarHeight, glancePillContentPx, glancePillsThatFit, horizontalScrollDelta, sortLabelFontPx, sortPillSize } from '../src/sort-pills';
 import { sideMapMinPx, stackedEmbedCap, stackedStageSplit } from '../src/hub-layout';
 import { filtersDifferFromDefault } from '../src/status';
 import { openDesktopDatePicker } from '../src/modal-chrome';
-import { defaultSortChips } from '../src/types';
 import { interpolatePalette, shadeHeats } from '../src/map-shade';
 import { insidePriorityFloor } from '../src/scoring';
 import { glanceRecordFromNote, matchesGlanceQuery, parseGlanceQuery, type GlanceRecord } from '../src/glance-search';
 import { visitButtonLightness } from '../src/visit-buttons';
-import { DEFAULT_IDEALITY_FLOOR_DAYS, compactModeFrom, mergeSettings } from '../src/types';
+import { FRESH_VISIT_DAYS, compactModeFrom, mergeSettings } from '../src/types';
 import { newestLessonEnd, shareFromLine, visitExtraMarkup } from '../src/visit-share';
 
 /** Counts ids, classes (including those inside :not/:is), and elements. Enough to compare these selectors. */
@@ -238,29 +237,25 @@ describe('glanceable counters and floors', () => {
 		assert.equal(formatGlanceableCounter(365), '365d');
 	});
 
-	it('uses the recency floors as the ideality cliff', () => {
-		assert.deepEqual(DEFAULT_IDEALITY_FLOOR_DAYS, { 1: 63, 2: 21, 3: 7, 4: 5, 5: 3 });
-		assert.equal(insidePriorityFloor(2, 5, DEFAULT_IDEALITY_FLOOR_DAYS), true);
-		assert.equal(insidePriorityFloor(3, 5, DEFAULT_IDEALITY_FLOOR_DAYS), false);
-		assert.equal(insidePriorityFloor(62, 1, DEFAULT_IDEALITY_FLOOR_DAYS), true);
-		assert.equal(insidePriorityFloor(63, 1, DEFAULT_IDEALITY_FLOOR_DAYS), false);
+	it('uses the recency floors for the hourglass pin', () => {
+		assert.deepEqual(FRESH_VISIT_DAYS, { 1: 63, 2: 21, 3: 7, 4: 5, 5: 3 });
+		assert.equal(insidePriorityFloor(2, 5, FRESH_VISIT_DAYS), true);
+		assert.equal(insidePriorityFloor(3, 5, FRESH_VISIT_DAYS), false);
+		assert.equal(insidePriorityFloor(62, 1, FRESH_VISIT_DAYS), true);
+		assert.equal(insidePriorityFloor(63, 1, FRESH_VISIT_DAYS), false);
 	});
 
 	it('treats a missing compact key as on and an explicit off as off', () => {
 		assert.equal(compactModeFrom({}), true);
 		assert.equal(mergeSettings({}).compactMode, true);
 		assert.equal(mergeSettings({}).leftAlignSuggestionBullets, true);
-		assert.equal(mergeSettings({}).glancableIconScale, 1.2);
 		assert.equal(mergeSettings({}).splitCityLine, false);
 		assert.equal(mergeSettings({}).showStudyLiterature, false);
 		assert.equal(mergeSettings({}).centerVisitNotes, true);
-		assert.equal(mergeSettings({ centerVisitNotes: false }).centerVisitNotes, false);
+		assert.equal(mergeSettings({ centerVisitNotes: false }).centerVisitNotes, true);
 		assert.equal(mergeSettings({}).studyRatio, 'lessons-studies');
-		assert.equal(mergeSettings({ studyShowSpoke: true }).studyShowSpoke, true);
+		assert.equal(mergeSettings({ studyShowSpoke: true }).studyShowSpoke, false);
 		assert.equal(mergeSettings({}).studyShowAttempted, false);
-		assert.equal(mergeSettings({}).mapShade, 'urgency');
-		assert.equal(mergeSettings({ mapShade: 'city' }).mapShade, 'city');
-		assert.equal(mergeSettings({ mapShade: 'distance' as 'urgency' }).mapShade, 'urgency');
 		assert.equal(compactModeFrom({ compactMode: false }), false);
 		assert.equal(compactModeFrom({ compactCardDates: false }), false);
 	});
@@ -308,13 +303,11 @@ describe('map pin state and shade', () => {
 
 	it('shades every sort except nearness inside the palette', () => {
 		const rows = [
-			{ priority: 1, spokeDays: 1, attemptedDays: 2, metDays: 9, city: 'Austin', ideality: 0.2 },
-			{ priority: 5, spokeDays: 40, attemptedDays: 3, metDays: 1, city: 'Zion', ideality: 0.9 },
+			{ priority: 1, spokeDays: 1, attemptedDays: 2, metDays: 9 },
+			{ priority: 5, spokeDays: 40, attemptedDays: 3, metDays: 1 },
 		];
 		assert.deepEqual(shadeHeats('urgency', rows), [0, 0]);
 		assert.deepEqual(shadeHeats('priority', rows), [0, 1]);
-		assert.equal(shadeHeats('city', rows)[0], 0);
-		assert.equal(shadeHeats('city', rows)[1], 1);
 		assert.equal(interpolatePalette(0, ['#000000', '#ffffff']), '#000000');
 		assert.equal(interpolatePalette(1, ['#000000', '#ffffff']), '#ffffff');
 		assert.equal(equalPillWidth([12, 40, 18]), 40);
@@ -350,11 +343,11 @@ describe('in-note urgency chrome', () => {
 		const css = readFileSync(path.join(process.cwd(), 'styles.css'), 'utf8');
 		assert.equal(/nth-child\(n\)[^{]*\{[^}]*--rv-visit-btn-bg:\s*var\(--rv-urgency-accent/.test(css), false);
 		for (const child of [1, 2, 3, 4, 5]) {
-			const block = css.match(new RegExp(String.raw`\.rv-dashboard \.mb-button-group\.mb-button-group > span\.mb-button\.rv-visit-btn:nth-child\(${child}\) > button\.mb-button-inner \{([^}]*)\}`))?.[1] ?? '';
+			const block = css.match(new RegExp(String.raw`\.rv-dashboard \.rv-visit-btns\.rv-visit-btns > span\.rv-visit-btn\.rv-visit-btn:nth-child\(${child}\) > button\.rv-visit-btn-face \{([^}]*)\}`))?.[1] ?? '';
 			assert.match(block, /oklch\(from var\(--rv-urgency-accent, var\(--interactive-accent\)\) clamp\(0\.\d+, (?:l|calc\(l - 0\.\d+\)), 0\.\d+\) clamp\(0\.05, c, 0\.16\)/);
 		}
-		assert.match(css, /\.rv-dashboard \.mb-button-group\.mb-button-group > span\.mb-button\.rv-visit-btn:nth-child\(1\) > button\.mb-button-inner \{[^}]*clamp\(0\.46, l, 0\.80\)/);
-		assert.match(css, /\.rv-visit-btn > button\.mb-button-inner svg \{\s*color: #fff;/);
+		assert.match(css, /\.rv-dashboard \.rv-visit-btns\.rv-visit-btns > span\.rv-visit-btn\.rv-visit-btn:nth-child\(1\) > button\.rv-visit-btn-face \{[^}]*clamp\(0\.46, l, 0\.80\)/);
+		assert.match(css, /\.rv-visit-btn > button\.rv-visit-btn-face svg \{\s*color: #fff;/);
 		assert.match(css, /\.rv-dashboard textarea \{[^}]*font-family: var\(--font-interface/);
 		assert.match(css, /\.rv-locator-sort-preset \{[^}]*padding: 2px 6px;[^}]*letter-spacing: -0\.02em;/);
 		assert.doesNotMatch(css, /\.rv-sort-label \{[^}]*text-overflow: ellipsis/);
@@ -367,7 +360,7 @@ describe('in-note urgency chrome', () => {
 		assert.doesNotMatch(hubHover, /text-decoration:\s*none/);
 		assert.match(css, /body\.rv-center-visit-notes \.rv-dashboard :is\(h3, h5\)\.rv-visit-stamp > \.rv-stamp-lead \{[^}]*flex-grow:\s*0/);
 		assert.match(css, /body\.rv-center-visit-notes \.rv-dashboard :is\(h3, h5\)\.rv-visit-stamp > \.rv-stamp-ago[^{]*\{[^}]*margin-left:\s*0/);
-		assert.match(css, /\.workspace-leaf-content:not\(\.is-urgency-ready\) :is\([\s\S]*\.mb-button\.rv-visit-btn/);
+		assert.match(css, /\.workspace-leaf-content:not\(\.is-urgency-ready\) :is\([\s\S]*\.rv-visit-btn\.rv-visit-btn/);
 		assert.match(css, /\.rv-map \.rv-map-pins > button\.rv-map-pin \{[^}]*background-color: var\(--background-secondary\);/);
 		assert.match(css, /\.rv-map \.rv-map-pins > button\.rv-map-pin \{[^}]*background: linear-gradient\(color-mix\(in srgb, var\(--pin-color, var\(--interactive-accent\)\) 13%, transparent\), color-mix\(in srgb, var\(--pin-color, var\(--interactive-accent\)\) 13%, transparent\)\), var\(--background-secondary\);/);
 		assert.match(css, /\.rv-map \.rv-map-pins > button\.rv-map-pin \{[^}]*color: var\(--pin-color, var\(--interactive-accent\)\)/);
@@ -424,7 +417,7 @@ describe('in-note urgency chrome', () => {
 		assert.doesNotMatch(map, /paintClusters\(/);
 		assert.match(map, /mapPressIsClick\(/);
 		assert.match(map, /rv-map-fullscreen/);
-		assert.match(map, /arrow-left/);
+		assert.match(map, /on \? 'shrink' : 'expand'/);
 		assert.doesNotMatch(map, /rv-map-back/);
 		assert.doesNotMatch(map, /paintSorts/);
 		const glance = readFileSync(path.join(process.cwd(), 'src/glancable-view.ts'), 'utf8');
@@ -516,12 +509,10 @@ describe('glancable smart search', () => {
 
 	it('stacks phone labels, fills the hub, and keeps the map credit on the map edge', () => {
 		const css = readFileSync(path.join(process.cwd(), 'styles.css'), 'utf8');
-		const snippet = readFileSync(path.join(process.cwd(), 'extras/templater-metabind/rv-dashboard.css'), 'utf8');
 		const glance = readFileSync(path.join(process.cwd(), 'src/glancable-view.ts'), 'utf8');
 		const map = readFileSync(path.join(process.cwd(), 'src/map-view.ts'), 'utf8');
 		const modal = readFileSync(path.join(process.cwd(), 'src/new-rv-modal.ts'), 'utf8');
 		assert.match(css, /grid-template-columns:\s*max-content minmax\(0, 1fr\)/);
-		assert.match(snippet, /grid-template-columns:\s*max-content minmax\(0, 1fr\)/);
 		assert.match(css, /p\.rv-hub-owned > strong[\s\S]*width:\s*max-content/);
 		assert.doesNotMatch(css, /p\.rv-hub-owned > strong,\s*\n[\s\S]{0,240}text-overflow:\s*ellipsis/);
 		assert.match(css, /\.rv-locator-view\.is-map-fullscreen \.rv-hub-map/);
@@ -540,7 +531,7 @@ describe('glancable smart search', () => {
 		assert.match(css, /\.rv-locator-view\.is-side-map \.rv-hub-map \{[^}]*min-height:\s*70vh/);
 		assert.match(css, /font-size:\s*12px/);
 		assert.doesNotMatch(css, /\.rv-locator-sort-pills \.rv-sort-label \{[^}]*text-overflow:\s*ellipsis/);
-		const chips = visibleSortPresets(defaultSortChips()).length;
+		const chips = SORT_PRESETS.length;
 		assert.equal(glancePillContentPx(390, chips) > 42, true);
 		assert.equal(glancePillContentPx(430, chips) > glancePillContentPx(390, chips), true);
 		assert.equal(stackedEmbedCap(844, 110), 734);
@@ -559,7 +550,6 @@ describe('glancable smart search', () => {
 				attemptedDays: 6 - index,
 				metDays: index,
 				city: name,
-				ideality: index / 10,
 			}));
 			const sorted = orderByHubSort(facts, { property: preset.property, direction: preset.defaultDirection }, { lat: 0, lon: 0 }, { 1: 30, 2: 30, 3: 21, 4: 14, 5: 7 });
 			const pins = sorted.map((row) => ({ path: row.name, rank: 0 }));
@@ -603,8 +593,8 @@ describe('glancable smart search', () => {
 		assert.ok(pinStackZ(0) > pinStackZ(3));
 		assert.ok(pinStackZ(4, true) > pinStackZ(0));
 		const ranked = orderByHubSort([
-			{ name: 'Low', lat: 0, lon: 0, priority: 1, days: 1, attemptedDays: 1, metDays: 1, city: 'A', ideality: 0.1 },
-			{ name: 'High', lat: 0, lon: 0, priority: 5, days: 40, attemptedDays: 2, metDays: 2, city: 'B', ideality: 0.9 },
+			{ name: 'Low', lat: 0, lon: 0, priority: 1, days: 1, attemptedDays: 1, metDays: 1, city: 'A' },
+			{ name: 'High', lat: 0, lon: 0, priority: 5, days: 40, attemptedDays: 2, metDays: 2, city: 'B' },
 		], { property: 'note.Priority', direction: 'DESC' }, null, { 1: 30, 2: 30, 3: 21, 4: 14, 5: 7 });
 		assert.equal(ranked[0]?.name, 'High');
 		assert.equal(ranked[1]?.name, 'Low');
@@ -689,7 +679,7 @@ describe('round 1.3.5 callouts, embeds, and modals', () => {
 		assert.match(main, /reopenRenamedNote/);
 		assert.match(main, /preview\.rerender\(true\)/);
 		assert.match(main, /type: 'empty'/);
-		assert.match(main, /\.mb-unloaded/);
+		assert.match(main, /OLD_FIELD_LEFT/);
 		assert.match(main, /holdNoteView/);
 		assert.match(main, /getEphemeralState/);
 		assert.match(main, /keepRenameMode/);
@@ -722,13 +712,14 @@ describe('round 1.3.5 callouts, embeds, and modals', () => {
 	});
 
 	it('marks unknown home counties, enlarges callout titles, and pads the study block', () => {
-		const settings = read('src/settings-tab.ts');
+		const settings = read('src/settings-counties.ts');
 		const css = read('styles.css');
 		const main = read('src/main.ts');
 		const chrome = read('src/note-chrome.ts');
-		assert.match(settings, /rv-county-chip/);
-		assert.match(settings, /is-invalid/);
-		assert.match(css, /\.rv-county-chip\.is-invalid/);
+		assert.doesNotMatch(settings + css, /rv-county-picks/, 'nothing is listed under the field');
+		assert.match(read('src/us-county-index.ts'), /note: 'Not a listed county'/);
+		assert.match(read('src/suggest-sections.ts'), /is-invalid/);
+		assert.match(css, /\.rv-list-row\.is-invalid/);
 		assert.match(css, /font-size: 16px;\s*\n\tline-height: 1\.2/);
 		assert.match(css, /\.rv-locator-modal \.rv-study-optional \{[^}]*border-top: 1px solid var\(--background-modifier-border\)/);
 		assert.match(css, /\.rv-locator-companion-modal \.rv-locator-suggest-actions\.rv-modal-actions \{[^}]*padding-top: 12px/);

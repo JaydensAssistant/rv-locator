@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { describe, it } from 'node:test';
-import { hubFillBoundary, markHubFill, noteSurfaceShown } from '../src/hub-cover';
+import { hubFillBoundary, markHubFill, noteSurfaceShown } from '../src/hub-surface';
 import { fitEndEllipsis, fitTitleRow } from '../src/title-fit';
 import { fillItemStrip } from '../src/visit-controls';
 
@@ -84,13 +84,13 @@ describe('RV-249 packed centered visit chips', () => {
 });
 
 describe('RV-B51 hub open without a black frame', () => {
-	it('stops snapshot layout classes at the cover and marks nothing when the frame is missing', () => {
+	it('stops layout classes at the embed and marks nothing when the frame is missing', () => {
 		const doc = window.document;
 		doc.body.innerHTML = `
 			<div class="workspace" id="workspace">
 				<div class="workspace-leaf" id="leaf">
-					<div class="rv-hub-swap-cover" id="cover">
-						<div class="rv-hub-snapshot-body" id="body"><div id="root"></div></div>
+					<div class="bases-embed" id="cover">
+						<div class="bases-view" id="body"><div id="root"></div></div>
 					</div>
 					<div class="workspace-leaf-content" id="content"></div>
 				</div>

@@ -1,11 +1,7 @@
 /** Card-list sorts that can color the map. Nearness is omitted on purpose. */
-export const MAP_SHADE_MODES = ['urgency', 'ideality', 'priority', 'spoke', 'attempted', 'met', 'city'] as const;
+export const MAP_SHADE_MODES = ['urgency', 'priority', 'spoke', 'attempted', 'met'] as const;
 
 export type MapShadeMode = (typeof MAP_SHADE_MODES)[number];
-
-export function sanitizeMapShade(value: unknown): MapShadeMode {
-	return MAP_SHADE_MODES.includes(value as MapShadeMode) ? value as MapShadeMode : 'urgency';
-}
 
 export interface ShadeRow {
 	priority: number;
@@ -13,13 +9,11 @@ export interface ShadeRow {
 	attemptedDays: number | null;
 	metDays: number | null;
 	city: string;
-	ideality: number | null;
 }
 
 /** 0 is the cool end of the palette, 1 is the hot end. Urgency keeps its own bands. */
 export function shadeHeats(mode: MapShadeMode, rows: readonly ShadeRow[]): number[] {
 	if (mode === 'urgency' || rows.length === 0) return rows.map(() => 0);
-	if (mode === 'city') return cityHeats(rows.map((row) => row.city));
 	const raw = rows.map((row) => shadeRaw(mode, row));
 	const numbers = raw.filter((value): value is number => value != null && Number.isFinite(value));
 	if (numbers.length === 0) return rows.map(() => 0);
@@ -36,18 +30,7 @@ function shadeRaw(mode: MapShadeMode, row: ShadeRow): number | null {
 	if (mode === 'spoke') return row.spokeDays;
 	if (mode === 'attempted') return row.attemptedDays;
 	if (mode === 'met') return row.metDays;
-	if (mode === 'ideality') return row.ideality;
 	return null;
-}
-
-function cityHeats(cities: readonly string[]): number[] {
-	const names = [...new Set(cities.map((city) => city.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-	if (names.length <= 1) return cities.map(() => 0);
-	return cities.map((city) => {
-		const index = names.indexOf(city.trim());
-		if (index < 0) return 0;
-		return index / (names.length - 1);
-	});
 }
 
 /** Walk the urgency palette. `t` 0 is the first color, 1 is the last. */

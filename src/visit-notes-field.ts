@@ -1,4 +1,5 @@
 import { MarkdownRenderChild, type App, type MarkdownPostProcessorContext } from 'obsidian';
+import { TAKEN_CLASS, notesKeyIn, notesKeyOf, notesKeysIn } from './note-marks';
 import { NOTES_MAX_LINES, NOTES_MIN_LINES, fitNotesBox } from './notes-autosize';
 import {
 	applyExternalVisitNotes,
@@ -12,8 +13,6 @@ import {
 	writeVisitNote,
 } from './visit-notes-store';
 
-const RAW_NOTE = /^['"`]?INPUT\[textArea:(sVisit\d+Notes)\]['"`]?$/;
-const INPUT_KEY = /INPUT\[textArea:(sVisit\d+Notes)\]/;
 
 /** The file the open editor is showing. Writes are still stored per path. */
 let activeNotePath = '';
@@ -111,20 +110,12 @@ export function releaseClosedVisitNotes(openPaths: ReadonlySet<string>): void {
 
 /** `sVisitNNotes` keys in the order the note writes them. */
 export function visitNoteKeys(markdown: string): string[] {
-	const keys: string[] = [];
-	const pattern = /INPUT\[textArea:(sVisit\d+Notes)\]/g;
-	let match = pattern.exec(markdown);
-	while (match) {
-		if (match[1]) keys.push(match[1]);
-		match = pattern.exec(markdown);
-	}
-	return keys;
+	return notesKeysIn(markdown);
 }
 
-/** The frontmatter key inside an `INPUT[textArea:…]` declaration. */
+/** The frontmatter key a notes mark names. */
 export function rawVisitNoteKey(text: string): string | null {
-	const match = RAW_NOTE.exec(text.replace(/\s+/g, ' ').trim());
-	return match?.[1] ?? null;
+	return notesKeyOf(text.replace(/\s+/g, ' ').trim());
 }
 
 export function noteValuesFromFrontmatter(frontmatter: Record<string, unknown> | null | undefined): Record<string, string> {
@@ -213,7 +204,8 @@ export function attachVisitNoteArea(area: HTMLTextAreaElement, path: string, key
 		resize.observe(area);
 	}
 	fitArea(area);
-	lastWidth = area.clientWidth;
+	// A box with text was just measured. An empty one is not laid out for this: the observer brings its width.
+	if (area.value !== '') lastWidth = area.clientWidth;
 	return () => {
 		if (area.value !== visitNoteValue(path, key)) writeVisitNote(path, key, area.value, id);
 		flushVisitNotes(path);
@@ -242,7 +234,7 @@ export class VisitNotesField extends MarkdownRenderChild {
 
 	onload(): void {
 		const host = this.containerEl;
-		host.classList.add('mb-none', 'rv-visit-notes-host');
+		host.classList.add(TAKEN_CLASS, 'rv-visit-notes-host');
 		host.dataset.rvNotesKey = this.key;
 		stripInputText(host, this.key);
 		const found = host.querySelector('textarea');
@@ -284,22 +276,21 @@ function declarationHosts(root: HTMLElement): { host: HTMLElement; key: string }
 	};
 	walk(root);
 	for (const node of nodes) {
-		const match = INPUT_KEY.exec(directText(node)) ?? INPUT_KEY.exec((node.textContent ?? '').replace(/\s+/g, ' '));
-		if (!match?.[1]) continue;
+		const key = notesKeyIn(directText(node)) ?? notesKeyIn((node.textContent ?? '').replace(/\s+/g, ' '));
+		if (!key) continue;
 		const deeper = found.some((item) => node.contains(item.host));
 		if (deeper) continue;
 		for (let index = found.length - 1; index >= 0; index -= 1) {
 			const item = found[index];
 			if (item && item.host.contains(node)) found.splice(index, 1);
 		}
-		found.push({ host: node, key: match[1] });
+		found.push({ host: node, key });
 	}
 	return found;
 }
 
-/** Drop the raw `INPUT[textArea:…]` text Obsidian put in the code element. */
+/** Drop the mark's own text, which Obsidian put in the code element. */
 function stripInputText(host: HTMLElement, key: string): void {
-	const needle = `INPUT[textArea:${key}]`;
 	const roots: HTMLElement[] = [host];
 	if (host.tagName !== 'CODE') {
 		host.querySelectorAll('code').forEach((node) => {
@@ -309,14 +300,14 @@ function stripInputText(host: HTMLElement, key: string): void {
 	for (const root of roots) {
 		for (const node of Array.from(root.childNodes)) {
 			if (node.nodeType !== Node.TEXT_NODE) continue;
-			if (!(node.textContent ?? '').includes(needle)) continue;
+			if (notesKeyIn(node.textContent ?? '') !== key) continue;
 			node.remove();
 		}
 	}
 }
 
 /**
- * Mount a field on each INPUT declaration in this section.
+ * Mount a field on each notes mark in this section.
  * Frontmatter comes from the file at `ctx.sourcePath`, never from `ctx.frontmatter`.
  * A section Obsidian reused already has the field, and is left alone.
  */

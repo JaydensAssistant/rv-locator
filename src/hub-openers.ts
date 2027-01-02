@@ -1,4 +1,4 @@
-import { hostIsHidden } from './hub-cover';
+import { hostIsHidden } from './hub-surface';
 
 /** One hub view that can open search or the sort row. */
 export interface HubOpener {
@@ -35,10 +35,9 @@ export function activeLeafElement(workspace: LeafWorkspace | null | undefined, d
 	return isElement(found) ? found : null;
 }
 
-/** Connected, on screen, and inside the active leaf. A cover is not the live hub. */
+/** Connected, on screen, and inside the active leaf. */
 export function hubRootShown(root: HTMLElement, active: HTMLElement | null): boolean {
 	if (!root || root.isConnected === false) return false;
-	if (typeof root.closest === 'function' && root.closest('.rv-hub-swap-cover')) return false;
 	if (hostIsHidden(root)) return false;
 	if (!active) {
 		const leaf = root.closest?.('.workspace-leaf');

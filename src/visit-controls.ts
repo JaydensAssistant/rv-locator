@@ -5,7 +5,8 @@ import { domInstanceOf } from './dom';
 import { attemptLogDateParts, calendarDaysSince, formatGlanceableCounter, stripStampAge, visibleStampText } from './dates';
 import { fitTitleRow, mountFittedTitle, showTitlePopover, watchTitleRow } from './title-fit';
 import { layoutVisitNotes, mountHeadingChevron, type VisitLayoutOptions } from './visit-display';
-import { parseLogBullet, stampDateTime } from './schedule';
+import { logIdentityText, type LogNoteFacts } from './log-identity';
+import { headingNewestIndex, parseLogBullet, stampDateTime } from './schedule';
 
 /** A rendered stamp or Attempt Log line, resolved against the file on click. */
 export interface VisitTarget {
@@ -26,6 +27,8 @@ const MORE_CLASS = 'rv-visit-more';
 const MAP_CLASS = 'rv-map-button';
 const LOG_STAMP_CLASS = 'rv-log-stamp';
 const LOG_DATE_CLASS = 'rv-log-date';
+const LOG_OUTCOME_CLASS = 'rv-log-outcome';
+const LOG_IDENTITY_CLASS = 'rv-log-identity';
 const NOTES_HEADING_CLASS = 'rv-visit-notes-heading';
 const MAP_GLYPH = /^\s*🗺️?\s*$/u;
 
@@ -88,6 +91,47 @@ function wrapLogStamp(item: HTMLElement): void {
 	first.textContent = '';
 }
 
+/** Split one direct text node of the entry and put the middle in a span. */
+function wrapLogText(item: HTMLElement, find: (text: string) => { start: number; length: number } | null, cls: string): HTMLElement | null {
+	for (const node of Array.from(item.childNodes)) {
+		if (node.nodeType !== Node.TEXT_NODE) continue;
+		const text = node.textContent ?? '';
+		const hit = find(text);
+		if (!hit) continue;
+		const doc = item.ownerDocument;
+		const span = doc.createElement('span');
+		span.className = cls;
+		span.textContent = text.slice(hit.start, hit.start + hit.length);
+		const after = text.slice(hit.start + hit.length);
+		node.textContent = text.slice(0, hit.start);
+		item.insertBefore(span, node.nextSibling);
+		if (after) item.insertBefore(doc.createTextNode(after), span.nextSibling);
+		return span;
+	}
+	return null;
+}
+
+/** Only the word takes the color. A companion and a campaign stay plain. */
+function wrapLogOutcome(item: HTMLElement, home: boolean): void {
+	if (item.querySelector(`:scope > .${LOG_OUTCOME_CLASS}`)) return;
+	wrapLogText(item, (text) => {
+		const match = /([—–-]\s+)(success|not[ -]?home|home|miss)(?=\s|$)/i.exec(text);
+		return match ? { start: match.index + (match[1]?.length ?? 0), length: match[2]?.length ?? 0 } : null;
+	}, `${LOG_OUTCOME_CLASS} ${home ? 'is-home' : 'is-miss'}`);
+}
+
+/** The name and address an old entry carries. The file keeps them. */
+function hideLogIdentity(item: HTMLElement, facts: LogNoteFacts | null | undefined): void {
+	if (!facts || item.querySelector(`:scope > .${LOG_IDENTITY_CLASS}`)) return;
+	const identity = logIdentityText(textWithout(item, `.${MORE_CLASS}, .rv-log-covered`), facts);
+	if (!identity) return;
+	const loose = identity.trim().split(/\s+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+	wrapLogText(item, (text) => {
+		const match = new RegExp(`\\s*${loose}`).exec(text);
+		return match ? { start: match.index, length: match[0].length } : null;
+	}, LOG_IDENTITY_CLASS)?.setAttribute('hidden', '');
+}
+
 function directIndicator(heading: HTMLElement): HTMLElement | null {
 	for (const kid of Array.from(heading.children)) {
 		if (domInstanceOf(kid, HTMLElement) && kid.classList.contains('collapse-indicator')) return kid;
@@ -123,6 +167,7 @@ export function decorateVisitControls(
 	sectionLine: () => number | null,
 	open: VisitMenuOpener,
 	coveredFor?: CoveredLookup,
+	facts?: LogNoteFacts | null,
 ): void {
 	const surface = coveredSearchRoot(root);
 	tagVisitNotesHeading(root);
@@ -156,6 +201,8 @@ export function decorateVisitControls(
 			item.dataset.rvWhen = String(bullet.when.getTime());
 			if (bullet.covered) item.dataset.rvCovered = bullet.covered;
 			wrapLogStamp(item);
+			hideLogIdentity(item, facts);
+			wrapLogOutcome(item, bullet.home);
 			renderCoveredMention(item, bullet.covered || item.dataset.rvCovered || '');
 			moreButton(item, 'Visit options', (evt) => {
 				open({ when: bullet.when, home: bullet.home, ordinal, fileLine: null }, evt);
@@ -291,9 +338,23 @@ function companionSearchRoot(heading: HTMLElement): HTMLElement {
 	return heading.ownerDocument.body;
 }
 
+let noteText: (path: string) => string | undefined = () => undefined;
+
+/** Where the text of an open note is. Reading view draws the log after the visits, so the page alone says who was there too late. */
+export function readVisitNamesFrom(read: (path: string) => string | undefined): () => void {
+	noteText = read;
+	return () => { if (noteText === read) noteText = () => undefined; };
+}
+
 /** Companion from this visit's attempt-log line. Another visit's name is not used. */
 function companionNear(heading: HTMLElement, when: Date): string {
 	if (heading.dataset.rvCompanion != null) return heading.dataset.rvCompanion.trim();
+	const text = noteText(heading.closest<HTMLElement>('[data-rv-note-file]')?.dataset.rvNoteFile ?? '');
+	if (text) {
+		const line = headingLine(heading);
+		const named = publisherForVisit(text, when, line >= 0 ? headingNewestIndex(text, when, line) : domNewestIndex(heading, when));
+		if (named) return named;
+	}
 	const root = companionSearchRoot(heading);
 	if (!(root instanceof HTMLElement) || typeof root.querySelectorAll !== 'function') return '';
 	const lines: string[] = [];
@@ -1229,7 +1290,7 @@ export function decorateMapLink(root: HTMLElement, onOpen?: () => void): void {
 
 /** Archive shows Unarchive once the note is inactive. The command does the switch. */
 export function decorateArchiveButton(root: HTMLElement, inactive: boolean): void {
-	root.querySelectorAll('.mb-button.rv-visit-btn button').forEach((node) => {
+	root.querySelectorAll('.rv-visit-btn button').forEach((node) => {
 		if (!domInstanceOf(node, HTMLElement)) return;
 		const label = node.getAttribute('aria-label') ?? '';
 		if (label !== 'Archive' && label !== 'Unarchive') return;
@@ -1242,7 +1303,7 @@ export function decorateArchiveButton(root: HTMLElement, inactive: boolean): voi
 	});
 }
 
-const VISIT_BUTTON = '.mb-button.rv-visit-btn button';
+const VISIT_BUTTON = '.rv-visit-btn button';
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_CLICK_GRACE_MS = 900;
 
@@ -1254,8 +1315,7 @@ function visitButtonAt(target: EventTarget | null): HTMLElement | null {
 
 /**
  * Icon-only visit buttons show their name on desktop hover. Holding one on
- * a touch screen shows the name and does not press it. Meta Bind puts the
- * tooltip in aria-label, which Obsidian does not show on its own.
+ * a touch screen shows the name and does not press it.
  */
 export class VisitButtonLongPress {
 	private timer: number | null = null;

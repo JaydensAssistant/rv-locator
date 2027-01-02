@@ -1,5 +1,6 @@
 import { parseDriveInstant, parseFlexibleDate } from './dates';
 import { readProperty } from './frontmatter';
+import { isControlText } from './note-marks';
 
 /** One return visit, as far as Glancable search needs to see it. */
 export interface GlanceRecord {
@@ -291,7 +292,7 @@ function noteText(frontmatter: Record<string, unknown> | null): string {
 	return parts.join(' ');
 }
 
-/** Body text that is not a heading, callout marker, or Meta Bind field. */
+/** Body text that is not a heading, callout marker, or notes mark. */
 function looseNoteText(body: string): string {
 	return body
 		.split(/\r?\n/)
@@ -300,7 +301,7 @@ function looseNoteText(body: string): string {
 			if (!trimmed) return false;
 			if (/^#{1,6}\s/.test(trimmed)) return false;
 			if (/^>\s*\[!/.test(trimmed)) return false;
-			if (/^`INPUT\[/.test(trimmed)) return false;
+			if (isControlText(trimmed)) return false;
 			if (/^---\s*$/.test(trimmed)) return false;
 			return true;
 		})
@@ -320,7 +321,7 @@ function asDate(value: unknown): Date | null {
 	return null;
 }
 
-/** Hub search sees the name and a few properties. It does not see note text. */
+/** What hub search knows about a visit without its note text. The text is in note-text.ts. */
 export interface HubSearchFields {
 	name: string;
 	gender: string;
@@ -352,6 +353,13 @@ export function matchesHubSearch(fields: HubSearchFields, raw: string): boolean 
 	const terms = raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
 	if (terms.length === 0) return true;
 	return terms.every((term) => hubTermMatches(fields, term));
+}
+
+/** Whether a word asks about a property, or is a piece of a name or a note. */
+export function hubTermKind(term: string): 'property' | 'name' {
+	const word = term.toLowerCase();
+	return word in HUB_GENDER || HUB_STATUS.has(word) || /^\d+s?$/.test(word)
+		|| ['covered', 'uncovered', 'snoozed', 'unsnoozed'].includes(word) ? 'property' : 'name';
 }
 
 function hubTermMatches(fields: HubSearchFields, term: string): boolean {

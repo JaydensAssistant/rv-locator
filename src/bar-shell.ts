@@ -1,5 +1,5 @@
 import { setIcon, type IconName } from 'obsidian';
-import { APP_TABS, leadTab, type BarSurface } from './app-bar';
+import { APP_TABS, FILTER_ICON, leadTab, type BarSurface } from './app-bar';
 
 /** One tab bar, owned by the plugin, outside every view. */
 export const BAR_SHELL_CLASS = 'rv-bar-shell';
@@ -11,11 +11,11 @@ const MIN_BOX = 2;
 export interface BarTabHost {
 	openHub(path: string): void;
 	openSearch(path: string): void;
-	openHubSearch(): void;
 	openCampaign(): void;
 	toggleMap(path: string): void;
 	createNew(): void;
 	openSort(): void;
+	openFilter(): void;
 }
 
 function ownerDoc(node: unknown): Document | null {
@@ -38,6 +38,8 @@ export function createBarShell(container: HTMLElement): HTMLElement {
 	if (found instanceof HTMLElement) return found;
 	const bar = doc.createElement('div');
 	bar.className = BAR_SHELL_CLASS;
+	// A drag along the sorts is never Obsidian's drawer, at either end of them.
+	bar.dataset.ignoreSwipe = 'true';
 	bar.style.minHeight = `${BAR_MIN_PX}px`;
 	const row = doc.createElement('div');
 	row.className = 'rv-bar-row rv-app-bar';
@@ -63,6 +65,13 @@ export function paintBarLead(bar: HTMLElement, surface: BarSurface): void {
 	const lead = leadTab(surface);
 	const slot = bar.querySelector('.rv-bar-tab-hub');
 	if (slot instanceof HTMLElement) paintBarSlot(slot, lead.label, lead.icon);
+	// Lists have no search for now, so there the second button is the filters. In a note it is still Find.
+	const second = bar.querySelector('.rv-bar-tab-search');
+	const find = APP_TABS.find((tab) => tab.id === 'search');
+	if (second instanceof HTMLElement && find) {
+		if (surface === 'note') paintBarSlot(second, find.label, find.icon);
+		else paintBarSlot(second, 'Filter', FILTER_ICON);
+	}
 	bar.dataset.rvSurface = surface;
 	bar.classList.toggle('is-note', surface === 'note');
 	bar.classList.remove('is-away');
@@ -97,13 +106,12 @@ export function paintSurfaceAccent(bar: HTMLElement, surface: BarSurface, color:
 	});
 }
 
-/** Map slot stays the same button. Only its lit state and accent class change. */
+/** Map slot stays the same button. An open map does not light it. Screen readers still hear that it is on. */
 export function paintBarEarth(bar: HTMLElement, surface: BarSurface, on: boolean, path = ''): void {
 	const map = bar.querySelector('.rv-bar-tab-map');
 	if (!(map instanceof HTMLElement)) return;
 	map.classList.toggle('rv-note-bar-earth', surface === 'note');
 	map.classList.toggle('rv-hub-earth', surface !== 'note');
-	map.classList.toggle('is-on', on);
 	map.setAttribute('aria-pressed', on ? 'true' : 'false');
 	if (surface === 'note' && path) map.dataset.rvPath = path;
 	else delete map.dataset.rvPath;
@@ -125,13 +133,13 @@ export function paintBarSlot(slot: HTMLElement, label: string, icon: IconName | 
 /** Same click on hub, base, and note. Only the first tab's meaning changes. */
 export function dispatchBarTab(id: string, surface: BarSurface, path: string, host: BarTabHost): void {
 	if (id === 'hub') {
-		if (surface === 'hub') host.openSort();
+		if (surface === 'hub' || surface === 'base') host.openSort();
 		else host.openHub(path);
 		return;
 	}
 	if (id === 'search') {
 		if (surface === 'note') host.openSearch(path);
-		else host.openHubSearch();
+		else host.openFilter();
 		return;
 	}
 	if (id === 'campaign') host.openCampaign();
@@ -178,7 +186,6 @@ function boxHidden(node: HTMLElement): boolean {
 
 /**
  * A spacer that is reserving flow in a live hub, base, or note.
- * The swap cover does not get one, and it is never a fallback.
  */
 export function visibleBarSpacer(doc: Document): HTMLElement | null {
 	if (doc == null || typeof doc.querySelectorAll !== 'function') return null;
@@ -186,7 +193,6 @@ export function visibleBarSpacer(doc: Document): HTMLElement | null {
 	for (let index = 0; index < nodes.length; index += 1) {
 		const node = nodes[index];
 		if (!(node instanceof HTMLElement) || !node.isConnected || boxHidden(node)) continue;
-		if (node.closest('.rv-hub-swap-cover')) continue;
 		const rect = node.getBoundingClientRect();
 		if (rect.width < MIN_BOX || rect.height < MIN_BOX) continue;
 		return node;
@@ -194,9 +200,11 @@ export function visibleBarSpacer(doc: Document): HTMLElement | null {
 	return null;
 }
 
-/** Keep the bar on the screen bottom. A spacer rect must not move it. */
+/** Keep the bar on the screen bottom. Phone only. A spacer rect must not move it. */
 export function pinBarToScreen(bar: HTMLElement): void {
 	if (!bar?.style) return;
+	bar.classList.add('is-mobile');
+	bar.classList.remove('is-desktop');
 	bar.style.top = 'auto';
 	bar.style.bottom = '0';
 	bar.style.left = '0';
@@ -206,9 +214,27 @@ export function pinBarToScreen(bar: HTMLElement): void {
 }
 
 /**
- * Move the bar onto the spacer. A spacer without a box leaves the bar
- * where it was, including its height.
+ * Desktop: the same bar sits under the view header, the pane's width only.
+ * A missing pane leaves the last position alone.
  */
+export function pinBarUnderHeader(bar: HTMLElement, pane: HTMLElement | null): void {
+	if (!bar?.style) return;
+	bar.classList.add('is-desktop');
+	bar.classList.remove('is-mobile');
+	// .is-desktop sets bottom and right to auto in the stylesheet.
+	if (!(pane instanceof HTMLElement) || typeof pane.getBoundingClientRect !== 'function') return;
+	const header = typeof pane.querySelector === 'function' ? pane.querySelector(':scope > .view-header') : null;
+	const paneBox = pane.getBoundingClientRect();
+	const headerBox = header instanceof HTMLElement && typeof header.getBoundingClientRect === 'function'
+		? header.getBoundingClientRect()
+		: null;
+	const top = headerBox && headerBox.height > 0 ? headerBox.bottom : paneBox.top;
+	bar.style.top = `${Math.round(top)}px`;
+	bar.style.left = `${Math.round(paneBox.left)}px`;
+	bar.style.width = paneBox.width > 0 ? `${Math.round(paneBox.width)}px` : 'auto';
+}
+
+/** Move the bar onto the spacer. A spacer without a box leaves the bar where it was. */
 export function placeBarOver(bar: HTMLElement, spacer: HTMLElement | null): boolean {
 	if (!(spacer instanceof HTMLElement) || !spacer.isConnected) return false;
 	const rect = spacer.getBoundingClientRect();

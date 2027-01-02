@@ -565,7 +565,7 @@ describe('idle visit surface', () => {
 		try {
 			const press = new VisitButtonLongPress();
 			const wrap = window.document.createElement('div');
-			wrap.className = 'mb-button rv-visit-btn';
+			wrap.className = 'rv-visit-btn';
 			const button = window.document.createElement('button');
 			button.setAttribute('aria-label', 'Not home');
 			wrap.appendChild(button);
@@ -574,7 +574,7 @@ describe('idle visit surface', () => {
 			button.remove();
 			timers.fire();
 			const liveWrap = window.document.createElement('div');
-			liveWrap.className = 'mb-button rv-visit-btn';
+			liveWrap.className = 'rv-visit-btn';
 			const live = window.document.createElement('button');
 			live.setAttribute('aria-label', 'Not home');
 			liveWrap.appendChild(live);

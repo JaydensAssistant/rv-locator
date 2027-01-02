@@ -64,21 +64,13 @@ describe('polish pack data', () => {
 		assert.equal(contrast(painted, counter) >= 4.5, true);
 	});
 
-	it('migrates the filename stamp on once, then keeps a later off', () => {
+	it('always stamps the filename and ignores an old off', () => {
 		const turnedOn = mergeSettings({ appendMetDateToFilename: false });
 		assert.equal(turnedOn.appendMetDateToFilename, true);
-		assert.equal(turnedOn.filenameStampMigrated, true);
-		const staysOff = mergeSettings({ appendMetDateToFilename: false, filenameStampMigrated: true });
-		assert.equal(staysOff.appendMetDateToFilename, false);
 		const fresh = mergeSettings(null);
 		assert.equal(fresh.appendMetDateToFilename, true);
 		assert.equal(fresh.fullWidthCallout, false);
 		assert.equal(fresh.hideStatusBar, false);
-		const reset = resetTab({ ...DEFAULT_SETTINGS, appendMetDateToFilename: false, fullWidthCallout: true, hideStatusBar: true }, 'advanced');
-		assert.equal(reset.appendMetDateToFilename, true);
-		assert.equal(reset.hideStatusBar, false);
-		const everyday = resetTab({ ...DEFAULT_SETTINGS, fullWidthCallout: true }, 'everyday');
-		assert.equal(everyday.fullWidthCallout, false);
 		const urgency = resetTab({ ...DEFAULT_SETTINGS, urgencyPalette: 'sunset' }, 'urgency');
 		assert.equal(urgency.urgencyPalette, DEFAULT_SETTINGS.urgencyPalette);
 	});
@@ -172,7 +164,7 @@ describe('polish pack data', () => {
 		] as const;
 		const custom = ['#d63c3c', '#ffd54a', '#f4b4c8', '#8fd6ff', '#ffffff', '#111111', '#e06a00', '#1f8a4c'];
 		const bands = [
-			...URGENCY_PALETTES.filter((palette) => palette.id !== 'accent').flatMap((palette) => palette.colors.map((hex) => [palette.id, hex] as const)),
+			...URGENCY_PALETTES.flatMap((palette) => palette.colors.map((hex) => [palette.id, hex] as const)),
 			...custom.map((hex) => ['custom', hex] as const),
 		];
 		for (const [name, hex] of bands) {
@@ -194,7 +186,6 @@ describe('polish pack data', () => {
 		const light = parseHex('#ffffff');
 		assert.ok(bg && light);
 		for (const palette of URGENCY_PALETTES) {
-			if (palette.id === 'accent') continue;
 			for (const hex of palette.colors) {
 				const color = parseHex(hex);
 				assert.ok(color, hex);
@@ -205,10 +196,11 @@ describe('polish pack data', () => {
 				const rings = ringContrast(color);
 				if (palette.id !== 'default') {
 					assert.ok(rings.dark >= 3, `${palette.id} ${hex} dark ring ${rings.dark}`);
-					assert.ok(rings.light >= 2, `${palette.id} ${hex} light ring ${rings.light}`);
+					// Jayden picked these two yellows for their color. Their ink still reads at 4.5.
+					const yellow = hex === '#eda52a' || hex === '#e3b95c';
+					assert.ok(rings.light >= (yellow ? 1.3 : 2), `${palette.id} ${hex} light ring ${rings.light}`);
 				}
 			}
-			if (palette.id === 'accent') continue;
 			for (let index = 1; index < palette.colors.length; index += 1) {
 				const left = parseHex(palette.colors[index - 1] ?? '');
 				const right = parseHex(palette.colors[index] ?? '');
@@ -217,7 +209,7 @@ describe('polish pack data', () => {
 				assert.ok(deltaE00(left, right) >= 10, `${palette.id} band ${index} ΔE ${deltaE00(left, right)}`);
 			}
 		}
-		const yellow = parseHex('#d6a100');
+		const yellow = parseHex('#f2ae00');
 		assert.ok(yellow);
 		assert.equal(autoInk(yellow), '#111111');
 		const red = parseHex('#d63c3c');

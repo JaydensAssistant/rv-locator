@@ -79,8 +79,6 @@ const BUTTON_ICONS: Array<[RegExp, string]> = [
 	[/^done$/i, 'check'],
 	[/^check again$/i, 'refresh-cw'],
 	[/community plugins/i, 'puzzle'],
-	[/templater/i, 'file-code'],
-	[/meta bind/i, 'blocks'],
 	[/github/i, 'github'],
 	[/^reset/i, 'rotate-ccw'],
 	[/^working/i, 'loader'],

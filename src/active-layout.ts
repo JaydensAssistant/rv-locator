@@ -1,6 +1,7 @@
-import { DISTANCE_COLUMN_ID, IDEALITY_COLUMN_ID, URGENCY_COLUMN_ID } from './constants';
+import { isBackupFolder } from './backup-folder';
+import { DISTANCE_COLUMN_ID, URGENCY_COLUMN_ID } from './constants';
 import type { ActiveSort } from './sort';
-import type { SortChipFlags, SortChipId } from './types';
+import type { SortChipId } from './types';
 
 /**
  * Active RVs in Return Visits.base. Nearby views mirror this layout in memory.
@@ -44,82 +45,71 @@ export const NEARBY_COLUMN_ORDER = [
 ] as const;
 
 /**
- * Sort chips, in bar order. First tap uses `defaultDirection`.
- * A second tap on the same chip flips it. Hidden chips stay out of this list
- * via {@link visibleSortPresets}; the relative order does not change.
+ * The six sorts, in strip order. The first tap uses `defaultDirection`, a second
+ * tap on the same one flips it. `up` is the direction that puts the most of the
+ * word at the top: most urgent, nearest, highest, most recent. The arrow beside
+ * the word follows it, so it means the same on every sort.
  */
 export const SORT_PRESETS = [
-	{
-		id: 'ideality',
-		property: IDEALITY_COLUMN_ID,
-		defaultDirection: 'DESC',
-		short: 'Score',
-		labels: { ASC: 'Ideality (beta) · low', DESC: 'Ideality (beta) · high' },
-	},
 	{
 		id: 'urgency',
 		property: URGENCY_COLUMN_ID,
 		defaultDirection: 'DESC',
-		short: 'Urgent',
-		labels: { ASC: 'Urgency · low', DESC: 'Urgency · high' },
+		up: 'DESC',
+		short: 'Urgency',
+		labels: { ASC: 'Urgency, least urgent first', DESC: 'Urgency, most urgent first' },
 	},
 	{
 		id: 'distance',
 		property: DISTANCE_COLUMN_ID,
 		defaultDirection: 'ASC',
+		up: 'ASC',
 		short: 'Near',
-		labels: { ASC: 'Nearest', DESC: 'Furthest' },
+		labels: { ASC: 'Near, nearest first', DESC: 'Near, farthest first' },
 	},
 	{
 		id: 'priority',
 		property: 'note.Priority',
 		defaultDirection: 'DESC',
+		up: 'DESC',
 		short: 'Priority',
-		labels: { ASC: 'Priority · low', DESC: 'Priority · high' },
+		labels: { ASC: 'Priority, lowest first', DESC: 'Priority, highest first' },
 	},
 	{
 		id: 'spoke',
 		property: 'note.Last Spoke',
 		defaultDirection: 'ASC',
-		short: 'Oldest',
-		labels: { ASC: 'Spoke · oldest', DESC: 'Spoke · newest' },
+		up: 'DESC',
+		short: 'Spoke',
+		labels: { ASC: 'Spoke, longest ago first', DESC: 'Spoke, most recent first' },
 	},
 	{
 		id: 'attempted',
 		property: 'note.Last Attempted',
 		defaultDirection: 'ASC',
-		short: 'Tries',
-		labels: { ASC: 'Attempted · oldest', DESC: 'Attempted · newest' },
+		up: 'DESC',
+		short: 'Attempt',
+		labels: { ASC: 'Attempt, longest ago first', DESC: 'Attempt, most recent first' },
 	},
 	{
 		id: 'met',
 		property: 'note.Met',
-		defaultDirection: 'DESC',
-		short: 'Met',
-		labels: { ASC: 'Met · oldest', DESC: 'Met · newest' },
-	},
-	{
-		id: 'city',
-		property: 'note.City',
 		defaultDirection: 'ASC',
-		short: 'City',
-		labels: { ASC: 'City · nearest', DESC: 'City · furthest' },
+		up: 'DESC',
+		short: 'Met',
+		labels: { ASC: 'Met, longest ago first', DESC: 'Met, most recent first' },
 	},
 ] as const satisfies readonly {
 	id: SortChipId;
 	property: string;
 	defaultDirection: 'ASC' | 'DESC';
-	/** Visible pill word. Change these strings to rename a chip. */
+	up: 'ASC' | 'DESC';
+	/** The one word on the button. */
 	short: string;
 	labels: { ASC: string; DESC: string };
 }[];
 
 export type SortPreset = (typeof SORT_PRESETS)[number];
-
-/** Chips the user left on. Ideality stays hidden until that chip is enabled. */
-export function visibleSortPresets(chips: SortChipFlags): SortPreset[] {
-	return SORT_PRESETS.filter((preset) => chips[preset.id] === true);
-}
 
 /**
  * Chip text. An idle chip shows the direction the next tap will apply.
@@ -134,9 +124,15 @@ export function sortPresetShortLabel(preset: SortPreset): string {
 	return preset.short;
 }
 
-/** Small arrow on the active pill. ASC points up, DESC points down. */
-export function sortDirectionArrow(direction: 'ASC' | 'DESC'): 'arrow-up' | 'arrow-down' {
-	return direction === 'ASC' ? 'arrow-up' : 'arrow-down';
+/** The arrow beside the word. Up puts the most of that word at the top, whatever the stored direction. */
+export function sortArrow(preset: SortPreset, direction: 'ASC' | 'DESC'): 'arrow-up' | 'arrow-down' {
+	return direction === preset.up ? 'arrow-up' : 'arrow-down';
+}
+
+/** The sort in force, or null when a column header picked something that has no button. */
+export function presetOf(sort: { property: string } | null | undefined): SortPreset | null {
+	const key = sort?.property.toLowerCase();
+	return SORT_PRESETS.find((preset) => preset.property.toLowerCase() === key) ?? null;
 }
 
 /** Same property flips ASC/DESC. A different chip starts at that preset’s default. */
@@ -168,11 +164,12 @@ export interface ActiveFilterInput {
 }
 
 /**
- * Hub contains a link to "Return Visits Hub", and the folder is not "+/Templates".
+ * Hub contains a link to "Return Visits Hub", and the folder is not "+/Templates" or a backup.
+ * A base's own filters have already run, so this only narrows what it returned.
  * Priority is applied separately by {@link matchesNearbyScope}.
  */
 export function passesHubGuard(input: ActiveFilterInput): boolean {
-	if (input.folder.trim() === ACTIVE_EXCLUDED_FOLDER) return false;
+	if (input.folder.trim() === ACTIVE_EXCLUDED_FOLDER || isBackupFolder(input.folder)) return false;
 	return input.hubTexts.some((text) => linkNamesNote(text, ACTIVE_HUB_NOTE));
 }
 
@@ -286,7 +283,7 @@ export function shouldUseActiveSort(sorts: readonly { property: string }[]): boo
 	});
 }
 
-/** Toolbar defaults first (Spoke and Attempted: oldest; Met: newest). Then the Active RVs keys. */
+/** Toolbar defaults first (Spoke, Attempt, and Met: longest ago). Then the Active RVs keys. */
 export function preferredSortDirection(property: string): 'ASC' | 'DESC' {
 	const preset = SORT_PRESETS.find((item) => item.property === property);
 	if (preset) return preset.defaultDirection;

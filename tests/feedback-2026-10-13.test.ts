@@ -62,10 +62,12 @@ describe('2026-10-13 feedback', () => {
 	it('keeps the sort row open until the close button', () => {
 		const view = source('src/nearby-view.ts');
 		const paint = view.slice(view.indexOf('private paintGlancableTabs'), view.indexOf('private barSlot'));
-		const sorts = paint.slice(paint.indexOf('setNearbySort'), paint.indexOf("bar.createDiv('rv-app-divider')"));
-		assert.doesNotMatch(sorts, /sortMenuOpen = false/);
-		assert.match(paint, /'Close', 'x'/);
-		assert.match(paint, /this\.sortMenuOpen = false/);
+		const fill = source('src/strip-fill.ts');
+		const sorts = fill.slice(fill.indexOf('pick:'), fill.indexOf('close: ()'));
+		assert.match(sorts, /setNearbySort/);
+		assert.doesNotMatch(sorts, /close|openStrip = null/);
+		assert.match(source('src/dock-strip.ts'), /'Close', 'x'/);
+		assert.match(paint, /backToTray\(\(\) => \{ this\.closeStrip\(\); \}\)/);
 	});
 
 	it('opens an RV note in Reading before the first paint and leaves a later mode change', () => {

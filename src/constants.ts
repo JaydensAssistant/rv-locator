@@ -13,7 +13,6 @@ export const DISTANCE_COLUMN_ID = 'rv-locator.distance';
 
 /** Virtual sort ids. Scores stay in the view and are never written to notes. */
 export const URGENCY_COLUMN_ID = 'rv-locator.urgency';
-export const IDEALITY_COLUMN_ID = 'rv-locator.ideality';
 
 /**
  * Global Geoapify host. It is the default because it is closer for most
@@ -41,7 +40,15 @@ export const CACHE_LIMIT = 2000;
 
 export const OSM_ATTRIBUTION = '© OpenStreetMap contributors';
 export const GEOAPIFY_ATTRIBUTION = 'Powered by Geoapify';
-export const PRIVACY_NOTICE = 'Addresses are sent to Geoapify to look up coordinates.';
+/** Under the key field, in the setup guide and in Settings, and in the address picker. */
+export const PRIVACY_NOTICE = 'Addresses you type and your phone’s position go to Geoapify for suggestions. The map area you view goes to OpenStreetMap. Names, notes, and visits are never sent.';
+/** Settings, Advanced, About. README, Privacy says the same. */
+export const PRIVACY_FULL: ReadonlyArray<readonly [who: string, what: string]> = [
+	['Geoapify', 'gets the addresses you type or look up, your home county names, and your API key. It can also get your phone’s position, so that nearby addresses come first. Your home counties are used instead when they are found.'],
+	['OpenStreetMap', 'gets requests for the map area on your screen.'],
+	['Your maps app', 'gets an address when you open it there.'],
+	['Names, notes, and visits', 'are never sent. Your key and the addresses you look up are saved in this vault, and sync with it if you sync plugin settings.'],
+];
 export const NON_AFFILIATION_NOTICE = 'This plugin is not created, endorsed by, or managed in affiliation with the organization of Jehovah\'s Witnesses or any of their legal entities.';
 
 export const HOVER_SOURCE = 'rv-locator';

@@ -1,5 +1,92 @@
 # Changelog
 
+## 1.4.0-beta.1 (beta, not released)
+
+In testing. The public version is 1.3.5.
+
+- iPhone: a visit opened from a hub shows whole at once, with its partners. The hub stays until the visit is ready.
+- iPhone: the tray, Sort, Filter, and the navigation button spring in and sink away the same way everywhere, also with the map and full screen. With Reduce Motion they fade.
+- Sort and Filter mark your tap at once, and the list follows right after.
+- Snooze has an alarm clock for its icon until you pick a value.
+- iPhone: scrolling a visit with the map open hides the bars, as it does without the map.
+- iPhone: the tray is Hub, Filter, Sort, Campaign, and Map. Filter and Sort open in its place, in the same slots, with the same movement, and their Close brings it back.
+- Filter has four buttons: Status, Snooze, Gender, and Campaign. Each tap moves one to its next value, and its icon changes with it. Hold Close to put them all back.
+- iPhone: Sort and Filter open over a visit too, and the visit stays. The hub has what you picked when you go back to it.
+- Sorts are Urgency, Near, Priority, Spoke, Attempt, and Met, each with an arrow for its direction. Up is the most urgent, nearest, highest, or most recent first. Spoke, Attempt, and Met start with the longest ago. City is gone, and a list sorted by City opens on Near in the same direction.
+- The tray says what is in force: the sort and its arrow, the first changed filter with how many more are changed (Archive +1), and the campaign that is on.
+- Filter is a funnel, Sort is three shrinking lines, and Map is a folded map, on the iPhone tray and on the bar of a computer. An earth still marks one place, on a card or an address.
+- Search is off hubs and bases for now. The bar on a computer, Android, and iPad still has it in a note.
+- iPhone: the list and the map move while the tray, Sort, or Filter is open. A tap beside them only closes them.
+- Show all on the map comes as close as the pins allow, 12px from the edge, clear of the map buttons and the navigation. It keeps the map's direction.
+- iPhone: the button for the files is on hubs and bases too.
+- iPhone: hubs, bases, and visits have the same top, and everything fades under it the same way, with a map or without, at rest or scrolled. On a computer they fade under the bar.
+- On the map you are a 22px green dot with a beam for the way you face. The beam follows the compass, also in a moving car. It is there from the tap that opens the map, also after Obsidian was closed. The iPhone may ask for it once; after a no it does not ask again until Obsidian is closed. Without a compass the beam shows the way you move, and standing still there is only the dot.
+- The map buttons keep their size and spacing. The map no longer gets smaller than they need.
+- Opening a visit from a full screen map shows the visit alone. Going back shows the hub with its split map.
+- iPhone: a drag along the sorts, or any other row that scrolls sideways, no longer opens a sidebar.
+- A date that cannot be read stays at the end of a sort in both directions.
+- With no campaign on, the Campaign filter no longer empties the list.
+- iPhone: typing in a note with the map open leaves the split where it is. The keyboard covers the map first.
+- Home counties are one field, like literature and media. Closed, it shows your first county and how many more there are. Open, your picks are checked on top and every state follows, and typing a state's name or its two letters brings up its counties.
+- iPhone: long partner names no longer cover the time of a visit. They take the line under it and end in an ellipsis when that is full. In the same way, cards keep the visit count beside a long name, and Visit Facts keeps the age beside each date.
+- Visit Facts lists (Literature, Media, Lessons, Taken) keep their columns however long they get. The arrow is left of the icon, the +N is inside the box and counts each title once, and search shows only in an open list.
+- Urgency is the first sort on a new install. A sort you picked is kept.
+- Pressing the navigation button closes whatever it opened: the tray, Filter, or Sort.
+- Return visit is at the top of Obsidian's + menu, also where the iPhone app draws the menu upward from the + button.
+- The navigation button fades the same way on the hub and on the base, without the snap, and waits for Obsidian's own buttons so they go and come back together.
+- iPhone: hiding or showing the bars no longer makes the page redo every card, so it takes the same time on a short and a long hub.
+- Going back to a hub shows it where you left it, with nothing moving on the way.
+- On a computer, return visit notes open in reading view, and the blank space over the dashboard is gone.
+- On a computer, the map's grip stays on the edge between the page and the map.
+- Updating the plugin no longer leaves its old button bar on screen.
+- Distance follows you. The device is watched while a list or map is on screen, and Near re-sorts when someone nearer changes places. It used to reuse a position for five minutes.
+- Only return visits are cards. Hub pages, notes that merely link to the hub, and copies in backup folders are left out.
+- A long hub list fills in a few groups, so a fast scroll does not run into a black page.
+- The row above a hub list scrolls away with the cards. No box or empty band around the list, and no flash on the card you return to.
+- iPhone: our buttons ride with the page under a drawer, the map buttons keep one column in split and full screen, the capsule fades with Obsidian's bars, and closing the tray closes them.
+- Opening the hub from a note you had scrolled no longer leaves the capsule and Obsidian's bars away, and scrolling the list up always brings them back.
+- A full screen pin's card opens its visit in one step. A closed map stays closed.
+- Light mode uses a darker glass for the capsule, tray, and strip.
+- The base is the hub, until you choose a hub note. Hub links and the Hub tab open Return Visits.base, and its first tab is Sort. A hub note you made is never deleted or changed, and the base still works inside it.
+- RV Locator no longer uses Templater or Meta Bind. It writes New RV notes itself and draws the five note buttons in every note, older ones included. Your existing notes are not changed, and their buttons and notes boxes keep working. New notes carry two short marks of the plugin's own instead of the hidden button blocks. The template file settings and Update from GitHub are gone. If you still have your own template files, they are left alone.
+- There is a new setup guide in five short screens: what the plugin does, the times you go out, distance unit and home counties, the address lookup key and how to get it, and where to start. Every choice saves as you make it, and you can stop at any screen. Settings, Advanced has a Setup guide button. The old setup wizard and its checklist are gone.
+- The missing key reminder has Show me how, which opens the guide at the key.
+- Finishing the guide adds Return Visits.base when there is none. There is also a command for it. An existing base is never overwritten.
+- Location is asked for only when a base or map is on screen. Don't Allow is respected for the rest of the session.
+- Urgency counts days since you last spoke, everywhere. A Not home no longer makes a note look fresh.
+- Changing the lesson happens inside Log visit and New RV instead of a second sheet.
+- On desktop the bar sits under the header and no longer covers cards or the map. It appears only on return visit bases and notes.
+- On a phone, swiping the map no longer opens a sidebar, and the buttons in a sheet sit at the bottom.
+- The map keeps its place in a hub note in Live Preview.
+- Notes are no longer rewritten when Obsidian starts.
+- Moving between notes and the hub no longer slows down over time.
+- The New RV command is now called New return visit. Your hotkey for it still works. On desktop it also has a ribbon button.
+- On an iPhone, the map buttons are round. On a split map they stay inside the map.
+- On an iPhone, a button beside Obsidian's + replaces the bar on return visit screens. It opens Hub, Filter, Sort, Campaign, and Map, and Obsidian's own buttons stay in view. Android, iPad, and desktop keep the bar.
+- That button fills the space beside Obsidian's own buttons, and gets narrower when back or forward appears. This reads a part of Obsidian that is not documented for plugins. If an update changes it, the button stays narrow.
+- On an iPhone, the see-through buttons are closer to Obsidian's own. The navigation button, its tray, and the search and sort strip are lighter and more frosted, so they no longer look darker than Obsidian's buttons over a map, and their edge is lit the same on top and bottom. The map buttons use the same glass.
+- On an iPhone or iPad, Obsidian's + menu has Return visit. This uses a part of Obsidian that is not documented for plugins, so an Obsidian update may stop it. If that happens, the New return visit command still works.
+- On an iPhone, a split map runs to the bottom of the screen behind the buttons.
+- Opening or closing the map keeps your place in the hub list and in a note.
+- Opening a sidebar no longer blanks the hub. Only a note opened in the hub's own tab replaces it.
+- Dragging the map's handle never closes the map. It stops at 18% of the screen, and Hide map closes it. A drag the phone interrupts ends where it was.
+- One finger always moves the map. It could zoom after a sidebar swipe.
+- A map behind an open sidebar no longer takes touches, so a tap or swipe on the strip beside the sidebar can close it.
+- A hub note no longer scrolls into half a screen of blank space.
+- Settings, Everyday has Hub note (optional). It starts empty. Choose a note and Hub opens it, from the navigation, from Return Visits Hub links in notes, and from the base itself. It follows a rename or a move. If the note is gone, Hub opens the base. It replaces the Return visit hub text box, and no note is rewritten.
+- Hub notes open in Reading view, under the same setting as RV notes. Obsidian's code button no longer covers the first card on a hub note.
+- On an iPhone, a full screen map hides Obsidian's own buttons and RV Locator's until you leave it. A tap no longer brings them back. The map's buttons keep the same order as on a split map: Exit full screen, My location, Show all, Hide map. The first one sits where Obsidian's top right button was, and Hide map closes the map from there. This uses a part of Obsidian that is not documented for plugins. If an update changes it, only RV Locator's button hides.
+- On an iPhone, RV Locator's button fades, blurs, and scales as it hides and returns, like Obsidian's own.
+- Map no longer lights up in the navigation while a map is open.
+- The colored part of the Priority and Snooze sliders follows the thumb. It always stopped at the middle.
+- On an iPhone, RV Locator's button hides and returns with Obsidian's own, under Obsidian's Automatic full screen setting. Scrolling the hub list now hides them too, as scrolling a note does. The button also gives way to a sidebar and to the toolbar of a hardware keyboard.
+- On desktop, the full screen map's buttons sit below the bar, clear of the window's close button.
+- Settings are much shorter. Options that had settled on one answer are gone, and the plugin always does the default: digest table layout, suggestion color, Reading view, note widths and centering, card lines, padding, icon size, sort chips, property names, the filename date, the Bases bar, and the iPhone navigation. A vault that had changed one goes back to the default. Your notes are not rewritten by this, only as you log visits.
+- Settings now has four parts: Everyday, Lists, Urgency, and Advanced. Home counties are a plain list with Delete, and the field is under it. Lookup region, Collapse older visits, and Visible visit notes say what they do.
+- Reset on a tab puts its options back. It never clears your API key, region, home counties, schedule, hub note, new RV folder, or your own publications, media, and lessons.
+- Ideality (beta) is gone: the sort, the score, and its settings. A list that was sorted by it opens on Nearest.
+- Map tiles that fail to load are tried again, and the map says when it is unavailable.
+
 ## 1.3.5
 
 `main.js` SHA-256: `0f38317db2ad9af0220eea858712896d42b1b95067d482608406da34772ab530`

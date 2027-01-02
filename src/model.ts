@@ -28,6 +28,7 @@ import { displayCity, parseDisplayAddress } from './address-display';
 import { CITY_PROPERTY } from './frontmatter';
 import { latLonFromUnknown, roundCoord } from './distance';
 import type { RVLocatorSettings } from './types';
+import { isReturnVisitNote } from './rv-identity';
 import type { Sortable } from './sort';
 
 export interface ColumnModel {
@@ -125,7 +126,7 @@ export function buildViewModel(args: {
 	const cityId = resolveNoteProperty(CITY_PROPERTY, args.allProperties);
 	const groups = readGroups(args.result).flatMap((group) => {
 		const rows = group.entries
-			.filter((entry) => entryMatchesScope(entry, args.scope, args.noteValue, args.returnScope, args.genderFilter, args.campaignListFilter, args.campaignMark))
+			.filter((entry) => entryMatchesScope(entry, args.scope, args.noteValue, args.settings.addressProperty, args.returnScope, args.genderFilter, args.campaignListFilter, args.campaignMark))
 			.map((entry) => rowFromEntry(entry, columns, args.settings, locationId, addressId, cityId, args.noteValue));
 		if (rows.length === 0) return [];
 		return [{ label: group.label, rows }];
@@ -170,6 +171,7 @@ function entryMatchesScope(
 	entry: BasesEntry,
 	scope: NearbyScope,
 	noteValue: NoteValueReader | undefined,
+	addressProperty: string,
 	returnScope?: ReturnScope,
 	genderFilter?: GenderFilter,
 	campaignListFilter?: CampaignListFilter,
@@ -182,6 +184,8 @@ function entryMatchesScope(
 		hubTexts: textsOf(mergedValue(entry, 'note.Hub', noteValue)),
 	};
 	if (!matchesNearbyScope('all', hub)) return false;
+	const read = (name: string): unknown => noteValue?.(entry.file, name) ?? textsOf(mergedValue(entry, `note.${name}`, noteValue));
+	if (!isReturnVisitNote(read, addressProperty)) return false;
 	if (returnScope) {
 		const status = noteValue?.(entry.file, 'Status');
 		const gender = noteValue?.(entry.file, 'Gender');
@@ -279,10 +283,6 @@ function rowFromEntry(
 		const datetime = columns.some((column) => column.id === sort.property && column.isDate)
 			|| isConfiguredDateId(sort.property, settings);
 		sortKeys[sort.property] = sortableFromValue(value, null, datetime);
-	}
-	if (!sortKeys['note.City']) {
-		const city = displayCity(storedCity, addressText);
-		sortKeys['note.City'] = city ? { kind: 'text', value: city } : { kind: 'empty' };
 	}
 
 	return {

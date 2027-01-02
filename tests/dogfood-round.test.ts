@@ -11,7 +11,7 @@ import { mountAlwaysChevron, suggestEscapeShouldHold } from '../src/suggest-fiel
 import { DEFAULT_SETTINGS } from '../src/types';
 import { applyHeadPin } from '../src/visit-paint-guard';
 import { concealCollapsedVisitNotes, layoutVisitNotes } from '../src/visit-display';
-import { concealHeadingFoldMarks, concealRecentFoldWidgets, lockHiddenMetaBindFields, planLivePreviewVisits, recentFoldLineStarts, setRecentNotesOpenState, visitPreviewExtension } from '../src/visit-live-preview';
+import { concealHeadingFoldMarks, concealRecentFoldWidgets, lockHiddenFields, planLivePreviewVisits, recentFoldLineStarts, setRecentNotesOpenState, visitPreviewExtension } from '../src/visit-live-preview';
 import { clearOlderVisitsState, concealPlainOlderHeadings, markPreviewOlderVisits, olderVisitsOpen, setOlderVisitsOpenState } from '../src/visit-older';
 import { fillItemStrip } from '../src/visit-controls';
 
@@ -709,9 +709,9 @@ describe('dogfood round', () => {
 			dots.className = 'cm-foldPlaceholder';
 			dots.textContent = '...';
 			host.append(hiddenLine, field, embed, notesLine, dots);
-			lockHiddenMetaBindFields(host);
+			lockHiddenFields(host);
 			assert.equal(embed.classList.contains('rv-older-hidden'), false);
-			assert.equal(field.classList.contains('rv-mb-locked'), true);
+			assert.equal(field.classList.contains('rv-field-locked'), true);
 			concealHeadingFoldMarks(host);
 			assert.equal(mark.style.display, 'none');
 			assert.equal(dots.style.display, 'none');

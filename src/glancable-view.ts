@@ -1,6 +1,6 @@
 import { Platform, setIcon, type QueryController } from 'obsidian';
 import { armIconTooltip } from './title-fit';
-import { embedCapCss, hubEmbedCapPx, hubLandingReady, hubUsesStackedMap, landingScrollExact, mapPanePx, placeGlanceStage, revealHubCard, shadeHubCard, stackedEmbedCap, viewportHeightPx } from './hub-layout';
+import { embedCapCss, hubEmbedCapPx, hubLandingReady, hubUsesStackedMap, mapPanePx, placeGlanceStage, revealHubCard, shadeHubCard, stackedEmbedCap, viewportHeightPx } from './hub-layout';
 import { CARD_BLANK_IGNORE, cardBlankOpensPin } from './map-pins';
 import type { NearbyScope } from './active-layout';
 import { GLANCABLE_VIEW_TYPE, NON_AFFILIATION_NOTICE } from './constants';
@@ -12,13 +12,14 @@ import type RVLocatorPlugin from './main';
 import { glancableLineId } from './glancable-lines';
 import { rememberGlanceGroups } from './glance-hold';
 import { HUB_ARRIVAL_CHEAP, HUB_FIRST_PAINT } from './hub-open';
-import { hostIsHidden, isHubSwapFile, markHubFill } from './hub-cover';
-import { copyShellBand, ensureMapSpacer, markShellSide, sizeMapSpacer } from './map-shell';
+import { applyListPlace, readListPlace } from './list-place';
+import { hostIsHidden, isHubSwapFile, markHubFill } from './hub-surface';
+import { copyShellBand, ensureMapSpacer, markShellSide, sizeMapSpacer, trackGripDrag } from './map-shell';
 import { cardPaintKey } from './hub-cache';
 import { NearbyBasesView } from './nearby-view';
-import { displayedUrgency, rowPriority, rowSpokeDays } from './row-score';
+import { rowPriority, rowSpokeDays, urgencyFromSpoke } from './row-score';
 import { badgeLineOpticalKey, urgencyOpticalKey } from './badge-glyph';
-import { urgencyAccentColor, urgencyBand, urgencyBangShapes, urgencyMark } from './scoring';
+import { urgencyBangShapes } from './scoring';
 import { paintUrgencyInk } from './color-math';
 import { urgencyColorsFor } from './urgency-palette';
 import { cardPersonTitle } from './note-name';
@@ -26,12 +27,42 @@ import { cardReturnLead } from './schedule';
 import { SNOOZE_SLATE, snoozeCardCaption } from './snooze';
 import { calendarDaysSince, formatGlanceableCounter } from './dates';
 import { readProperty } from './frontmatter';
-import { matchesHubSearch, type HubSearchFields } from './glance-search';
+import type { HubSearchFields } from './glance-search';
+import { searchHit, searchReachesArchive, searchSnippet, type SnippetPart } from './note-text';
 import { formatStudyFraction } from './catalog';
 import { resolveStatus, sanitizeGender, statusIcon } from './status';
 import { ageCaption, ageYears, appendPersonMeta } from './person-meta';
+import { HubLead, embedSeat } from './hub-lead';
 import { paintGlanceFoot } from './glance-foot';
-import type { GlancableChromeFlags, GlancableLineId } from './types';
+import type { GlancableChromeFlags, GlancableLineId, RVLocatorSettings } from './types';
+
+/** Building time per slice. Half a frame leaves the other half to a scroll. */
+const FILL_SLICE_MS = 8;
+/** Cards per insert. About three phone screens. */
+const FILL_GROUP = 24;
+
+/** How long a note edited just before a return can still move its card. */
+const LATE_EDIT_MS = 3000;
+/** Obsidian's round button ends 44px under the safe area, where the list starts. */
+const EMBED_CLEAR_PX = 100;
+const LIST_TOP_CLASS = 'is-list-top';
+/** About a second. The page is usually back in a frame or two. */
+const PAGE_WAIT_FRAMES = 60;
+const NOTE_TOP_CLASS = 'is-note-top';
+/** The same number is in styles.css. */
+const NOTE_TOP_ROOM_PX = 44;
+
+interface BuiltCard { path: string; index: number; fresh: HTMLElement }
+
+function cardsByPath(host: HTMLElement): Map<string, HTMLElement> {
+	const cards = new Map<string, HTMLElement>();
+	for (const node of Array.from(host.children)) {
+		if (!(node instanceof HTMLElement) || !node.classList.contains('rv-locator-card')) continue;
+		const path = node.getAttribute('data-rv-path') ?? '';
+		if (path && !cards.has(path)) cards.set(path, node);
+	}
+	return cards;
+}
 
 export class NearbyGlancableView extends NearbyBasesView {
 	readonly type: string;
@@ -51,13 +82,21 @@ export class NearbyGlancableView extends NearbyBasesView {
 	private fillTimer: ReturnType<typeof setTimeout> | number = 0;
 	private fillEpoch = 0;
 	private leftHub = false;
+	/** The cards on screen when the list was set aside, and how far down each one was. */
+	private leftInView: ReadonlyMap<string, number> = new Map();
+	private leftAt = 0;
+	private pageTurn = 0;
+	private pageFrames = 0;
+	/** Back on screen, but where the list goes is not decided yet. */
+	private landingHeld = false;
+	/** The visit just left, and where its card is now. Its edit may reach the list a moment later. */
+	private lateVisit: { path: string; y: number; scroll: number; until: number } | null = null;
 	private sawNote = false;
 	private searchOpen = false;
 	private hubScrollerStop: (() => void) | null = null;
 	private hubFullscreenStop: (() => void) | null = null;
 	private hubFillNodes: HTMLElement[] = [];
 	private hiddenWatch: MutationObserver | null = null;
-	private dropSearch: (() => void) | null = null;
 
 	constructor(
 		controller: QueryController,
@@ -82,23 +121,15 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.markAppLeaf();
 		const dropLanding = this.plugin.registerHubLander?.(() => this.landArrival());
 		if (dropLanding) this.register(dropLanding);
-		if (!parentEl.closest('.rv-hub-swap-cover')) {
-			const adopt = this.plugin.registerLiveHub?.((el, api) => {
-				if (hostIsHidden(this.root)) return;
-				this.adoptHubMap(el, api);
-			});
-			if (adopt) this.register(adopt);
-		}
-		const stopSearch = this.plugin.registerHubSearch?.(this.root, () => {
-			if (this.root.closest('.rv-hub-swap-cover') || hostIsHidden(this.root)) return false;
-			this.openGlanceSearch();
-			return true;
-		});
-		this.dropSearch = typeof stopSearch === 'function' ? stopSearch : null;
-		if (this.dropSearch) this.register(this.dropSearch);
 		const pause = this.plugin.registerHubQuiesce?.(() => this.cancelScheduledFill());
 		if (typeof pause === 'function') this.register(pause);
-		const leave = this.plugin.registerHubLeave?.(() => this.leaveSurface());
+		const leave = this.plugin.registerHubLeave?.({
+			holds: (tab) => tab.contains(this.root),
+			leave: () => this.leaveSurface(),
+			rest: () => this.restSurface(),
+			back: (touched) => this.backOnSurface(touched),
+			stayed: () => this.stayedOnHub(),
+		});
 		if (typeof leave === 'function') this.register(leave);
 		const refit = this.plugin.registerEmbedRefit?.(() => this.sizeEmbedFrame());
 		if (typeof refit === 'function') this.register(refit);
@@ -124,8 +155,6 @@ export class NearbyGlancableView extends NearbyBasesView {
 	}
 
 	override onunload(): void {
-		this.dropSearch?.();
-		this.dropSearch = null;
 		this.cancelScheduledFill();
 		this.stageEl?.querySelector(':scope > .rv-map-spacer')?.remove();
 		this.root.querySelector(':scope > .rv-map-spacer')?.remove();
@@ -133,6 +162,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.hubMapHandle = null;
 		this.root.ownerDocument.body.classList.remove('rv-hide-backlinks');
 		this.clearBasesChrome();
+		this.lead.release();
 		super.onunload();
 	}
 
@@ -172,9 +202,6 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.syncBasesChrome();
 		this.ensureSearchField();
 		this.syncHubMapMount();
-		if (!this.root.closest('.rv-hub-swap-cover') && !hostIsHidden(this.root) && this.plugin.takeHubSearch?.()) {
-			this.openGlanceSearch();
-		}
 	}
 
 	protected override afterChrome(): void {
@@ -183,14 +210,26 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.syncHubMapMount();
 	}
 
+	/** The note's own rows over the list stay through every repaint. */
+	protected override listHead(): HTMLElement[] {
+		const lead = this.scrollEl ? this.lead.head(this.scrollEl) : null;
+		return lead ? [lead] : [];
+	}
+
 	protected override paintListTail(): void {
 		const note = this.scrollEl.createDiv('rv-locator-list-disclaimer');
 		note.setText(NON_AFFILIATION_NOTICE);
 	}
 
+	/** Nothing on a hub or a base calls this for now: its row at the top of the list was taken out 2027-01-02. */
 	protected override openGlanceSearch(): void {
+		this.closeStrip();
 		this.searchReplacesBar(true);
 		this.searchInput?.focus();
+	}
+
+	protected override closeGlanceSearch(): void {
+		if (this.searchOpen) this.searchReplacesBar(false);
 	}
 
 	/** Pin taps scroll this hub on desktop and on the phone stack. */
@@ -303,34 +342,52 @@ export class NearbyGlancableView extends NearbyBasesView {
 		if (leaf instanceof HTMLElement) leaf.classList.add('is-rv-app');
 	}
 
-	/** The cover is handing this view the map it already painted. */
-	private adoptHubMap(_el: HTMLElement, api: { destroy(): void; applyRenderedOrder(paths: readonly string[]): void; invalidateSize(): void } | null): void {
-		if (hostIsHidden(this.root) || this.root.closest('.rv-hub-swap-cover')) return;
-		const shell = this.plugin.ensureMapShell();
-		this.hubMapEl = shell.map;
-		this.hubMapHandle = shell.grip;
-		if (api) this.hubMapApi = api;
-		this.syncHubMap();
-		api?.invalidateSize();
-	}
-
 	protected override sortedGroups() {
 		return this.filterGlanceGroups(super.sortedGroups());
 	}
 
 	/** Current search and snooze filter, keeping the ranked order. */
 	private filterGlanceGroups(groups: readonly GroupModel[]): GroupModel[] {
+		const last = groups.length - 1;
+		const found = groups.map((group, index) => ({ label: group.label, rows: this.searchRows(group.rows, index === last) }));
+		return found.filter((group) => group.rows.length > 0);
+	}
+
+	/**
+	 * Names first, then the notes that hold the words. Each part keeps the ranked
+	 * order. `beyond` adds the archived visits to each part, after the listed ones.
+	 */
+	private searchRows(rows: readonly RowModel[], beyond: boolean): RowModel[] {
 		const text = this.glanceQuery.trim();
-		return groups
-			.map((group) => ({
-				label: group.label,
-				rows: group.rows.filter((row) => {
-					if (!this.plugin.passesSnoozeFilter(row.path)) return false;
-					if (!text) return true;
-					return matchesHubSearch(this.hubFields(row), text);
-				}),
-			}))
-			.filter((group) => group.rows.length > 0);
+		const shown = rows.filter((row) => this.plugin.passesSnoozeFilter(row.path));
+		if (!text) return shown;
+		if (beyond && searchReachesArchive(text)) shown.push(...this.rowsOffList());
+		const named: RowModel[] = [];
+		const written: RowModel[] = [];
+		for (const row of shown) {
+			const hit = searchHit(this.hubFields(row), this.plugin.noteTexts.get(row.path) ?? null, text);
+			if (hit === 'title') named.push(row);
+			else if (hit === 'body') written.push(row);
+		}
+		return [...named, ...written];
+	}
+
+	/** The words around the match, for a card that is only here because of its note. */
+	private rowSnippet(row: RowModel): SnippetPart[] {
+		const text = this.glanceQuery.trim();
+		if (!text) return [];
+		const words = this.plugin.noteTexts.get(row.path);
+		const found = words && searchHit(this.hubFields(row), words, text) === 'body' ? searchSnippet(words, text) : [];
+		if (this.plugin.settings.returnScope !== 'active' || this.liveRank(row).status !== 'Inactive') return found;
+		return [{ text: found.length > 0 ? 'Archived · ' : 'Archived', hit: false }, ...found];
+	}
+
+	/** Reads the notes behind these cards, once. A search typed before that is run again. */
+	private warmSearch(): void {
+		const paths = [...this.groups.flatMap((group) => group.rows), ...this.rowsOffList()].map((row) => row.path);
+		void this.plugin.noteTexts.warm(paths).then((read) => {
+			if (read && this.searchOpen && this.glanceQuery.trim() && this.root.isConnected) this.renderBody();
+		});
 	}
 
 	protected override glanceMemoryKey(): string {
@@ -398,10 +455,149 @@ export class NearbyGlancableView extends NearbyBasesView {
 
 	/** Cancel the idle fill and hide the list. The nodes stay until Obsidian detaches them. */
 	private leaveSurface(): void {
+		if (!this.leftHub && !this.resting) this.rememberPlace();
+		this.resting = false;
 		this.leftHub = true;
 		this.cancelScheduledFill();
 		if (this.root?.isConnected) this.root.setAttribute('hidden', '');
 		this.clearHubFill();
+	}
+
+	/** Read before anything is hidden. A list with no box keeps what was read last. */
+	private rememberPlace(): void {
+		if (!this.root?.isConnected || !this.scrollEl || hostIsHidden(this.root)) return;
+		this.plugin.keepHubPlace?.(this.glanceMemoryKey(), readListPlace(this.scrollEl));
+	}
+
+	/**
+	 * A note is taking the tab and this view is being set aside whole. The list
+	 * keeps its cards and its box. Only what it holds outside itself is given back.
+	 */
+	private restSurface(): void {
+		// Also ends a return that was still waiting for its page.
+		this.pageTurn += 1;
+		this.pageFrames = 0;
+		if (this.resting) return;
+		this.rememberPlace();
+		this.leftInView = this.cardsInView();
+		this.leftAt = Date.now();
+		this.lateVisit = null;
+		this.resting = true;
+		this.cancelScheduledFill();
+		this.pauseLiveUpdates();
+		this.closeStrip();
+		if (this.searchOpen) this.lendSearch(false);
+	}
+
+	/** The same view, on screen again. Everything here happens before the browser draws it. */
+	private backOnSurface(touched: ReadonlySet<string>): void {
+		if (!this.resting) return;
+		if (!this.root.isConnected && this.awaitPage(touched)) return;
+		this.resting = false;
+		if (hostIsHidden(this.root)) {
+			// The mode of the hub's note that is not showing. It has no list on screen.
+			this.resumeLiveUpdates(touched);
+			return;
+		}
+		if (this.searchOpen) this.lendSearch(true);
+		// The map may have been opened, closed, or resized on the note. The list takes its width first.
+		this.syncHubMapMount();
+		this.settleGlanceLayout();
+		const place = this.plugin.hubPlaceFor?.(this.glanceMemoryKey()) ?? null;
+		// A back button returns to the place. It follows a visit only when its card was in view and has moved.
+		const visit = this.landingPath();
+		if (visit && !this.leftInView.has(visit) && !this.plugin.hubLandingByLink?.()) this.plugin.takeHubArrival();
+		const lands = this.landingPath() != null || this.plugin.hubOpensAtTop();
+		this.landingHeld = true;
+		try {
+			this.resumeLiveUpdates(touched);
+		} finally {
+			this.landingHeld = false;
+		}
+		if (place) applyListPlace(this.scrollEl, place);
+		const was = visit ? this.leftInView.get(visit) : undefined;
+		// A card cut off by the edge of the list was cut off there before too. Showing all of it would move the list.
+		if (visit && was !== undefined && this.sits(visit, was)) this.plugin.takeHubArrival();
+		else if (lands) this.landArrival();
+		const y = visit && was !== undefined ? this.cardsInView().get(visit) : undefined;
+		if (visit && y !== undefined) this.lateVisit = { path: visit, y, scroll: this.scrollEl.scrollTop, until: Date.now() + LATE_EDIT_MS };
+	}
+
+	/**
+	 * Obsidian can take the note's text, and this list in it, off the page while
+	 * another note is open, and puts it back a little after the return. The list
+	 * is still resting then, and comes back with its page. False once it is not
+	 * worth waiting longer, as for a mode that is not showing.
+	 */
+	private awaitPage(touched: ReadonlySet<string>): boolean {
+		const view = this.root.ownerDocument?.defaultView;
+		if (!view || typeof view.requestAnimationFrame !== 'function' || this.pageFrames >= PAGE_WAIT_FRAMES) {
+			this.pageFrames = 0;
+			return false;
+		}
+		const turn = this.pageTurn;
+		this.pageFrames += 1;
+		view.requestAnimationFrame(() => {
+			if (turn !== this.pageTurn) return;
+			if (this.root.isConnected) this.pageFrames = 0;
+			this.backOnSurface(touched);
+		});
+		return true;
+	}
+
+	private sits(path: string, y: number): boolean {
+		return Math.abs((this.cardsInView().get(path) ?? NaN) - y) <= 1;
+	}
+
+	/** An edit saved just before the return moves its card after it. The list follows, unless a finger already moved it. */
+	private followLateVisit(): void {
+		const late = this.lateVisit;
+		if (!late || this.landingHeld) return;
+		if (Date.now() > late.until || Math.abs(this.scrollEl.scrollTop - late.scroll) > 1) {
+			this.lateVisit = null;
+			return;
+		}
+		if (this.sits(late.path, late.y) || (this.app.vault.getFileByPath(late.path)?.stat.mtime ?? 0) < this.leftAt) return;
+		this.lateVisit = null;
+		this.plugin.keepHubArrival(late.path);
+		this.landArrival();
+	}
+
+	private cardsInView(): Map<string, number> {
+		const found = new Map<string, number>();
+		if (!this.scrollEl || hostIsHidden(this.root)) return found;
+		const box = this.scrollEl.getBoundingClientRect();
+		for (const card of this.glanceCards()) {
+			const rect = card.getBoundingClientRect();
+			if (rect.bottom > box.top && rect.top < box.bottom) found.set(card.dataset.rvPath ?? '', rect.top - box.top);
+		}
+		return found;
+	}
+
+	/** The search field sits in the shared bar. A note takes the bar, and the search and its words come back with the hub. */
+	private lendSearch(open: boolean): void {
+		if (open) {
+			this.plugin.barPanel?.open('search', this, () => this.closeGlanceSearch());
+			if (this.searchSlot) this.plugin.showBarSearch(this.searchSlot);
+			return;
+		}
+		this.plugin.barPanel?.closed('search', this);
+		if (this.searchSlot && this.searchSlot.parentElement !== this.sortEl) this.sortEl.appendChild(this.searchSlot);
+		this.plugin.closeBarSearch();
+	}
+
+	/** The open ended and this tab still shows the hub. The list comes back. */
+	private stayedOnHub(): void {
+		if (this.resting && this.root?.isConnected && !this.hostingNote()) {
+			this.backOnSurface(new Set());
+			return;
+		}
+		if (!this.leftHub || !this.root?.isConnected || this.hostingNote()) return;
+		this.leftHub = false;
+		this.sawNote = false;
+		this.root.removeAttribute('hidden');
+		if (hostIsHidden(this.root)) this.deferUntilShown();
+		else this.resumeAfterShow();
 	}
 
 	private cancelScheduledFill(): void {
@@ -447,7 +643,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 		const grid = this.ensureCardGrid();
 		const count = this.arrivalPaintCount(rows);
 		const opening = rows.slice(0, count);
-		if (this.plugin.peekHubArrival?.()) {
+		if (this.landingPath()) {
 			for (const row of opening) this.paintCard(grid, row, `open:${row.path}`);
 		} else {
 			for (const row of opening) this.paintStubCard(grid, row);
@@ -457,7 +653,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.syncHubMapMount();
 		if (this.directHubOpensAtTop() && this.scrollEl) this.scrollEl.scrollTop = 0;
 		this.landArrival();
-		if (typeof this.root.closest === 'function' && this.root.closest('.rv-hub-swap-cover')) this.watchLayout();
+		this.scheduleGlanceFrame();
 		this.scheduleCardFill(rows);
 	}
 
@@ -466,16 +662,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 	 * The sort itself is not run here.
 	 */
 	private openingRows(): RowModel[] {
-		const text = this.glanceQuery.trim();
-		const rows: RowModel[] = [];
-		for (const group of this.groups) {
-			for (const row of group.rows) {
-				if (!this.plugin.passesSnoozeFilter(row.path)) continue;
-				if (text && !matchesHubSearch(this.hubFields(row), text)) continue;
-				rows.push(row);
-			}
-		}
-		return rows;
+		return this.filterGlanceGroups(this.groups).flatMap((group) => group.rows);
 	}
 
 	private paintStubCard(parent: HTMLElement, row: RowModel): void {
@@ -483,10 +670,10 @@ export class NearbyGlancableView extends NearbyBasesView {
 		card.setAttr('data-rv-path', row.path);
 		const live = this.liveRank(row);
 		const priority = live.priority;
-		const band = priority != null && priority > 0 ? urgencyBand(live.urgency) : 0;
+		const band = live.band;
 		card.setAttr('data-urgency-band', String(band));
 		if (priority === 0) card.addClass('is-priority-zero');
-		const urgencyColor = urgencyAccentColor(live.urgency, priority, urgencyColorsFor(this.plugin.settings.urgencyPalette, this.plugin.settings.urgencyCustomColors));
+		const urgencyColor = live.color;
 		card.style.setProperty('--rv-urgency-accent', urgencyColor);
 		const name = card.createDiv('rv-locator-card-name');
 		const link = name.createEl('a', {
@@ -502,12 +689,18 @@ export class NearbyGlancableView extends NearbyBasesView {
 		foot.createSpan({ cls: 'rv-locator-return-bucket', text: bucket || daypart || 'Return' });
 	}
 
-	/** One slice stays under a frame. Stubs are replaced, then missing cards go in at their sorted index. */
+	/**
+	 * Cards are built off the page, a slice under a frame at a time, and go in a
+	 * group at a time. Every insert restyles the whole pane, so one card per insert
+	 * kept the phone too busy to draw a list that was being scrolled.
+	 */
 	private scheduleCardFill(rows: readonly RowModel[]): void {
 		const token = ++this.fillToken;
 		const epoch = typeof this.plugin.hubWorkEpoch === 'number' ? this.plugin.hubWorkEpoch : 0;
 		this.fillEpoch = epoch;
-		const refreshed = new Set<string>();
+		const seen = new Set<string>();
+		let queue: { row: RowModel; index: number }[] = [];
+		let built: BuiltCard[] = [];
 		const step = (): void => {
 			const liveEpoch = typeof this.plugin.hubWorkEpoch === 'number' ? this.plugin.hubWorkEpoch : 0;
 			if (token !== this.fillToken || liveEpoch !== this.fillEpoch || this.leftHub) return;
@@ -515,30 +708,26 @@ export class NearbyGlancableView extends NearbyBasesView {
 			if (hostIsHidden(this.root) || this.root.hasAttribute('hidden')) return;
 			const start = performance.now();
 			const host = this.ensureCardGrid();
-			const stub = host.querySelector('.rv-locator-card.is-stub');
-			const stale = stub instanceof HTMLElement ? null : this.staleCard(host, rows, refreshed);
-			let pending = false;
-			if (stub instanceof HTMLElement) {
-				const path = stub.getAttribute('data-rv-path') ?? '';
-				const row = rows.find((item) => item.path === path);
-				if (row) this.replaceStub(stub, row);
-				else stub.classList.remove('is-stub');
-				pending = true;
-			} else if (stale) {
-				refreshed.add(stale.row.path);
-				this.replaceStub(stale.card, stale.row);
-				pending = true;
-			} else {
-				const missing = this.missingRow(host, rows);
-				if (missing) {
-					this.placeCard(host, missing, rows);
-					pending = true;
-				}
+			if (queue.length === 0) queue = this.unsettledRows(host, rows).filter((item) => !seen.has(item.row.path));
+			const pending = queue.length > 0;
+			while (queue.length > 0) {
+				const next = queue.shift();
+				if (!next) break;
+				seen.add(next.row.path);
+				const holder = host.ownerDocument.createElement('div');
+				this.paintCard(holder, next.row, `0:${next.index}:${next.row.path}`);
+				const fresh = holder.firstElementChild;
+				if (fresh instanceof HTMLElement) built.push({ path: next.row.path, index: next.index, fresh });
+				if (performance.now() - start >= FILL_SLICE_MS) break;
+			}
+			if (built.length >= FILL_GROUP || queue.length === 0) {
+				this.commitCards(host, built, rows);
+				built = [];
 			}
 			const elapsed = performance.now() - start;
 			const sink = (globalThis as { __rvOpenSlice?: (ms: number) => void }).__rvOpenSlice;
 			sink?.(elapsed);
-			if (this.plugin.peekHubArrival?.()) this.landArrival();
+			if (built.length === 0 && this.landingPath()) this.landArrival();
 			if (pending) {
 				this.scheduleSlice(step);
 				return;
@@ -550,24 +739,38 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.scheduleSlice(step);
 	}
 
-	private staleCard(host: HTMLElement, rows: readonly RowModel[], skip: ReadonlySet<string>): { card: HTMLElement; row: RowModel } | null {
-		for (const row of rows) {
-			if (skip.has(row.path)) continue;
-			const card = host.querySelector(`[data-rv-path="${row.path.replace(/"/g, '')}"]`);
-			if (!(card instanceof HTMLElement) || card.classList.contains('is-stub')) continue;
-			if (card.getAttribute('data-rv-paint') !== this.paintSignature(row)) return { card, row };
-		}
-		return null;
+	/** Rows whose card is a stub, out of date, or not there yet, in list order. */
+	private unsettledRows(host: HTMLElement, rows: readonly RowModel[]): { row: RowModel; index: number }[] {
+		const cards = cardsByPath(host);
+		return rows.flatMap((row, index) => {
+			const card = cards.get(row.path);
+			const settled = card && !card.classList.contains('is-stub') && card.getAttribute('data-rv-paint') === this.paintSignature(row);
+			return settled ? [] : [{ row, index }];
+		});
 	}
 
-	private missingRow(host: HTMLElement, rows: readonly RowModel[]): RowModel | null {
-		const placed = new Set<string>();
-		host.querySelectorAll('.rv-locator-card').forEach((node) => {
-			if (!(node instanceof HTMLElement)) return;
-			const path = node.getAttribute('data-rv-path') ?? '';
-			if (path) placed.add(path);
-		});
-		return rows.find((row) => !placed.has(row.path)) ?? null;
+	/** Swap or insert in one pass. Nothing here reads layout, so the whole group costs one restyle. */
+	private commitCards(host: HTMLElement, built: readonly BuiltCard[], rows: readonly RowModel[]): void {
+		if (built.length === 0) return;
+		const cards = cardsByPath(host);
+		const order = new Map(rows.map((row, index) => [row.path, index]));
+		const missing: BuiltCard[] = [];
+		for (const card of built) {
+			const old = cards.get(card.path);
+			if (!old) {
+				missing.push(card);
+				continue;
+			}
+			this.carryCardLand(old, card.fresh);
+			old.replaceWith(card.fresh);
+		}
+		if (missing.length === 0) return;
+		const placed = Array.from(host.children).filter((node) => node.classList.contains('rv-locator-card'));
+		let at = 0;
+		for (const card of missing) {
+			while (at < placed.length && (order.get(placed[at]?.getAttribute('data-rv-path') ?? '') ?? -1) <= card.index) at += 1;
+			host.insertBefore(card.fresh, placed[at] ?? null);
+		}
 	}
 
 	private placeCard(host: HTMLElement, row: RowModel, rows: readonly RowModel[]): void {
@@ -575,19 +778,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 		const index = rows.indexOf(row);
 		this.paintCard(holder, row, `0:${index}:${row.path}`);
 		const fresh = holder.firstElementChild;
-		if (!(fresh instanceof HTMLElement)) return;
-		const order = new Map(rows.map((item, at) => [item.path, at]));
-		const at = order.get(row.path) ?? rows.length;
-		let cursor: ChildNode | null = null;
-		for (const child of Array.from(host.children)) {
-			if (!(child instanceof HTMLElement) || !child.classList.contains('rv-locator-card')) continue;
-			const path = child.getAttribute('data-rv-path') ?? '';
-			if ((order.get(path) ?? -1) > at) {
-				cursor = child;
-				break;
-			}
-		}
-		host.insertBefore(fresh, cursor);
+		if (fresh instanceof HTMLElement) this.commitCards(host, [{ path: row.path, index, fresh }], rows);
 	}
 
 	private replaceStub(stub: HTMLElement, row: RowModel): void {
@@ -602,7 +793,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 
 	/** How many cards an open paints before the first yield. An arrival includes its card. */
 	private arrivalPaintCount(rows: readonly RowModel[]): number {
-		const path = this.plugin.peekHubArrival?.() ?? '';
+		const path = this.landingPath() ?? '';
 		if (!path) return HUB_FIRST_PAINT;
 		const index = rows.findIndex((row) => row.path === path);
 		if (index < 0) return HUB_FIRST_PAINT;
@@ -610,13 +801,16 @@ export class NearbyGlancableView extends NearbyBasesView {
 		return Math.max(HUB_FIRST_PAINT, index + 1);
 	}
 
-	/** The shade is on the card, not on one DOM node. A stub swap keeps it. */
+	/**
+	 * The shade is on the card, not on one DOM node. A stub swap keeps it. So does the
+	 * height, until the next snap measures again: without it every card above the screen
+	 * is up to a pixel taller for a few frames, and the list moves.
+	 */
 	private carryCardLand(from: HTMLElement, to: HTMLElement): void {
+		if (!from.classList.contains('is-stub')) to.style.height = from.style.height;
 		if (!from.classList.contains('rv-card-land')) return;
 		to.classList.add('rv-card-land');
 		if (from.dataset.rvLandAt) to.dataset.rvLandAt = from.dataset.rvLandAt;
-		const delay = from.style.getPropertyValue('--rv-land-delay');
-		if (delay) to.style.setProperty('--rv-land-delay', delay);
 		shadeHubCard(to);
 	}
 
@@ -652,6 +846,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.watchLayout();
 		this.scheduleGlanceFrame();
 		this.landArrival();
+		this.followLateVisit();
 	}
 
 	/**
@@ -687,11 +882,15 @@ export class NearbyGlancableView extends NearbyBasesView {
 			this.orderExistingCards(rows);
 			const count = this.arrivalPaintCount(rows);
 			if (this.glanceCards().length === 0) this.patchGlanceCards(rows.slice(0, count), false);
+			else this.paintTouched(rows);
 			this.root.removeClass('is-glance-pending');
 			if (!this.scrollEl.querySelector('.rv-locator-list-disclaimer')) this.paintListTail();
 			this.applyDensity();
 			this.publishPinOrder(rows.map((row) => row.path));
-			if (this.plugin.peekHubArrival?.()) this.landArrival();
+			if (this.landingPath()) this.landArrival();
+			this.followLateVisit();
+			// The columns do not wait for the fill, which an open can cancel.
+			this.scheduleGlanceFrame();
 			if (count < rows.length) this.scheduleCardFill(rows);
 			else this.afterListSwap();
 			return;
@@ -710,6 +909,36 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.afterListSwap();
 	}
 
+	/**
+	 * A new sort over the same notes. The cards are the same nodes in a new order, so the
+	 * rows are not read again, no card is checked or drawn, and the list is laid out once.
+	 */
+	protected override reorder(): boolean {
+		if (!this.chromeReady || !this.glanceDataSeen || this.leftHub || this.fillIdle || this.fillTimer || hostIsHidden(this.root)) return false;
+		const ranked = this.rankedGroups();
+		const groups = this.filterGlanceGroups(ranked);
+		const rows = groups[0]?.rows ?? [];
+		const cards = this.glanceCards();
+		if (groups.length !== 1 || groups[0]?.label || cards.length !== rows.length) return false;
+		const paths = new Set(cards.map((card) => (card.classList.contains('is-stub') ? '' : card.getAttribute('data-rv-path') ?? '')));
+		if (!rows.every((row) => paths.has(row.path))) return false;
+		const { scrollTop } = this.scrollEl;
+		rememberGlanceGroups(ranked, this.columns, this.glanceMemoryKey());
+		this.orderExistingCards(rows);
+		this.publishPinOrder(rows.map((row) => row.path));
+		this.reordered();
+		if (this.scrollEl.scrollTop !== scrollTop) this.scrollEl.scrollTop = scrollTop;
+		this.scheduleGlanceFrame();
+		return true;
+	}
+
+	/** A note edited while this list was away is right in its first frame. The other cards can wait for the fill. */
+	private paintTouched(rows: readonly RowModel[]): void {
+		const host = this.ensureCardGrid();
+		const edited = this.unsettledRows(host, rows.filter((row) => this.wasTouched(row.path))).slice(0, HUB_FIRST_PAINT);
+		for (const { row } of edited) this.placeCard(host, row, rows);
+	}
+
 	/** Column snap and badge rings read layout. They run after the card frame, not inside it. */
 	private scheduleGlanceFrame(): void {
 		const frame = ++this.glanceFrame;
@@ -719,6 +948,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 			this.settleGlanceLayout();
 			this.strokeHubRings();
 			this.sizeEmbedFrame();
+			if (this.landingPath()) this.landArrival();
 		};
 		const view = this.root.ownerDocument?.defaultView;
 		if (view && typeof view.requestAnimationFrame === 'function') view.requestAnimationFrame(run);
@@ -734,8 +964,8 @@ export class NearbyGlancableView extends NearbyBasesView {
 	}
 
 	/**
-	 * One card per path. A second grid (the cover snapshot left in the scroller,
-	 * or a hidden markdown mode that became visible) paints the same card again,
+	 * One card per path. A second grid (a hidden
+	 * markdown mode that became visible) paints the same card again,
 	 * about a 6px gap below the first.
 	 */
 	private dropDuplicateCards(): void {
@@ -753,16 +983,23 @@ export class NearbyGlancableView extends NearbyBasesView {
 
 	/** A Quick Switcher open of the hub starts at the top. A return does not. */
 	private directHubOpensAtTop(): boolean {
-		if (this.root.closest('.rv-hub-swap-cover')) return false;
 		if (hostIsHidden(this.root)) return false;
-		return this.plugin.hubOpensAtTop() && !this.plugin.peekHubArrival();
+		return this.plugin.hubOpensAtTop() && !this.landingPath();
+	}
+
+	/** The card a return lands on, or null for any other open. */
+	private landingPath(): string | null {
+		const { plugin } = this;
+		if (typeof plugin.hubLandingPath === 'function') return plugin.hubLandingPath(this.glanceMemoryKey());
+		return plugin.peekHubArrival?.() ?? null;
 	}
 
 	/** Hub link from an RV: scroll to that card and tint it, then let the tint fade. */
 	private landArrival(): void {
-		if (hostIsHidden(this.root)) return;
+		if (this.landingHeld || hostIsHidden(this.root)) return;
 		if (this.directHubOpensAtTop() && this.scrollEl) this.scrollEl.scrollTop = 0;
-		const path = this.plugin.peekHubArrival();
+		const hub = this.glanceMemoryKey();
+		const path = this.landingPath();
 		if (!path || !this.scrollEl) return;
 		const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(path) : path.replace(/"/g, '');
 		let card = this.scrollEl.querySelector(`[data-rv-path="${escaped}"]`);
@@ -777,39 +1014,33 @@ export class NearbyGlancableView extends NearbyBasesView {
 			shadeHubCard(card);
 			return;
 		}
-		const swap = this.root.ownerDocument.querySelector('.rv-hub-swap-cover');
-		const inCover = Boolean(this.root.closest('.rv-hub-swap-cover'));
-		if (!inCover && swap instanceof HTMLElement) {
-			const coverCard = swap.querySelector(`[data-rv-path="${escaped}"]`);
-			if (coverCard instanceof HTMLElement) {
-				const desired = coverCard.getBoundingClientRect().top;
-				const plan = landingScrollExact(scroller, card, desired);
-				if (!plan.reaches) {
-					shadeHubCard(card);
-					return;
-				}
-				scroller.scrollTop = plan.scroll;
-			} else {
-				revealHubCard(this.scrollEl, card);
-			}
-		} else if (!inCover) {
-			const max = Math.max(0, (scroller.scrollHeight || 0) - (scroller.clientHeight || 0));
-			const cardRect = card.getBoundingClientRect();
-			const box = scroller.getBoundingClientRect();
-			const outside = cardRect.height > 0 && (cardRect.top < box.top - 2 || cardRect.bottom > box.bottom + 2);
-			if (outside && max <= 0.5) {
-				shadeHubCard(card);
-				return;
-			}
-			revealHubCard(this.scrollEl, card);
-		} else {
-			revealHubCard(this.scrollEl, card);
+		// The height of the list and the number of columns decide where a card is, so both come first.
+		this.sizeEmbedFrame();
+		this.settleGlanceLayout();
+		// Before the embed has its height, the list is as tall as all its cards and nothing in it scrolls.
+		if (scroller.clientHeight > viewportHeightPx(this.root.ownerDocument.defaultView)) {
+			shadeHubCard(card);
+			return;
 		}
+		const place = this.plugin.hubPlaceFor?.(hub) ?? null;
+		const land = (target: HTMLElement): void => {
+			if (place) applyListPlace(scroller, place);
+			// The visit may have moved in the list, for one because it was just logged.
+			if (!place || (path !== place.path && !hubLandingReady(scroller, target))) revealHubCard(this.scrollEl, target);
+		};
+		const max = Math.max(0, (scroller.scrollHeight || 0) - (scroller.clientHeight || 0));
+		const cardRect = card.getBoundingClientRect();
+		const box = scroller.getBoundingClientRect();
+		const outside = cardRect.height > 0 && (cardRect.top < box.top - 2 || cardRect.bottom > box.bottom + 2);
+		if (outside && max <= 0.5) {
+			shadeHubCard(card);
+			return;
+		}
+		land(card);
 		shadeHubCard(card);
-		const cover = this.root.closest('.rv-hub-swap-cover');
 		if (card.classList.contains('is-stub')) return;
-		if (!cover && !hubLandingReady(scroller, card)) return;
-		if (!cover) this.plugin.takeHubArrival();
+		if (path !== place?.path && !hubLandingReady(scroller, card)) return;
+		this.plugin.takeHubArrival();
 	}
 
 	/** Cards up to the return target, in this turn, so the shade does not wait on idle slices. */
@@ -861,10 +1092,13 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.searchOpen = open;
 		this.root.toggleClass('is-search-open', open);
 		if (open) {
+			this.plugin.barPanel?.open('search', this, () => this.closeGlanceSearch());
 			this.ensureSearchField();
+			this.warmSearch();
 			if (this.searchSlot) this.plugin.showBarSearch(this.searchSlot);
 			return;
 		}
+		this.plugin.barPanel?.closed('search', this);
 		if (this.searchSlot && this.searchSlot.parentElement !== this.sortEl) this.sortEl.appendChild(this.searchSlot);
 		this.plugin.closeBarSearch();
 		this.clearSearch();
@@ -877,6 +1111,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.searchSlot = slot;
 		if (slot.parentElement !== this.sortEl) this.sortEl.appendChild(slot);
 		const row = slot.createDiv('rv-locator-search rv-suggest-host');
+		setIcon(row.createSpan('rv-locator-search-icon'), 'search');
 		const input = row.createEl('input', {
 			cls: 'rv-locator-search-input',
 			attr: {
@@ -892,6 +1127,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 		input.addEventListener('blur', () => slot.removeClass('is-focused'));
 		input.addEventListener('input', () => {
 			this.glanceQuery = input.value;
+			this.warmSearch();
 			this.renderBody();
 		});
 		input.addEventListener('keydown', (event) => {
@@ -900,7 +1136,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 			this.searchReplacesBar(false);
 		});
 		const clear = row.createEl('button', {
-			cls: 'rv-suggest-chevron',
+			cls: 'rv-suggest-chevron rv-locator-search-close',
 			attr: { type: 'button', 'aria-label': 'Clear search' },
 		});
 		armIconTooltip(clear, 'Close search');
@@ -923,7 +1159,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.renderBody();
 	}
 
-	/** Name, Gender, Status, Age, campaign coverage, and snooze. Note body text is not a hub search field. */
+	/** Name, Gender, Status, Age, campaign coverage, and snooze. The note's own words are searched after these. */
 	private hubFields(row: RowModel): HubSearchFields {
 		const facts = this.noteFrontmatter(row.path);
 		const storedAge = ageYears(readProperty(facts, 'Age'));
@@ -963,10 +1199,8 @@ export class NearbyGlancableView extends NearbyBasesView {
 		}
 		if (!found) return false;
 		const font = this.root.style.getPropertyValue('--rv-font-scale') || '1';
-		const icon = this.root.style.getPropertyValue('--rv-icon-scale') || String(this.plugin.settings.glancableIconScale);
 		const size = this.root.style.getPropertyValue('--rv-control-size');
 		parent.style.setProperty('--rv-font-scale', font);
-		parent.style.setProperty('--rv-icon-scale', icon);
 		if (size) parent.style.setProperty('--rv-control-size', size);
 		this.paintCard(parent, found, `map:${path}`);
 		return true;
@@ -986,10 +1220,10 @@ export class NearbyGlancableView extends NearbyBasesView {
 		const rank = live.priority != null && live.priority > 0 ? String(live.priority) : null;
 		const priority = live.priority;
 		const urgency = live.urgency;
-		const band = priority != null && priority > 0 ? urgencyBand(urgency) : 0;
+		const band = live.band;
 		card.setAttr('data-urgency-band', String(band));
 		if (priority === 0) card.addClass('is-priority-zero');
-		const urgencyColor = urgencyAccentColor(urgency, priority, urgencyColorsFor(this.plugin.settings.urgencyPalette, this.plugin.settings.urgencyCustomColors));
+		const urgencyColor = live.color;
 		card.style.setProperty('--rv-urgency-accent', urgencyColor);
 		paintUrgencyInk(card, urgencyColor);
 		if (rank) card.setAttr('data-priority', rank);
@@ -1094,6 +1328,12 @@ export class NearbyGlancableView extends NearbyBasesView {
 			if (showMet) this.iconSlot(when, row, 'Met', 'home', 'Met', glancableLineId(4), compactDates);
 		}
 
+		const snippet = this.rowSnippet(row);
+		if (snippet.length > 0) {
+			const line = card.createDiv('rv-card-snippet');
+			for (const part of snippet) line.createSpan({ cls: part.hit ? 'rv-card-snippet-hit' : '', text: part.text });
+		}
+
 		const snoozed = this.plugin.snoozeActiveFor(row.path);
 		if (snoozed) {
 			card.addClass('is-snoozed');
@@ -1130,7 +1370,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 		if (splitCity) lines.push('place');
 		if (compactDates && (showSpoke || showAttempted || showMet || showStudied)) lines.push('dates');
 		if (this.lineOn('met-with') || this.lineOn('visits')) lines.push('foot');
-		this.paintActions(card, rank, row, urgency, priority, compactDates ? lines : null);
+		this.paintActions(card, rank, row, urgency, priority, live.glyphs, live.band, compactDates ? lines : null);
 		card.dataset.rvPaint = this.paintSignature(row);
 	}
 
@@ -1146,11 +1386,11 @@ export class NearbyGlancableView extends NearbyBasesView {
 			snoozeDays: snoozed ? this.plugin.snoozeDaysLeftFor(row.path) : 0,
 			campaign: this.plugin.campaignMark(row.path),
 			age: ageCaption(readProperty(facts, 'Age'), readProperty(facts, 'Age Exact')),
-		})}\u001e${live.priority ?? ''}\u001f${live.status}\u001f${live.urgency ?? ''}`;
+		})}\u001e${cardLook(this.plugin.settings)}\u001e${live.priority ?? ''}\u001f${live.status}\u001f${live.urgency ?? ''}\u001f${this.rowSnippet(row).map((part) => part.text).join('|')}`;
 	}
 
 	/** Priority, status, and urgency from the pinned note, so a hub card repaints before Bases does. */
-	private liveRank(row: RowModel): { priority: number | null; urgency: number | null; status: ReturnType<typeof resolveStatus> } {
+	private liveRank(row: RowModel): { priority: number | null; urgency: number | null; band: 0 | 1 | 2 | 3; glyphs: string; color: string; status: ReturnType<typeof resolveStatus> } {
 		const facts = this.noteFrontmatter(row.path);
 		const rawPriority = readProperty(facts, 'Priority');
 		const parsed = typeof rawPriority === 'number' ? rawPriority : Number(rawPriority);
@@ -1160,8 +1400,9 @@ export class NearbyGlancableView extends NearbyBasesView {
 		const spoke = spokeRaw instanceof Date ? spokeRaw.toISOString() : typeof spokeRaw === 'string' ? spokeRaw : '';
 		const days = spoke ? calendarDaysSince(spoke) : rowSpokeDays(row);
 		const status = resolveStatus(readProperty(facts, 'Status') ?? row.status, priority);
-		const urgency = displayedUrgency(days, priority, this.plugin.settings, this.plugin.snoozeUntilFor(row.path), new Date());
-		return { priority, urgency, status };
+		const colors = urgencyColorsFor(this.plugin.settings.urgencyPalette, this.plugin.settings.urgencyCustomColors);
+		const spoken = urgencyFromSpoke(days, priority, this.plugin.settings, this.plugin.snoozeUntilFor(row.path), new Date(), colors);
+		return { priority, urgency: spoken.score, band: spoken.band, glyphs: spoken.glyphs, color: spoken.color, status };
 	}
 
 	private glanceCards(): HTMLElement[] {
@@ -1288,6 +1529,8 @@ export class NearbyGlancableView extends NearbyBasesView {
 		row: RowModel,
 		urgency: number | null,
 		priority: number | null,
+		glyphs: string,
+		band: 0 | 1 | 2 | 3,
 		compactLines: readonly CompactLineKind[] | null,
 	): void {
 		const showRank = rank != null;
@@ -1295,7 +1538,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 		const location = this.cellNamed(row, locationName);
 		const hasLocation = Boolean(location && location.kind !== 'empty' && location.text && location.text !== '—');
 		const showMap = Boolean(row.addressText) || hasLocation;
-		const marks = urgencyMark(urgency, priority);
+		const marks = { glyphs, band };
 		let badges = 1;
 		if (showRank && rank) badges += 1;
 		if (showMap) badges += 1;
@@ -1303,9 +1546,8 @@ export class NearbyGlancableView extends NearbyBasesView {
 		parent.addClass('has-actions');
 		if (compactLines) {
 			parent.addClass('is-compact-mode');
-			const scale = Number(this.root.style.getPropertyValue('--rv-font-scale')) || 1;
-			const size = compactBadgePx(scale, this.plugin.settings.glancablePaddingY, compactLines, badges);
-			parent.style.setProperty('--rv-control-size', `${size}px`);
+			parent.dataset.rvLines = compactLines.join(' ');
+			this.sizeCardBadges(parent);
 		}
 		const actions = parent.createSpan('rv-locator-card-actions');
 		const urgencyLabel = urgencyTitle(urgency, priority);
@@ -1337,6 +1579,16 @@ export class NearbyGlancableView extends NearbyBasesView {
 				void this.plugin.openRoute(row.path);
 			});
 		}
+	}
+
+	/** Three circles have to fit the lines of their card, whatever the scale is now. */
+	private sizeCardBadges(card: HTMLElement): void {
+		const lines = card.dataset.rvLines;
+		if (lines === undefined) return;
+		const scale = Number(this.root.style.getPropertyValue('--rv-font-scale')) || 1;
+		const badges = Number(card.style.getPropertyValue('--rv-badge-count')) || 1;
+		const size = `${compactBadgePx(scale, this.plugin.settings.glancablePaddingY, lines.split(' ').filter(Boolean) as CompactLineKind[], badges)}px`;
+		if (card.style.getPropertyValue('--rv-control-size') !== size) card.style.setProperty('--rv-control-size', size);
 	}
 
 	private noteFrontmatter(path: string): Record<string, unknown> | null {
@@ -1429,7 +1681,8 @@ export class NearbyGlancableView extends NearbyBasesView {
 		const spacer = spacerHost.querySelector(':scope > .rv-map-spacer');
 		if (spacer instanceof HTMLElement) sizeMapSpacer(spacer, band, side, this.root.classList.contains('is-map-fullscreen'));
 		const shellRoot = this.plugin.mapShellRoot();
-		if (shellRoot) markShellSide(shellRoot, side);
+		// A hub in a tab behind this one hears every drag too. The map is not beside it, so its direction is not its to set.
+		if (shellRoot && open && !hostIsHidden(this.root)) markShellSide(shellRoot, side);
 		this.sizeEmbedFrame();
 		this.hubMapApi?.invalidateSize();
 		const view = this.root.ownerDocument.defaultView;
@@ -1462,6 +1715,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 			release();
 			return;
 		}
+		if (full && this.scrollEl) this.seatEmbed(embed);
 		const view = this.root.ownerDocument.defaultView;
 		const viewport = viewportHeightPx(view);
 		const chrome = embedChromePx(this.root.ownerDocument);
@@ -1489,6 +1743,22 @@ export class NearbyGlancableView extends NearbyBasesView {
 		embed.style.removeProperty('max-height');
 	}
 
+	private readonly lead = new HubLead(() => { if (this.root?.isConnected) this.sizeEmbedFrame(); });
+
+	/** The note's own row above the list goes into the list, and the cards line up with the note's margin. */
+	private seatEmbed(embed: HTMLElement): void {
+		const lead = this.lead.sync(embed, this.scrollEl);
+		const page = embed.closest('.markdown-preview-view, .cm-scroller');
+		if (!(page instanceof HTMLElement)) return;
+		const at = page.getBoundingClientRect();
+		// The room a note on top gets for the round buttons is not something above the list.
+		const room = this.topLeaf?.classList.contains(NOTE_TOP_CLASS) ? NOTE_TOP_ROOM_PX : 0;
+		const seat = embedSeat(embed.getBoundingClientRect(), { left: at.left, right: at.right, top: at.top + room, scrollTop: page.scrollTop }, EMBED_CLEAR_PX);
+		if (!hostIsHidden(this.root)) this.seatTop(seat.clear && !lead);
+		this.root.classList.toggle('is-in-margin', seat.margin);
+		this.root.classList.toggle('is-under-lead', seat.clear && !lead);
+	}
+
 	private bindHubHandle(handle: HTMLElement): void {
 		if (handle.dataset.rvBound === '1') return;
 		handle.dataset.rvBound = '1';
@@ -1502,25 +1772,12 @@ export class NearbyGlancableView extends NearbyBasesView {
 			const height = box.clientHeight || 1;
 			const width = box.clientWidth || 1;
 			const stacked = this.stackedLayout;
-			const move = (ev: PointerEvent): void => {
+			trackGripDrag(handle, event, (ev) => {
 				const delta = stacked ? (startY - ev.clientY) / height : (startX - ev.clientX) / width;
-				this.plugin.rememberMapSplit(start + delta, 'hub');
+				this.plugin.rememberMapSplit(start + delta);
 				this.plugin.sharedMapBand(stacked ? height : width, true);
 				this.syncHubMap();
-			};
-			const stop = (): void => {
-				handle.ownerDocument.removeEventListener('pointermove', move);
-				handle.ownerDocument.removeEventListener('pointerup', stop);
-				if (this.plugin.mapSplitRatio() < 0.08) {
-					this.plugin.rememberMapSplit(0.42, 'hub');
-					this.plugin.commitMapSplit();
-					this.plugin.hideSplitMap();
-					return;
-				}
-				this.plugin.commitMapSplit();
-			};
-			handle.ownerDocument.addEventListener('pointermove', move);
-			handle.ownerDocument.addEventListener('pointerup', stop);
+			}, () => { this.plugin.commitMapSplit(); });
 		});
 	}
 
@@ -1559,15 +1816,17 @@ export class NearbyGlancableView extends NearbyBasesView {
 	private applyDensity(): void {
 		const settings = this.plugin.settings;
 		const fitted = fittedFontScale(this.scrollEl?.clientWidth ?? 0, settings, settings.glancableFitCount);
+		const before = this.root.style.getPropertyValue('--rv-font-scale');
 		this.root.style.setProperty('--rv-pad-y', `${settings.glancablePaddingY}px`);
 		this.root.style.setProperty('--rv-pad-x', `${settings.glancablePaddingX}px`);
 		this.root.style.setProperty('--rv-font-scale', String(fitted));
-		this.root.style.setProperty('--rv-icon-scale', String(settings.glancableIconScale));
 		this.root.style.setProperty('--rv-control-size', `${Math.round(28 * fitted)}px`);
 		this.root.style.setProperty(
 			'--rv-line-max',
 			settings.glancableMaxLineChars > 0 ? `${settings.glancableMaxLineChars}ch` : '100%',
 		);
+		// A card that is kept still has the circles of the old scale.
+		if (before !== String(fitted)) for (const card of this.glanceCards()) this.sizeCardBadges(card);
 	}
 
 	/**
@@ -1628,41 +1887,18 @@ export class NearbyGlancableView extends NearbyBasesView {
 	/** The list scroller's own scrollbar. A hidden scroller is not a measurement, and a side map is not a gutter. */
 	private rememberScrollbar(): void {
 		if (this.root.classList.contains('is-map-fullscreen')) return;
-		if (typeof this.root.closest === 'function' && this.root.closest('.rv-hub-swap-cover')) return;
 		const scroll = this.scrollEl;
 		if (!scroll || scroll.clientWidth <= 1) return;
 		this.plugin.rememberGlanceScrollbar(elementScrollbarGutterPx(scroll));
 	}
 
-	/** Cover cards use the live list's gutter once that list has a box. */
-	private measureGutter(): number {
-		const own = elementScrollbarGutterPx(this.scrollEl);
-		if (typeof this.root.closest !== 'function' || !this.root.closest('.rv-hub-swap-cover')) return own;
-		const live = this.liveListScroller();
-		if (!live) return own;
-		return elementScrollbarGutterPx(live);
-	}
-
-	private liveListScroller(): HTMLElement | null {
-		const doc = this.root.ownerDocument;
-		if (!doc || typeof doc.querySelectorAll !== 'function') return null;
-		const nodes = doc.querySelectorAll('.rv-locator-scroll');
-		for (let index = 0; index < nodes.length; index += 1) {
-			const node = nodes[index];
-			if (!(node instanceof HTMLElement) || node === this.scrollEl) continue;
-			if (typeof node.closest === 'function' && node.closest('.rv-hub-swap-cover')) continue;
-			if (node.clientWidth > 1) return node;
-		}
-		return null;
-	}
-
 	private currentSnapToken(): string {
 		const scale = this.root.style.getPropertyValue('--rv-font-scale').trim() || '1';
 		const control = this.root.style.getPropertyValue('--rv-control-size').trim();
-		return glanceSnapToken(this.measureGutter(), scale, control);
+		return glanceSnapToken(elementScrollbarGutterPx(this.scrollEl), scale, control);
 	}
 
-	/** Density, columns, then card heights. A cover resnap reads the settled box. */
+	/** Density, columns, then card heights. */
 	private settleGlanceLayout(): void {
 		if (!this.scrollEl?.isConnected) return;
 		this.applyDensity();
@@ -1673,7 +1909,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 	private applyColumnSnap(): void {
 		this.rememberScrollbar();
 		const scroll = this.scrollEl;
-		const gutter = this.measureGutter();
+		const gutter = elementScrollbarGutterPx(this.scrollEl);
 		const column = scroll.offsetWidth > 1 ? scroll.offsetWidth : scroll.clientWidth + gutter;
 		const settings = this.plugin.settings;
 		const card = glancableCardWidthPx(column, gutter, settings, settings.glancableFitCount);
@@ -1688,7 +1924,14 @@ export class NearbyGlancableView extends NearbyBasesView {
 
 	private watchLayout(): void {
 		if (this.layoutObserver || typeof ResizeObserver === 'undefined') return;
+		let measured = '';
 		this.layoutObserver = new ResizeObserver(() => {
+			if (this.resting) return;
+			// Cards and columns follow the width. A dragged map only changes the height of the list.
+			const open = this.scrollEl.clientHeight > 0 && this.hubMapEl != null === this.plugin.hubMapOpen;
+			const box = `${this.scrollEl.clientWidth}|${this.scrollEl.offsetWidth}|${this.root.clientWidth}`;
+			if (open && box === measured) return;
+			measured = open ? box : '';
 			this.settleGlanceLayout();
 			this.syncHubMapMount();
 		});
@@ -1710,13 +1953,39 @@ export class NearbyGlancableView extends NearbyBasesView {
 	 * other leaf, and onunload removes it when Glancable is no longer showing.
 	 */
 	private fillHubToFrame(): void {
-		this.clearHubFill();
-		fillHubFrame(this.root, this.hubFillNodes);
+		// A class that is taken off and put back lays out the whole list again, so only what changed is touched.
+		const before = this.hubFillNodes;
+		const marked: HTMLElement[] = [];
+		fillHubFrame(this.root, marked);
+		this.hubFillNodes = marked;
+		for (const node of before) if (!marked.includes(node)) node.classList.remove('rv-hub-fill');
+		if (this.topLeaf && this.topLeaf !== this.root.closest('.workspace-leaf-content')) this.leaveTop();
+		if (!hostIsHidden(this.root) && this.root.closest('.workspace-leaf-content[data-type="bases"]')) this.seatTop(false);
 	}
 
 	private clearHubFill(): void {
 		for (const node of this.hubFillNodes) node.classList.remove('rv-hub-fill');
 		this.hubFillNodes = [];
+		this.leaveTop();
+	}
+
+	private leaveTop(): void {
+		this.topLeaf?.classList.remove(LIST_TOP_CLASS, NOTE_TOP_CLASS);
+		this.topLeaf = null;
+	}
+
+	private topLeaf: HTMLElement | null = null;
+
+	/**
+	 * On a phone the list runs up under the clock and fades there, as a note does in Obsidian. When
+	 * the note holds something over the list, that is on top instead, and it clears the round buttons.
+	 */
+	private seatTop(noteOnTop: boolean): void {
+		const leaf = this.root.closest('.workspace-leaf-content');
+		if (!(leaf instanceof HTMLElement)) return;
+		this.topLeaf = leaf;
+		leaf.classList.toggle(LIST_TOP_CLASS, !noteOnTop);
+		leaf.classList.toggle(NOTE_TOP_CLASS, noteOnTop);
 	}
 
 	/**
@@ -1761,6 +2030,26 @@ export class NearbyGlancableView extends NearbyBasesView {
 		});
 	}
 
+}
+
+/** Every setting a card is drawn from. A card painted under other settings is out of date. The scale is not here: a kept card follows it. */
+export function cardLook(settings: RVLocatorSettings): string {
+	return JSON.stringify([
+		urgencyColorsFor(settings.urgencyPalette, settings.urgencyCustomColors),
+		settings.urgencyThresholdDays,
+		settings.glancableLines,
+		settings.glancablePaddingY,
+		settings.glancablePaddingX,
+		settings.glancableMaxLineChars,
+		settings.compactMode,
+		settings.splitCityLine,
+		settings.studyShowSpoke,
+		settings.studyShowAttempted,
+		settings.studyRatio,
+		settings.showCardReturnStatus,
+		settings.cardReturnFormat,
+		settings.distanceUnit,
+	]);
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -2054,14 +2343,19 @@ interface ActionRailRead {
  * and its height is a whole pixel that still centers the stack.
  */
 function snapActionsColumn(actions: HTMLElement): void {
-	actions.style.transform = '';
+	clearActionRail(actions);
 	const read = readActionRail(actions);
 	if (read) writeActionRail(actions, read);
 }
 
+/** A rail pinned for a taller or shorter card would hold its circles off the middle of this one. */
+function clearActionRail(actions: HTMLElement): void {
+	for (const name of ['transform', 'top', 'bottom', 'height', 'margin-left']) actions.style.removeProperty(name);
+}
+
 /** Clear every rail, read them in one layout, then write. */
 function snapActionRails(rails: readonly HTMLElement[]): void {
-	for (const actions of rails) actions.style.transform = '';
+	for (const actions of rails) clearActionRail(actions);
 	const reads = rails.map((actions) => readActionRail(actions));
 	for (let index = 0; index < rails.length; index += 1) {
 		const actions = rails[index];

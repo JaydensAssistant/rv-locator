@@ -168,14 +168,6 @@ export function applyGeocodeHit(
 		if (city) assignProperty(frontmatter, CITY_PROPERTY, city);
 		else removeProperty(frontmatter, CITY_PROPERTY);
 	}
-	const extraCity = settings.cityProperty.trim();
-	if (extraCity && extraCity.toLowerCase() !== CITY_PROPERTY.toLowerCase()) {
-		writeExtra(frontmatter, extraCity, city ?? undefined, settings);
-	}
-	writeExtra(frontmatter, settings.countyProperty, hit.county, settings);
-	writeExtra(frontmatter, settings.stateProperty, hit.state, settings);
-	writeExtra(frontmatter, settings.postcodeProperty, hit.postcode, settings);
-	writeExtra(frontmatter, settings.countryProperty, hit.country, settings);
 	return readAddress(frontmatter, settings.addressProperty) || '';
 }
 
@@ -285,18 +277,4 @@ function topLevelKey(line: string): string | null {
 	const match = /^([^:#][^:]*?)\s*:/.exec(line);
 	const key = match?.[1]?.trim() ?? '';
 	return key ? key : null;
-}
-
-function writeExtra(
-	frontmatter: Record<string, unknown>,
-	property: string,
-	value: string | undefined,
-	settings: RVLocatorSettings,
-): void {
-	if (!property.trim() || isAddressName(property, settings)) return;
-	if (value && value.trim()) {
-		assignProperty(frontmatter, property, value.trim());
-		return;
-	}
-	removeProperty(frontmatter, property);
 }

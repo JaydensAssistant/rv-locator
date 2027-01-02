@@ -183,7 +183,9 @@ export function revealHubCard(scrollEl: HTMLElement, card: HTMLElement): void {
 	const marked = card.closest('.rv-locator-scroll');
 	if (isElement(marked)) add(marked);
 	if (scrollEl.classList.contains('rv-locator-scroll') || containers.length === 0) add(scrollEl);
-	let node: HTMLElement | null = card.parentElement;
+	// A hub note is one screen tall and its list is what scrolls. The note itself stays at its top.
+	const pinned = card.closest('.rv-locator-full-base') != null;
+	let node: HTMLElement | null = pinned ? null : card.parentElement;
 	const view = card.ownerDocument?.defaultView ?? null;
 	while (node) {
 		if (node !== scrollEl && nodeOverflows(node, view)) add(node);
@@ -195,7 +197,10 @@ export function revealHubCard(scrollEl: HTMLElement, card: HTMLElement): void {
 		const room = Math.max(0, (container.clientHeight || 0) - (card.offsetHeight || 0));
 		container.scrollTop = Math.max(0, top - room / 2);
 	}
-	if (typeof card.scrollIntoView === 'function') {
+	// It also scrolls ancestors that only clip. On an iPhone that slides the page behind an open map.
+	const body = card.ownerDocument?.body;
+	const pageHeld = body?.classList?.contains('rv-phone-nav') === true && body.classList.contains('rv-map-open');
+	if (!pageHeld && !pinned && typeof card.scrollIntoView === 'function') {
 		try {
 			card.scrollIntoView({ block: 'center', inline: 'nearest' });
 		} catch {
@@ -205,7 +210,7 @@ export function revealHubCard(scrollEl: HTMLElement, card: HTMLElement): void {
 	shadeHubCard(card);
 }
 
-/** The RV-188 full-card shade. A jump never draws an outline. */
+/** Marks the card a return landed on, so a repaint keeps it. Nothing is drawn: no flash. */
 export function shadeHubCard(card: HTMLElement): void {
 	card.classList.remove('rv-card-flash');
 	if (!card.dataset.rvLandAt) card.dataset.rvLandAt = String(Date.now());
@@ -255,26 +260,6 @@ export function landingScrollFor(scrollEl: HTMLElement, card: HTMLElement, desir
 	}
 	if (!Number.isFinite(next)) return current;
 	return Math.max(0, Math.min(max, next));
-}
-
-/**
- * Scroll that puts `card` at `desiredTop`. No "keep the card fully inside"
- * clamp: that clamp is what snaps a return to the bottom after the cover
- * has already shown it centered. `reaches` is false when the scroller's
- * max is still too small, including a write that would clamp to 0.
- */
-export function landingScrollExact(scrollEl: HTMLElement, card: HTMLElement, desiredTop: number): { scroll: number; reaches: boolean } {
-	const scrollRect = scrollEl.getBoundingClientRect();
-	const cardRect = card.getBoundingClientRect();
-	const current = scrollEl.scrollTop || 0;
-	const viewHeight = scrollEl.clientHeight || scrollRect.height || 0;
-	if (viewHeight <= 1) return { scroll: current, reaches: false };
-	const cardOffset = current + (cardRect.top - scrollRect.top);
-	const max = Math.max(0, (scrollEl.scrollHeight || 0) - viewHeight);
-	const next = cardOffset - (desiredTop - scrollRect.top);
-	if (!Number.isFinite(next)) return { scroll: current, reaches: false };
-	const reaches = next >= -1 && next <= max + 1;
-	return { scroll: Math.max(0, Math.min(max, next)), reaches };
 }
 
 /** The card is fully inside the scroller, so the landing scroll has taken. */

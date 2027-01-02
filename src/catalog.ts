@@ -522,6 +522,47 @@ export function recentCatalogTitles(): readonly string[] {
 	return recentCatalog;
 }
 
+/**
+ * Lesson rows for the RV-195 list. Recent first, then one band per Enjoy Life
+ * Forever section. A recent title stays in its section band too.
+ */
+export function lessonSectionBands(items: readonly string[], recent: readonly string[] = recentCatalog): CatalogBand[] {
+	const recentKeys = new Set(recent.map((item) => item.trim().toLowerCase()).filter(Boolean));
+	const recentItems: string[] = [];
+	const sections = new Map<string, string[]>();
+	const other: string[] = [];
+	for (const item of items) {
+		const text = item.trim();
+		if (!text) continue;
+		if (recentKeys.has(text.toLowerCase())) recentItems.push(text);
+		const section = lessonSectionLabel(text);
+		const list = section ? (sections.get(section) ?? []) : other;
+		list.push(text);
+		if (section) sections.set(section, list);
+	}
+	const bands: CatalogBand[] = [];
+	if (recentItems.length > 0) bands.push({ label: 'RECENT', items: recentItems });
+	for (const label of ['SECTION 1', 'SECTION 2', 'SECTION 3', 'SECTION 4']) {
+		const list = sections.get(label);
+		if (list && list.length > 0) bands.push({ label, items: list });
+	}
+	if (other.length > 0) bands.push({ label: 'OTHER', items: other });
+	return bands;
+}
+
+function lessonSectionLabel(title: string): string | null {
+	const review = /^section\s+([1-4])\s+review$/i.exec(title.trim());
+	if (review?.[1]) return `SECTION ${review[1]}`;
+	const lead = /^0*(\d+)/.exec(title.trim());
+	if (!lead?.[1]) return null;
+	const number = Number(lead[1]);
+	if (number >= 1 && number <= 12) return 'SECTION 1';
+	if (number >= 13 && number <= 33) return 'SECTION 2';
+	if (number >= 34 && number <= 47) return 'SECTION 3';
+	if (number >= 48 && number <= 60) return 'SECTION 4';
+	return null;
+}
+
 function bandLabel(suffix: string): string {
 	return BAND_LABEL[suffix] ?? (suffix ? suffix.toUpperCase() : 'OTHER');
 }

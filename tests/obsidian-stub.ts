@@ -314,22 +314,32 @@ export class Setting {
 		return this;
 	}
 	addDropdown(_cb: (dropdown: unknown) => void): this { return this; }
+	/** Like Obsidian before 1.15: it draws a range and publishes no fill ratio. */
 	addSlider(cb: (slider: {
-		setLimits: () => unknown;
-		setValue: () => unknown;
+		sliderEl: HTMLInputElement;
+		setLimits: (min: number, max: number, step: number) => unknown;
+		setValue: (value: number) => unknown;
 		setDynamicTooltip: () => unknown;
-		onChange: () => unknown;
+		onChange: (fn: (value: number) => void) => unknown;
 	}) => void): this {
-		if (isRealElement(this.controlEl)) {
-			const input = this.controlEl.ownerDocument.createElement('input');
-			input.type = 'range';
-			this.controlEl.appendChild(input);
-		}
+		if (!isRealElement(this.controlEl)) return this;
+		const input = this.controlEl.ownerDocument.createElement('input');
+		input.type = 'range';
+		this.controlEl.appendChild(input);
 		const slider = {
-			setLimits() { return slider; },
-			setValue() { return slider; },
+			sliderEl: input,
+			setLimits(min: number, max: number, step: number) {
+				input.min = String(min);
+				input.max = String(max);
+				input.step = String(step);
+				return slider;
+			},
+			setValue(value: number) { input.value = String(value); return slider; },
 			setDynamicTooltip() { return slider; },
-			onChange() { return slider; },
+			onChange(fn: (value: number) => void) {
+				input.addEventListener('change', () => { fn(Number(input.value)); });
+				return slider;
+			},
 		};
 		cb(slider);
 		return this;
@@ -375,6 +385,8 @@ export type App = object;
 export const Platform = {
 	isMobile: false,
 	isMobileApp: false,
+	isIosApp: false,
+	isPhone: false,
 	isDesktop: true,
 	isMacOS: false,
 };
@@ -436,12 +448,50 @@ export class Plugin {
 }
 export class MarkdownView {}
 export class WorkspaceLeaf {}
-export function getFrontMatterInfo(_text?: string): { contentStart: number } { return { contentStart: 0 }; }
-export function parseYaml(_text?: string): Record<string, unknown> { return {}; }
+export function getFrontMatterInfo(text = ''): { exists: boolean; frontmatter: string; contentStart: number } {
+	const match = /^---\r?\n([\s\S]*?)(?:\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(text);
+	return match ? { exists: true, frontmatter: match[1] ?? '', contentStart: match[0].length } : { exists: false, frontmatter: '', contentStart: 0 };
+}
+/** Flat keys, quoted or plain scalars, and block lists. That is all a note in these tests uses. */
+export function parseYaml(text = ''): Record<string, unknown> {
+	const scalar = (raw: string): unknown => {
+		const value = raw.trim();
+		if (/^["[]/.test(value)) return JSON.parse(value) as unknown;
+		if (/^-?\d+(?:\.\d+)?$/.test(value)) return Number(value);
+		if (value === 'true' || value === 'false') return value === 'true';
+		return value;
+	};
+	const data: Record<string, unknown> = {};
+	let key = '';
+	for (const line of text.split(/\r?\n/)) {
+		const item = /^\s+-\s+(.*)$/.exec(line);
+		if (item && key) {
+			const list = Array.isArray(data[key]) ? data[key] as unknown[] : [];
+			list.push(scalar(item[1] ?? ''));
+			data[key] = list;
+			continue;
+		}
+		const pair = /^([^:\s][^:]*):(.*)$/.exec(line);
+		if (!pair) continue;
+		key = pair[1] ?? '';
+		data[key] = (pair[2] ?? '').trim() === '' ? null : scalar(pair[2] ?? '');
+	}
+	return data;
+}
 export class ItemView {}
 export class BasesView {
-	register(_cb: () => void): void {}
+	private loaded = false;
+	private cleanups: Array<() => void> = [];
+	load(): void { this.loaded = true; }
+	register(cb: () => void): void { this.cleanups.push(cb); }
 	onunload(): void {}
+	/** Obsidian runs registered cleanups here, and only for a view that was loaded. */
+	unload(): void {
+		if (!this.loaded) return;
+		this.loaded = false;
+		for (const cleanup of this.cleanups.splice(0).reverse()) cleanup();
+		this.onunload();
+	}
 }
 export class HoverPopover {}
 export const Keymap = { isModEvent: () => false };

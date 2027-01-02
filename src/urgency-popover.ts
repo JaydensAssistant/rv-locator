@@ -82,6 +82,8 @@ export function urgencyFloor(doc: Document, anchorBottom: number): number {
 	const bar = doc.querySelector('.rv-bar-shell:not(.is-away)');
 	const barBox = rectOf(bar);
 	if (barBox) floor = Math.min(floor, barBox.top);
+	const capsuleBox = rectOf(doc.querySelector('.rv-nav-selector'));
+	if (capsuleBox) floor = Math.min(floor, capsuleBox.top);
 	if (doc.body?.classList.contains('rv-map-open')) {
 		const mapBox = rectOf(doc.querySelector('.rv-map-shell'));
 		if (mapBox && anchorBottom <= mapBox.top + 1) floor = Math.min(floor, mapBox.top);

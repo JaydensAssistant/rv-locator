@@ -13,7 +13,6 @@ import { placeFilterParam } from '../src/home-base';
 import { holdMapHeight, pinHeldMapBand, seatMapGrip } from '../src/map-handoff';
 import { createMapShell, ensureMapSpacer, placeShellOver, shellBandPx, sizeMapSpacer, writeShellBand } from '../src/map-shell';
 import { BAR_MIN_PX, createBarShell, dispatchBarTab, ensureBarSpacer, paintBarEarth, paintBarLead, placeBarOver, type BarTabHost } from '../src/bar-shell';
-import { alignHubCover, holdLeafForHubPaint, releaseHubSwapCover } from '../src/hub-cover';
 import { applyVisitChangeFrontmatter, editVisit, listVisits, removeVisit, visitFacts, visitWhenFrom } from '../src/visit-editor';
 import { applyVisitBody, applyVisitFrontmatter, type VisitOutcome } from '../src/visit-log';
 import { readVisitControls } from '../src/visit-modals';
@@ -86,31 +85,29 @@ describe('RV-B57 the grip is the white pill', () => {
 });
 
 describe('RV-B58 one remembered map size', () => {
-	it('stores one split for the hub and the note and keeps both clamps', () => {
+	it('stores one split for the hub and the note and keeps one clamp', () => {
 		assert.equal(mergeSettings({}).mapSplitRatio, 0.42);
 		assert.equal(mergeSettings({ mapSplitRatio: 0.55 }).mapSplitRatio, 0.55);
 		assert.equal(mergeSettings({ mapSplitRatio: 9 }).mapSplitRatio, 0.42);
 		assert.equal(mergeSettings({ mapSplitRatio: -1 }).mapSplitRatio, 0.42);
-		assert.equal(clampMapSplit(0.05, 'hub'), 0.05);
-		assert.equal(clampMapSplit(0.05, 'note'), 0.18);
-		assert.equal(clampMapSplit(0.9, 'note'), 0.72);
+		assert.equal(clampMapSplit(0.05), 0.18);
+		assert.equal(mergeSettings({ mapSplitRatio: 0.05 }).mapSplitRatio, 0.18);
+		assert.equal(clampMapSplit(0.9), 0.72);
 		const main = source('src/main.ts');
 		const glance = source('src/glancable-view.ts');
-		assert.match(main, /rememberMapSplit\(start \+ delta, 'note'\)/);
+		assert.match(main, /rememberMapSplit\(Math\.max\(floor, start \+ delta\)\)/);
 		assert.match(main, /commitMapSplit\(\)/);
-		assert.match(glance, /rememberMapSplit\(start \+ delta, 'hub'\)/);
+		assert.match(glance, /rememberMapSplit\(start \+ delta\)/);
 		assert.doesNotMatch(glance, /private hubMapRatio/);
 		assert.doesNotMatch(main, /private noteMapRatio/);
 	});
 });
 
-describe('RV-B59 a jump shades the card', () => {
+describe('RV-B59 a jump only marks the card', () => {
 	it('never adds rv-card-flash or an outline', () => {
 		const css = source('styles.css');
 		assert.doesNotMatch(css, /\.rv-card-flash/);
-		const land = css.slice(css.indexOf('.rv-locator-card.rv-card-land::after'), css.indexOf('@keyframes rv-land-fade'));
-		assert.match(land, /background:\s*var\(--rv-land/);
-		assert.doesNotMatch(land, /outline|box-shadow/);
+		assert.doesNotMatch(css, /rv-card-land/, 'nor any shade, since 2026-12-30');
 		const layout = source('src/hub-layout.ts');
 		const reveal = layout.slice(layout.indexOf('export function revealHubCard'), layout.indexOf('export function shadeHubCard'));
 		assert.match(reveal, /shadeHubCard\(card\)/);
@@ -214,7 +211,6 @@ describe('RV-B62 the note map stays on the note, at the hub\'s pixel height', ()
 		assert.match(main, /leafHoldsHub\(content\)/);
 		assert.match(main, /this\.noteMapHost\(\) !== content/);
 		assert.match(main, /paintNoteMapBand\(content\)/);
-		assert.match(glanceSrc, /querySelector\('\.rv-hub-swap-cover'\)/);
 		assert.match(glanceSrc, /copyShellBand\(this\.root/);
 		assert.match(source('src/map-shell.ts'), /setProperty\('--rv-map-size', value\)/);
 		assert.match(source('src/map-shell.ts'), /setProperty\('--rv-note-map', value\)/);
@@ -275,12 +271,9 @@ describe('RV-B64 a card earth never lights', () => {
 
 describe('RV-B67 the hub accent is band 0', () => {
 	it('follows the palette, including a custom color, and leaves modal fallbacks', () => {
-		assert.equal(hubAccentColor('cotton-candy', ['#111', '#222', '#333', '#444']), '#14ac87');
+		assert.equal(hubAccentColor('cotton-candy', ['#111', '#222', '#333', '#444']), '#0597d1');
 		assert.equal(hubAccentColor('custom', ['#abcdef', '#222', '#333', '#444']), '#abcdef');
 		assert.equal(hubAccentColor('default', ['#111', '#222', '#333', '#444']), '#1f8a4c');
-		const mixed = hubAccentColor('accent', ['#111', '#222', '#333', '#444'], '#14ac87');
-		assert.match(mixed, /#14ac87/);
-		assert.doesNotMatch(mixed, /var\(--interactive-accent\)/);
 		const css = source('styles.css');
 		assert.match(css, /--interactive-accent:\s*var\(--rv-hub-accent\);/);
 		assert.match(css, /\.rv-may-cell\.is-may \{[^}]*var\(--rv-hub-accent\)/);
@@ -324,7 +317,9 @@ describe('RV-B66 the note shows the hub bar', () => {
 		(bar.querySelector('[aria-label="Campaign"]') as HTMLButtonElement).click();
 		(bar.querySelector('[aria-label="New"]') as HTMLButtonElement).click();
 		assert.deepEqual(calls, ['hub:People/Ada.md', 'search:People/Ada.md', 'map:People/Ada.md', 'flag', 'new']);
-		assert.equal(bar.querySelector('.rv-note-bar-earth')?.classList.contains('is-on'), true);
+		const lit = bar.querySelector('.rv-note-bar-earth');
+		assert.equal(lit?.classList.contains('is-on'), false, 'an open map does not light Map');
+		assert.equal(lit?.getAttribute('aria-pressed'), 'true');
 		const spacer = mountNoteHubBar(leaf, 'People/Ada.md', {
 			noteMapLit: () => true,
 			toggleMap: () => {},
@@ -379,8 +374,7 @@ describe('RV-254 the tab bar', () => {
 		assert.match(bar, /label: 'New', icon: 'plus'/);
 		assert.match(nearby, /APP_TABS/);
 		assert.match(source('src/note-hub-bar.ts'), /APP_TABS/);
-		assert.match(nearby, /door-open/);
-		assert.match(nearby, /'urgency', 'distance', 'attempted', 'spoke', 'priority', 'met', 'city', 'ideality'/);
+		assert.match(source('src/dock-strip.ts'), /door-open/);
 		assert.match(css, /\.rv-app-bar > \.rv-app-slot/);
 		assert.match(css, /text-overflow:\s*clip/);
 		assert.match(css, /\.rv-note-hub-bar \{[^}]*--interactive-accent:\s*var\(--rv-urgency-accent/);
@@ -511,14 +505,14 @@ describe('the hub, bases, and note bars share one geometry', () => {
 		const noteLabels = [...bar.querySelectorAll('.rv-app-label')].map((node) => node.textContent);
 		assert.deepEqual(noteLabels, ['Hub', 'Search', 'Campaign', 'Map', 'New']);
 		paintBarLead(bar, 'base');
-		assert.equal(bar.querySelector('.rv-bar-tab-hub')?.getAttribute('aria-label'), 'Hub');
+		assert.equal(bar.querySelector('.rv-bar-tab-hub')?.getAttribute('aria-label'), 'Sort');
 		paintBarLead(bar, 'hub');
 		assert.equal(leadTab('hub').label, 'Sort');
-		assert.equal(leadTab('hub').icon, 'arrow-up-down');
+		assert.equal(leadTab('hub').icon, 'list-filter');
 		assert.equal(bar.querySelector('.rv-bar-tab-hub .rv-app-label')?.textContent, 'Sort');
 		assert.equal(bar.querySelector('.rv-bar-tab-hub')?.getAttribute('aria-label'), 'Sort');
 		const rest = [...bar.querySelectorAll('.rv-app-slot')].slice(1).map((slot) => slot.getAttribute('aria-label'));
-		assert.deepEqual(rest, ['Search', 'Campaign', 'Map', 'New']);
+		assert.deepEqual(rest, ['Filter', 'Campaign', 'Map', 'New']);
 		assert.equal(createBarShell(dom.window.document.body), bar);
 		assert.match(source('src/bar-shell.ts'), /for \(const tab of APP_TABS\)/);
 		assert.match(css, /html\.theme-light \.workspace-leaf-content\.is-rv-app > \.view-header :is\(/);
@@ -526,8 +520,7 @@ describe('the hub, bases, and note bars share one geometry', () => {
 		assert.equal(hubUsesStackedMap(false, 0, false, 390), true);
 		assert.equal(hubUsesStackedMap(false, 0), false);
 		assert.match(source('src/glancable-view.ts'), /if \(specified < STROKE_TARGET_PX\) resolved = '2px'/);
-		assert.match(source('src/nearby-view.ts'), /scrollIntoView/);
-		assert.match(source('src/nearby-view.ts'), /keepMenuOnScreen/);
+		assert.match(source('src/dock-strip.ts'), /scrollToShow\(/);
 		assert.match(source('src/main.ts'), /keepMenuOnScreen/);
 		assert.match(source('src/home-base.ts'), /Keep the user's spelling/);
 		assert.match(css, /\.rv-locator-view\.is-hub-map\.is-stacked \.rv-hub-map > \.rv-map-stage \{[^}]*min-height:\s*120px !important/);
@@ -586,22 +579,19 @@ describe('phone smoke after 0db3626', () => {
 		assert.ok(top + box.height <= 801 - 12);
 	});
 
-	it('stops the hub cover from taking taps and from offsetting a second card', () => {
+	it('drops a second card and keeps search inside the open list', () => {
 		const css = source('styles.css');
-		const cover = css.slice(css.indexOf('.workspace-leaf > .rv-hub-swap-cover {'), css.indexOf('.workspace-leaf > .rv-hub-swap-cover > .view-header'));
-		assert.match(cover, /pointer-events:\s*none !important/);
-		const snapshot = css.slice(css.indexOf('.rv-hub-snapshot-body {'), css.indexOf('.rv-hub-snapshot-body > .rv-locator-view'));
-		assert.match(snapshot, /padding-top:\s*var\(--rv-hub-top\)/);
-		assert.doesNotMatch(snapshot, /padding-top:\s*env\(safe-area-inset-top/);
 		assert.match(source('src/glancable-view.ts'), /dropDuplicateCards/);
 		assert.match(css, /\.rv-closed-title \{[^}]*color:\s*var\(--text-faint\)/);
 		assert.match(css, /\.rv-closed-title \{[^}]*font-weight:\s*400/);
 		assert.match(css, /list-style-position:\s*inside !important/);
-		assert.match(css, /\.rv-qf-value\.is-overflow \.rv-qf-search-wrap/);
+		// G7: search belongs to the open list only.
+		assert.match(css, /\.rv-qf-value\.is-open \.rv-qf-search-wrap/);
+		assert.doesNotMatch(css, /\.rv-qf-value\.is-overflow/);
 		assert.match(css, /\.rv-qf-search-wrap,\s*\n\.rv-qf-search-wrap:focus-within \{[^}]*border:\s*0 !important/);
 		assert.match(css, /\.rv-qf-search-wrap,\s*\n\.rv-qf-search-wrap:focus-within \{[^}]*border-radius:\s*0 !important/);
 		assert.match(css, /\.rv-qf-search-wrap,\s*\n\.rv-qf-search-wrap:focus-within \{[^}]*box-shadow:\s*none !important/);
-		assert.match(css, /\.rv-qf-label \.rv-qf-plus,\s*\n\.rv-qf-label \.rv-qf-chevron \{[^}]*min-height:\s*28px !important/);
+		assert.doesNotMatch(css, /\.rv-qf-label \.rv-qf-(?:plus|chevron)/, 'neither is in the label, which sets the width of the column');
 		assert.match(source('src/glancable-view.ts'), /borderTopWidth/);
 		assert.match(source('src/note-chrome.ts'), /:scope > \.rv-qf-row/);
 		assert.match(source('src/app-bar.ts'), /const margin = 12/);
@@ -661,33 +651,6 @@ describe('phone smoke after d0b76ff', () => {
 		assert.doesNotMatch(next, /##### Sat, 10am — Sep 26, 2026/);
 		assert.match(next, /Kept note\./);
 		assert.match(source('src/visit-modals.ts'), /readVisitControls\(this\.contentEl/);
-	});
-
-	it('lines the cover card up with the live card and lets the tap through', () => {
-		const dom = new JSDOM('<!doctype html><body></body>');
-		globalThis.HTMLElement = dom.window.HTMLElement;
-		globalThis.Element = dom.window.Element;
-		const doc = dom.window.document;
-		const cover = doc.createElement('div');
-		cover.className = 'rv-hub-swap-cover';
-		const body = doc.createElement('div');
-		body.className = 'rv-hub-snapshot-body';
-		const coverCard = doc.createElement('div');
-		coverCard.className = 'rv-locator-card';
-		coverCard.setAttribute('data-rv-path', 'Red Lane.md');
-		coverCard.getBoundingClientRect = () => ({ top: 105, bottom: 180, left: 0, right: 0, width: 0, height: 75, x: 0, y: 105, toJSON() { return {}; } });
-		body.appendChild(coverCard);
-		cover.appendChild(body);
-		const live = doc.createElement('div');
-		live.className = 'rv-locator-card';
-		live.setAttribute('data-rv-path', 'Red Lane.md');
-		live.getBoundingClientRect = () => ({ top: 117, bottom: 192, left: 0, right: 0, width: 0, height: 75, x: 0, y: 117, toJSON() { return {}; } });
-		body.style.transform = 'translateY(12px)';
-		doc.body.append(cover, live);
-		alignHubCover(doc);
-		assert.equal(body.style.transform, '');
-		const css = source('styles.css');
-		assert.match(css, /\.workspace-leaf > \.rv-hub-swap-cover,\s*\n\.workspace-leaf > \.rv-hub-swap-cover \* \{[^}]*pointer-events:\s*auto !important/);
 	});
 
 	it('puts Return Suggestions bullets on the 12px content edge', () => {
@@ -805,19 +768,10 @@ describe('phone smoke after d0b76ff', () => {
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
-		assert.match(source('extras/templater-metabind/New RV.md'), /Met: "<% rv\.created %>"/);
 		assert.doesNotMatch(source('src/visit-editor.ts'), /syncMet|earliestNonFutureVisit/);
 		assert.doesNotMatch(source('src/main.ts'), /syncMet|Met becomes/);
 		assert.match(source('src/main.ts'), /Met is not changed\. Met With is not changed\./);
 		assert.match(source('src/note-chrome.ts'), /factDateRow\(content, 'home', 'Met', readProperty\(data, 'Met'\)\)/);
-	});
-
-	it('leaves the body Last Attempted line to the template', () => {
-		const template = source('extras/templater-metabind/New RV.md');
-		assert.match(template, /\*\*Last Attempted\*\*/);
-		assert.match(template, /INPUT\[dateTime:\["Last Attempted"\]\]/);
-		const src = ['src/visit-log.ts', 'src/visit-editor.ts', 'src/main.ts', 'src/note-chrome.ts'].map((file) => source(file)).join('\n');
-		assert.doesNotMatch(src, /\*\*Last Attempted\*\*/);
 	});
 });
 
@@ -876,41 +830,6 @@ describe('phone smoke of f78cc45', () => {
 		assert.doesNotMatch(park, /parkMapNode\(/);
 		assert.doesNotMatch(source('src/glancable-view.ts'), /pinHeldMapBand\(/);
 		assert.match(source('src/map-shell.ts'), /function writeShellBand/);
-	});
-
-	it('hides the live list while the hub cover is up and still lets a card take the tap', () => {
-		const dom = new JSDOM('<!doctype html><body></body>');
-		const win = dom.window;
-		globalThis.HTMLElement = win.HTMLElement;
-		globalThis.Element = win.Element;
-		globalThis.MutationObserver = win.MutationObserver;
-		const doc = win.document;
-		const leaf = doc.createElement('div');
-		leaf.className = 'workspace-leaf';
-		leaf.textContent = 'Return Visits';
-		leaf.getBoundingClientRect = () => ({ top: 0, bottom: 799, left: 0, right: 390, width: 390, height: 799, x: 0, y: 0, toJSON() { return {}; } });
-		const live = doc.createElement('div');
-		live.className = 'workspace-leaf-content';
-		const card = doc.createElement('button');
-		card.className = 'rv-locator-card';
-		card.textContent = 'Red Lane';
-		card.setAttribute('data-rv-path', 'People/Red Lane.md');
-		live.appendChild(card);
-		leaf.appendChild(live);
-		doc.body.appendChild(leaf);
-		holdLeafForHubPaint(leaf);
-		assert.equal(leaf.classList.contains('is-rv-cover-held'), true);
-		assert.ok(leaf.querySelector(':scope > .rv-hub-swap-cover'));
-		releaseHubSwapCover(doc);
-		assert.equal(leaf.classList.contains('is-rv-cover-held'), false);
-		assert.equal(leaf.querySelector('.rv-hub-swap-cover'), null);
-		const css = source('styles.css');
-		const selector = '.workspace-leaf.is-rv-cover-held > :not(.rv-hub-swap-cover)';
-		const rule = css.slice(css.indexOf(selector), css.indexOf('}', css.indexOf(selector)));
-		assert.match(rule, /opacity:\s*0 !important/);
-		assert.match(rule, /pointer-events:\s*none !important/);
-		assert.match(css, /\.workspace-leaf > \.rv-hub-swap-cover,\s*\n\.workspace-leaf > \.rv-hub-swap-cover \* \{[^}]*pointer-events:\s*auto !important/);
-		assert.doesNotMatch(css, /\.workspace-leaf > \.rv-hub-swap-cover \.rv-locator-card \* \{[^}]*pointer-events:\s*auto !important/);
 	});
 
 	it('keeps one stage in the shell when Obsidian detaches the leaf', () => {
@@ -1001,12 +920,12 @@ describe('phone smoke of f78cc45', () => {
 		assert.equal(bar.closest('.workspace-leaf'), null);
 		const box = () => ({ top: 740, bottom: 792, left: 0, right: 390, width: 390, height: BAR_MIN_PX, x: 0, y: 740, toJSON() { return {}; } });
 		const hops: { from: 'hub' | 'base' | 'note'; to: 'hub' | 'base' | 'note'; label: string }[] = [
-			{ from: 'hub', to: 'base', label: 'Hub' },
+			{ from: 'hub', to: 'base', label: 'Sort' },
 			{ from: 'base', to: 'hub', label: 'Sort' },
 			{ from: 'hub', to: 'note', label: 'Hub' },
 			{ from: 'note', to: 'hub', label: 'Sort' },
 			{ from: 'base', to: 'note', label: 'Hub' },
-			{ from: 'note', to: 'base', label: 'Hub' },
+			{ from: 'note', to: 'base', label: 'Sort' },
 		];
 		for (const hop of hops) {
 			paintBarLead(bar, hop.from);
@@ -1055,65 +974,13 @@ describe('phone smoke of f78cc45', () => {
 		dispatchBarTab('hub', 'hub', '', host);
 		dispatchBarTab('hub', 'base', 'People/Ada.md', host);
 		dispatchBarTab('hub', 'note', 'People/Ada.md', host);
-		assert.deepEqual(calls, ['sort', 'hub', 'hub']);
+		assert.deepEqual(calls, ['sort', 'sort', 'hub']);
 		const main = source('src/main.ts');
 		const hook = main.slice(main.indexOf('proto.openFile = function'), main.indexOf('proto.setViewState = function'));
 		assert.ok(hook.indexOf('beginBarNav(file)') < hook.indexOf('openFile.call'));
 		assert.match(source('src/bar-shell.ts'), /bar\.style\.left/);
 		assert.doesNotMatch(source('src/bar-shell.ts').slice(source('src/bar-shell.ts').indexOf('export function placeBarOver')), /style\.height/);
 		assert.match(source('src/nearby-view.ts'), /ensureBarSpacer\(this\.sortEl\)/);
-	});
-
-	it('opens a cover card when the live list has no file link yet', () => {
-		const dom = new JSDOM('<!doctype html><body></body>');
-		const win = dom.window;
-		globalThis.HTMLElement = win.HTMLElement;
-		globalThis.Element = win.Element;
-		globalThis.MutationObserver = win.MutationObserver;
-		const doc = win.document;
-		const leaf = doc.createElement('div');
-		leaf.className = 'workspace-leaf';
-		leaf.textContent = 'Return Visits Hub';
-		leaf.getBoundingClientRect = () => ({ top: 0, bottom: 797, left: 0, right: 390, width: 390, height: 797, x: 0, y: 0, toJSON() { return {}; } });
-		let under = 0;
-		leaf.addEventListener('click', () => { under += 1; });
-		doc.body.appendChild(leaf);
-		let opened = '';
-		holdLeafForHubPaint(leaf, {
-			mount: (host) => {
-				const actions = doc.createElement('div');
-				actions.className = 'rv-locator-toolbar-actions';
-				actions.appendChild(doc.createElement('button'));
-				const yellow = doc.createElement('div');
-				yellow.className = 'rv-locator-card';
-				yellow.setAttribute('data-rv-path', 'People/Yellow Lane.md');
-				yellow.textContent = 'Yellow Lane';
-				const red = doc.createElement('div');
-				red.className = 'rv-locator-card';
-				red.setAttribute('data-rv-path', 'People/Red Lane.md');
-				red.textContent = 'Red Lane';
-				host.append(actions, yellow, red);
-				return () => {};
-			},
-			openCard: (path) => { opened = path; },
-		});
-		const liveCard = doc.createElement('div');
-		liveCard.className = 'rv-locator-card';
-		liveCard.setAttribute('data-rv-path', 'People/Red Lane.md');
-		leaf.appendChild(liveCard);
-		const cover = leaf.querySelector(':scope > .rv-hub-swap-cover');
-		assert.ok(cover);
-		assert.equal(doc.querySelectorAll('a.rv-locator-file-link').length, 0);
-		const yellow = cover?.querySelector('[data-rv-path="People/Yellow Lane.md"]');
-		assert.ok(yellow);
-		yellow?.dispatchEvent(new win.MouseEvent('click', { bubbles: true, clientX: 40, clientY: 160 }));
-		assert.equal(opened, 'People/Yellow Lane.md');
-		assert.equal(under, 0);
-		opened = '';
-		cover?.dispatchEvent(new win.MouseEvent('click', { bubbles: true, clientX: 12, clientY: 12 }));
-		assert.equal(opened, '');
-		liveCard.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
-		assert.equal(opened, '');
 	});
 });
 

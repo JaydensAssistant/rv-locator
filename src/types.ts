@@ -1,12 +1,5 @@
 import type { StudyRatioOrder } from './catalog';
-import { DISTANCE_COLUMN_ID, type GeoapifyRegion } from './constants';
-import { uniqueDatePropertyNames, parseDatePropertyNames } from './dates';
-import {
-	DEFAULT_HOME_LOG_TEMPLATE_FILE,
-	DEFAULT_MISS_LOG_TEMPLATE_FILE,
-	DEFAULT_NEW_RV_TEMPLATE_FILE,
-	safeTemplateFileName,
-} from './extras-sync';
+import { DISTANCE_COLUMN_ID, URGENCY_COLUMN_ID, type GeoapifyRegion } from './constants';
 import { normalizeCountyList } from './home-base';
 import {
 	DEFAULT_AVOID_MIN_TRIALS,
@@ -19,7 +12,7 @@ import {
 	type DigestDayScope,
 	type DigestOrientation,
 } from './schedule';
-import { sanitizeSuggestionColor, type SuggestionColorChoice } from './suggestion-callout';
+import type { SuggestionColorChoice } from './suggestion-callout';
 import {
 	defaultUrgencyColors,
 	sanitizeUrgencyColors,
@@ -27,7 +20,6 @@ import {
 	type UrgencyColors,
 	type UrgencyPaletteId,
 } from './urgency-palette';
-import { sanitizeMapShade, type MapShadeMode } from './map-shade';
 import { sanitizeCampaignListFilter, sanitizeGenderFilter, sanitizeReturnScope, sanitizeSnoozeListFilter, type CampaignListFilter, type GenderFilter, type ReturnScope, type SnoozeListFilter } from './status';
 
 export type DistanceUnit = 'miles' | 'kilometers';
@@ -41,11 +33,6 @@ export interface RVLocatorSettings {
 	addressProperty: string;
 	locationProperty: string;
 	mapLinkProperty: string;
-	cityProperty: string;
-	countyProperty: string;
-	stateProperty: string;
-	postcodeProperty: string;
-	countryProperty: string;
 	distanceUnit: DistanceUnit;
 	/** Note property keys whose dates show a weekday in Nearby (Glancable). */
 	datePropertiesForWeekday: string[];
@@ -57,26 +44,12 @@ export interface RVLocatorSettings {
 	homeCounties: string[];
 	/** Priority written on a new RV note. Integer 0–5. */
 	defaultNewRvPriority: number;
-	/** File name inside Templater's template folder for the New RV template. */
-	newRvTemplateFile: string;
-	/** File name for the Meta Bind Home template. */
-	homeLogTemplateFile: string;
-	/** File name for the Meta Bind Not home template. */
-	missLogTemplateFile: string;
-	/** The first-run setup wizard has been closed. Settings can open it again. */
+	/** The first-run setup guide has been closed. Settings can open it again. */
 	setupWizardCompleted: boolean;
 	/** User chose Don't remind me on the unfinished-setup notice. Does not mark setup complete. */
 	setupIncompleteNudgeDismissed: boolean;
 	/** Days since Last Spoke that make urgency 1, by priority 1–5. */
 	urgencyThresholdDays: PriorityDays;
-	/** Soft ideality fade window in days, by priority 1–5. */
-	idealityFloorDays: PriorityDays;
-	/** Distance that makes the ideality distance weight 1. Miles. Not shown in the setup wizard. */
-	territorySpanMiles: number;
-	/** Per sort chip. Ideality starts hidden. */
-	sortChips: SortChipFlags;
-	/** Multiply ideality by the current weekday × daypart home rate. Off by default. */
-	homeLikelihoodEnabled: boolean;
 	availabilityGrid: AvailabilityGrid;
 	/** Days as rows, or days as columns, in the Attempt Log digest table. */
 	digestOrientation: DigestOrientation;
@@ -105,8 +78,6 @@ export interface RVLocatorSettings {
 	urgencyPalette: UrgencyPaletteId;
 	/** Low to high urgency. Used when {@link urgencyPalette} is `custom`. */
 	urgencyCustomColors: UrgencyColors;
-	/** How map pins are colored. Urgency bands unless this is changed. Nearness is not a mode. */
-	mapShade: MapShadeMode;
 	/** Directions built at click time. Stored Map Link text is left alone. */
 	routeProvider: RouteProvider;
 	/** Soft rate at or above this, with {@link digestTryMinHomes}, lands in Try. */
@@ -151,7 +122,9 @@ export interface RVLocatorSettings {
 	 * A vault that stored `compactCardDates` still reads that key.
 	 */
 	compactMode: boolean;
-	/** Note opened by the return-visit hub chip. Default Return Visits Hub. */
+	/** Vault path of the note Hub opens. Empty means the base. Only the person sets it. */
+	hubNotePath: string;
+	/** Older name for the hub. Read only to know which chips mean the hub. Never where Hub goes. */
 	returnHubNote: string;
 	/** Glancable campaign cycle: all, uncovered, covered. */
 	campaignListFilter: CampaignListFilter;
@@ -159,12 +132,10 @@ export interface RVLocatorSettings {
 	snoozeListFilter: SnoozeListFilter;
 	/** When on, the core Page Preview plugin may preview RV Dashboard titles. Off by default. */
 	dashboardPagePreview: boolean;
-	/** Folder for notes created with New RV. Empty keeps Templater's folder. */
+	/** Folder for notes created with New RV. Empty uses Obsidian's own location for new notes. */
 	newRvFolder: string;
 	/** Append Met date and time `YYYY-MM-DD HHmm` to a created RV's file name. On by default. */
 	appendMetDateToFilename: boolean;
-	/** Set once when the filename stamp was migrated on. A later off stays off. */
-	filenameStampMigrated: boolean;
 	/** Dashboard callout runs edge to edge. Off by default. */
 	fullWidthCallout: boolean;
 	/** Standalone base hides Obsidian's status bar. Off by default. */
@@ -181,8 +152,6 @@ export interface RVLocatorSettings {
 	showStudyLiterature: boolean;
 	/** Left-align return-suggestion bullets outside the attempt log. On by default. */
 	leftAlignSuggestionBullets: boolean;
-	/** Glanceable card icon scale. 1.2 is about 20% larger. */
-	glancableIconScale: number;
 	/** City and distance on their own line. Off by default. */
 	splitCityLine: boolean;
 	/** Study card and Quick Facts ratio. Lessons/Studies unless switched. */
@@ -199,11 +168,9 @@ export type PriorityBand = 1 | 2 | 3 | 4 | 5;
 
 export type PriorityDays = Record<PriorityBand, number>;
 
-export const SORT_CHIP_IDS = ['distance', 'priority', 'spoke', 'attempted', 'met', 'city', 'urgency', 'ideality'] as const;
+export const SORT_CHIP_IDS = ['distance', 'priority', 'spoke', 'attempted', 'met', 'urgency'] as const;
 
 export type SortChipId = (typeof SORT_CHIP_IDS)[number];
-
-export type SortChipFlags = Record<SortChipId, boolean>;
 
 export const GLANCABLE_LINE_IDS = [
 	'name',
@@ -243,8 +210,8 @@ export const DEFAULT_URGENCY_THRESHOLD_DAYS: PriorityDays = {
 	5: 4,
 };
 
-/** P5 is 3 days or less, P4 is 5, P3 is 7, P2 is 21, P1 is 63. The cliff is days inside the floor. */
-export const DEFAULT_IDEALITY_FLOOR_DAYS: PriorityDays = {
+/** How long a visit counts as fresh, in days, by priority. A fresh pin shows an hourglass. */
+export const FRESH_VISIT_DAYS: PriorityDays = {
 	1: 63,
 	2: 21,
 	3: 7,
@@ -252,26 +219,11 @@ export const DEFAULT_IDEALITY_FLOOR_DAYS: PriorityDays = {
 	5: 3,
 };
 
-export const DEFAULT_TERRITORY_SPAN_MILES = 15;
-
 export const DEFAULT_GLANCABLE_PADDING_Y = 8;
 export const DEFAULT_GLANCABLE_PADDING_X = 10;
 export const DEFAULT_GLANCABLE_FONT_SCALE = 1;
 
 export const DEFAULT_NEW_RV_PRIORITY = 4;
-
-export function defaultSortChips(): SortChipFlags {
-	return {
-		distance: true,
-		priority: true,
-		spoke: true,
-		attempted: true,
-		met: true,
-		city: true,
-		urgency: true,
-		ideality: false,
-	};
-}
 
 export function defaultGlancableChrome(): GlancableChromeFlags {
 	return {
@@ -308,11 +260,6 @@ export const DEFAULT_SETTINGS: RVLocatorSettings = {
 	addressProperty: 'Address',
 	locationProperty: 'Location',
 	mapLinkProperty: 'Map Link',
-	cityProperty: '',
-	countyProperty: '',
-	stateProperty: '',
-	postcodeProperty: '',
-	countryProperty: '',
 	distanceUnit: 'miles',
 	datePropertiesForWeekday: ['Last Spoke', 'Met', 'Last Attempted'],
 	distanceTest: false,
@@ -321,16 +268,9 @@ export const DEFAULT_SETTINGS: RVLocatorSettings = {
 	testLongitude: -81.38,
 	homeCounties: [],
 	defaultNewRvPriority: DEFAULT_NEW_RV_PRIORITY,
-	newRvTemplateFile: DEFAULT_NEW_RV_TEMPLATE_FILE,
-	homeLogTemplateFile: DEFAULT_HOME_LOG_TEMPLATE_FILE,
-	missLogTemplateFile: DEFAULT_MISS_LOG_TEMPLATE_FILE,
 	setupWizardCompleted: false,
 	setupIncompleteNudgeDismissed: false,
 	urgencyThresholdDays: { ...DEFAULT_URGENCY_THRESHOLD_DAYS },
-	idealityFloorDays: { ...DEFAULT_IDEALITY_FLOOR_DAYS },
-	territorySpanMiles: DEFAULT_TERRITORY_SPAN_MILES,
-	sortChips: defaultSortChips(),
-	homeLikelihoodEnabled: false,
 	availabilityGrid: defaultAvailabilityGrid(),
 	digestOrientation: 'rows',
 	digestDays: 'all',
@@ -346,7 +286,6 @@ export const DEFAULT_SETTINGS: RVLocatorSettings = {
 	centerSuggestions: true,
 	urgencyPalette: 'default',
 	urgencyCustomColors: defaultUrgencyColors(),
-	mapShade: 'urgency',
 	routeProvider: 'google',
 	digestTrySoftMin: DEFAULT_TRY_SOFT_MIN,
 	digestAvoidSoftMax: DEFAULT_AVOID_SOFT_MAX,
@@ -370,13 +309,13 @@ export const DEFAULT_SETTINGS: RVLocatorSettings = {
 	cardReturnFormat: 'short',
 	cardTitleNameOnly: true,
 	compactMode: true,
+	hubNotePath: '',
 	returnHubNote: 'Return Visits Hub',
 	campaignListFilter: 'all',
 	snoozeListFilter: 'all',
 	dashboardPagePreview: false,
 	newRvFolder: '',
 	appendMetDateToFilename: true,
-	filenameStampMigrated: false,
 	fullWidthCallout: false,
 	hideStatusBar: false,
 	returnScope: 'active',
@@ -386,7 +325,6 @@ export const DEFAULT_SETTINGS: RVLocatorSettings = {
 	customLessons: [],
 	showStudyLiterature: false,
 	leftAlignSuggestionBullets: true,
-	glancableIconScale: 1.2,
 	splitCityLine: false,
 	studyRatio: 'lessons-studies',
 	studyShowSpoke: false,
@@ -406,18 +344,46 @@ export interface NearbySortPreference {
 	direction: 'ASC' | 'DESC';
 }
 
-/** Opening Nearby uses the last preset. First run is Nearest (live distance, nearest first). */
+/** A hub opens on the last sort the person picked. Before the first pick it is Urgent, most urgent first. */
 export function defaultNearbySort(): NearbySortPreference {
-	return { property: DISTANCE_COLUMN_ID, direction: 'ASC' };
+	return { property: URGENCY_COLUMN_ID, direction: 'DESC' };
+}
+
+/** Written with the saved sort since Urgent became the default. */
+export const NEARBY_SORT_DEFAULT = 'urgent';
+
+/**
+ * The saved sort. Every save used to write the old default, Nearest, whether or
+ * not it was picked. Data from then that still says Nearest was never told apart
+ * from a pick, so it moves to Urgent once. Any other saved sort was picked.
+ */
+export function loadNearbySort(value: unknown, savedDefault: unknown): NearbySortPreference {
+	const saved = savedSort(value);
+	// City is checked before it becomes Near, or an older vault's City would look like the old default.
+	if (saved && isCitySort(saved.property)) return sanitizeNearbySort(saved);
+	const sort = sanitizeNearbySort(value);
+	const oldDefault = sort.property === DISTANCE_COLUMN_ID && sort.direction === 'ASC';
+	return oldDefault && savedDefault !== NEARBY_SORT_DEFAULT ? defaultNearbySort() : sort;
+}
+
+/** City put the nearest town first, so it becomes Near, and its reverse becomes farthest first. */
+function isCitySort(property: string): boolean {
+	return /^(?:note\.)?city$/i.test(property);
+}
+
+function savedSort(value: unknown): NearbySortPreference | null {
+	if (!value || typeof value !== 'object') return null;
+	const raw = value as { property?: unknown; direction?: unknown };
+	const property = typeof raw.property === 'string' ? raw.property.trim() : '';
+	if (!property || (raw.direction !== 'ASC' && raw.direction !== 'DESC')) return null;
+	return { property, direction: raw.direction };
 }
 
 export function sanitizeNearbySort(value: unknown): NearbySortPreference {
-	if (!value || typeof value !== 'object') return defaultNearbySort();
-	const raw = value as { property?: unknown; direction?: unknown };
-	const property = typeof raw.property === 'string' ? raw.property.trim() : '';
-	if (!property) return defaultNearbySort();
-	if (raw.direction !== 'ASC' && raw.direction !== 'DESC') return defaultNearbySort();
-	return { property, direction: raw.direction };
+	const saved = savedSort(value);
+	// The Ideality sort is gone. A vault left on it opens on Urgency.
+	if (!saved || saved.property.toLowerCase() === 'rv-locator.ideality') return defaultNearbySort();
+	return isCitySort(saved.property) ? { property: DISTANCE_COLUMN_ID, direction: saved.direction } : saved;
 }
 
 export interface GeocodeHit {
@@ -448,6 +414,8 @@ export interface StoredPluginData {
 	geocodeCache?: Record<string, CacheEntry>;
 	/** Last Nearby sort. Missing data opens on Nearest. */
 	nearbySort?: NearbySortPreference;
+	/** Which default was in force when the sort was saved. See `loadNearbySort`. */
+	nearbySortDefault?: string;
 	/**
 	 * Set after the latest Attempt Log layout pass.
 	 * 1 was the 1.2.8 open-the-callout rewrite. 2 moves the table and quote
@@ -466,8 +434,6 @@ export interface LatLon {
 }
 
 type SettingsInput = Partial<RVLocatorSettings> & {
-	/** Previous string setting. "Last Spc" is rewritten to the real key `Last Spoke`. */
-	weekdayDateProperties?: unknown;
 	/** Compact dates, renamed to {@link RVLocatorSettings.compactMode}. */
 	compactCardDates?: boolean;
 };
@@ -482,109 +448,107 @@ export function compactModeFrom(input: SettingsInput): boolean {
 	return true;
 }
 
+/**
+ * Choices that were settings once. The design is settled, so a stored value is
+ * never read. The next save writes these over it.
+ */
+export function settledSettings() {
+	return {
+		addressProperty: DEFAULT_SETTINGS.addressProperty,
+		locationProperty: DEFAULT_SETTINGS.locationProperty,
+		mapLinkProperty: DEFAULT_SETTINGS.mapLinkProperty,
+		datePropertiesForWeekday: [...DEFAULT_SETTINGS.datePropertiesForWeekday],
+		digestOrientation: DEFAULT_SETTINGS.digestOrientation,
+		digestDays: DEFAULT_SETTINGS.digestDays,
+		suggestionColor: DEFAULT_SETTINGS.suggestionColor,
+		openRvInReadingView: true,
+		abbreviateDayparts: true,
+		attemptLogWidth: DEFAULT_SETTINGS.attemptLogWidth,
+		wideQuickFacts: true,
+		wideHubsAddress: true,
+		wideVisitButtons: true,
+		centerDashboard: true,
+		centerVisitNotes: true,
+		centerSuggestions: true,
+		glancableChrome: defaultGlancableChrome(),
+		glancablePaddingY: DEFAULT_GLANCABLE_PADDING_Y,
+		glancablePaddingX: DEFAULT_GLANCABLE_PADDING_X,
+		glancableMaxLineChars: 0,
+		glancableLines: defaultGlancableLines(),
+		showUrgencyBadge: true,
+		showPriorityBadge: true,
+		showRouteBadge: true,
+		visitsNewestFirst: true,
+		showCardReturnStatus: true,
+		cardReturnFormat: DEFAULT_SETTINGS.cardReturnFormat,
+		cardTitleNameOnly: true,
+		dashboardPagePreview: false,
+		appendMetDateToFilename: true,
+		fullWidthCallout: false,
+		hideStatusBar: false,
+		showStudyLiterature: false,
+		leftAlignSuggestionBullets: true,
+		splitCityLine: false,
+		studyRatio: DEFAULT_SETTINGS.studyRatio,
+		studyShowSpoke: false,
+		studyShowAttempted: false,
+	} satisfies Partial<RVLocatorSettings>;
+}
+
 export function mergeSettings(partial: SettingsInput | null | undefined): RVLocatorSettings {
 	const input = partial ?? {};
 	return {
+		...settledSettings(),
 		geoapifyApiKey: typeof input.geoapifyApiKey === 'string' ? input.geoapifyApiKey : DEFAULT_SETTINGS.geoapifyApiKey,
 		geoapifyRegion: input.geoapifyRegion === 'eu' ? 'eu' : 'global',
-		addressProperty: nonEmptyString(input.addressProperty, DEFAULT_SETTINGS.addressProperty),
-		locationProperty: nonEmptyString(input.locationProperty, DEFAULT_SETTINGS.locationProperty),
-		mapLinkProperty: typeof input.mapLinkProperty === 'string' ? input.mapLinkProperty : DEFAULT_SETTINGS.mapLinkProperty,
-		cityProperty: typeof input.cityProperty === 'string' ? input.cityProperty : DEFAULT_SETTINGS.cityProperty,
-		countyProperty: typeof input.countyProperty === 'string' ? input.countyProperty : DEFAULT_SETTINGS.countyProperty,
-		stateProperty: typeof input.stateProperty === 'string' ? input.stateProperty : DEFAULT_SETTINGS.stateProperty,
-		postcodeProperty: typeof input.postcodeProperty === 'string' ? input.postcodeProperty : DEFAULT_SETTINGS.postcodeProperty,
-		countryProperty: typeof input.countryProperty === 'string' ? input.countryProperty : DEFAULT_SETTINGS.countryProperty,
 		distanceUnit: input.distanceUnit === 'kilometers' ? 'kilometers' : 'miles',
-		datePropertiesForWeekday: mergeDateProperties(input),
 		distanceTest: input.distanceTest === true,
 		testLatitude: finiteCoord(input.testLatitude, 90, DEFAULT_SETTINGS.testLatitude),
 		testLongitude: finiteCoord(input.testLongitude, 180, DEFAULT_SETTINGS.testLongitude),
 		homeCounties: normalizeCountyList(input.homeCounties),
 		defaultNewRvPriority: sanitizeNewRvPriority(input.defaultNewRvPriority),
-		newRvTemplateFile: safeTemplateFileName(input.newRvTemplateFile, DEFAULT_NEW_RV_TEMPLATE_FILE),
-		homeLogTemplateFile: safeTemplateFileName(input.homeLogTemplateFile, DEFAULT_HOME_LOG_TEMPLATE_FILE),
-		missLogTemplateFile: safeTemplateFileName(input.missLogTemplateFile, DEFAULT_MISS_LOG_TEMPLATE_FILE),
 		setupWizardCompleted: input.setupWizardCompleted === true,
 		setupIncompleteNudgeDismissed: input.setupIncompleteNudgeDismissed === true,
 		urgencyThresholdDays: sanitizePriorityDays(input.urgencyThresholdDays, DEFAULT_URGENCY_THRESHOLD_DAYS),
-		idealityFloorDays: sanitizePriorityDays(input.idealityFloorDays, DEFAULT_IDEALITY_FLOOR_DAYS),
-		territorySpanMiles: positiveNumber(input.territorySpanMiles, DEFAULT_TERRITORY_SPAN_MILES, 500),
-		sortChips: sanitizeSortChips(input.sortChips),
-		homeLikelihoodEnabled: input.homeLikelihoodEnabled === true,
 		availabilityGrid: migrateAvailabilityGrid(input.availabilityGrid),
-		digestOrientation: input.digestOrientation === 'columns' ? 'columns' : 'rows',
-		digestDays: input.digestDays === 'may' ? 'may' : 'all',
-		suggestionColor: sanitizeSuggestionColor(input.suggestionColor),
-		openRvInReadingView: input.openRvInReadingView !== false,
-		abbreviateDayparts: input.abbreviateDayparts !== false,
-		attemptLogWidth: input.attemptLogWidth === 'auto' || input.attemptLogWidth === 'column' ? input.attemptLogWidth : 'full',
-		wideQuickFacts: input.wideQuickFacts !== false,
-		wideHubsAddress: input.wideHubsAddress !== false,
-		wideVisitButtons: input.wideVisitButtons !== false,
-		centerDashboard: input.centerDashboard !== false,
-		centerVisitNotes: input.centerVisitNotes !== false,
-		centerSuggestions: input.centerSuggestions !== false,
 		urgencyPalette: sanitizeUrgencyPalette(input.urgencyPalette),
 		urgencyCustomColors: sanitizeUrgencyColors(input.urgencyCustomColors),
-		mapShade: sanitizeMapShade(input.mapShade),
 		routeProvider: sanitizeRouteProvider(input.routeProvider),
 		digestTrySoftMin: unitRate(input.digestTrySoftMin, DEFAULT_TRY_SOFT_MIN),
 		digestAvoidSoftMax: unitRate(input.digestAvoidSoftMax, DEFAULT_AVOID_SOFT_MAX),
 		digestAvoidMinTrials: wholeInRange(input.digestAvoidMinTrials, 1, 30, DEFAULT_AVOID_MIN_TRIALS),
 		digestTryMinHomes: wholeInRange(input.digestTryMinHomes, 1, 30, DEFAULT_TRY_MIN_HOMES),
 		priorityNudgeEvery: nudgeEvery(input.priorityNudgeEvery),
-		glancableChrome: sanitizeGlancableChrome(input.glancableChrome),
-		glancablePaddingY: boundedNumber(input.glancablePaddingY, 0, 64, DEFAULT_GLANCABLE_PADDING_Y),
-		glancablePaddingX: boundedNumber(input.glancablePaddingX, 0, 64, DEFAULT_GLANCABLE_PADDING_X),
-		glancableMaxLineChars: lineChars(input.glancableMaxLineChars),
 		glancableFontScale: boundedNumber(input.glancableFontScale, 0.5, 2.5, DEFAULT_GLANCABLE_FONT_SCALE),
 		glancableFitCount: fitCount(input.glancableFitCount),
-		glancableLines: sanitizeGlancableLines(input.glancableLines),
-		showUrgencyBadge: input.showUrgencyBadge !== false,
-		showPriorityBadge: input.showPriorityBadge !== false,
-		showRouteBadge: input.showRouteBadge !== false,
-		visitsNewestFirst: input.visitsNewestFirst !== false,
 		collapseOlderVisits: input.collapseOlderVisits !== false,
 		visibleVisitCount: wholeInRange(input.visibleVisitCount, 1, 30, DEFAULT_SETTINGS.visibleVisitCount),
-		showCardReturnStatus: input.showCardReturnStatus !== false,
-		cardReturnFormat: input.cardReturnFormat === 'long' ? 'long' : 'short',
-		cardTitleNameOnly: input.cardTitleNameOnly !== false,
 		compactMode: compactModeFrom(input),
+		hubNotePath: typeof input.hubNotePath === 'string' ? input.hubNotePath.trim() : '',
 		returnHubNote: typeof input.returnHubNote === 'string' && input.returnHubNote.trim()
 			? input.returnHubNote.trim()
 			: DEFAULT_SETTINGS.returnHubNote,
 		campaignListFilter: sanitizeCampaignListFilter(input.campaignListFilter),
 		snoozeListFilter: sanitizeSnoozeListFilter(input.snoozeListFilter),
-		dashboardPagePreview: input.dashboardPagePreview === true,
 		newRvFolder: folderSetting(input.newRvFolder),
-		appendMetDateToFilename: input.filenameStampMigrated === true
-			? input.appendMetDateToFilename === true
-			: true,
-		filenameStampMigrated: true,
-		fullWidthCallout: input.fullWidthCallout === true,
-		hideStatusBar: input.hideStatusBar === true,
 		returnScope: sanitizeReturnScope(input.returnScope),
 		genderFilter: sanitizeGenderFilter(input.genderFilter),
 		customPublications: stringList(input.customPublications),
 		customMedia: stringList(input.customMedia),
 		customLessons: stringList(input.customLessons),
-		showStudyLiterature: input.showStudyLiterature === true,
-		leftAlignSuggestionBullets: input.leftAlignSuggestionBullets !== false,
-		glancableIconScale: boundedNumber(input.glancableIconScale, 0.5, 2.5, DEFAULT_SETTINGS.glancableIconScale),
-		splitCityLine: input.splitCityLine === true,
-		studyRatio: input.studyRatio === 'studies-lessons' ? 'studies-lessons' : 'lessons-studies',
-		studyShowSpoke: input.studyShowSpoke === true,
-		studyShowAttempted: input.studyShowAttempted === true,
-		mapSplitRatio: boundedNumber(input.mapSplitRatio, 0, 0.72, DEFAULT_SETTINGS.mapSplitRatio),
+		// A size saved under the old hub minimum of 0 comes up to the new one.
+		mapSplitRatio: clampMapSplit(boundedNumber(input.mapSplitRatio, 0, MAP_SPLIT_MAX, DEFAULT_SETTINGS.mapSplitRatio)),
 	};
 }
 
-/** Hub drag stops at 0. Note drag stops at 0.18. Both stop at 0.72. */
-export function clampMapSplit(value: number, surface: 'hub' | 'note'): number {
-	const min = surface === 'note' ? 0.18 : 0;
+/** The grip never closes the map. Hide map does. */
+export const MAP_SPLIT_MIN = 0.18;
+export const MAP_SPLIT_MAX = 0.72;
+
+/** One range for the hub, a base, and a note. */
+export function clampMapSplit(value: number): number {
 	if (!Number.isFinite(value)) return DEFAULT_SETTINGS.mapSplitRatio;
-	return Math.min(0.72, Math.max(min, value));
+	return Math.min(MAP_SPLIT_MAX, Math.max(MAP_SPLIT_MIN, value));
 }
 
 function stringList(value: unknown): string[] {
@@ -630,27 +594,6 @@ function finiteCoord(value: unknown, limit: number, fallback: number): number {
 	return parsed;
 }
 
-function mergeDateProperties(input: SettingsInput): string[] {
-	let names: string[];
-	if (Array.isArray(input.datePropertiesForWeekday)) {
-		names = uniqueDatePropertyNames(input.datePropertiesForWeekday);
-	} else if (typeof input.weekdayDateProperties === 'string') {
-		names = uniqueDatePropertyNames(parseDatePropertyNames(input.weekdayDateProperties));
-	} else {
-		return [...DEFAULT_SETTINGS.datePropertiesForWeekday];
-	}
-	if (names.length > 0 && !names.some((name) => name.toLowerCase() === 'last attempted')) {
-		names = [...names, 'Last Attempted'];
-	}
-	return names;
-}
-
-function nonEmptyString(value: unknown, fallback: string): string {
-	if (typeof value !== 'string') return fallback;
-	const trimmed = value.trim();
-	return trimmed || fallback;
-}
-
 const PRIORITY_BANDS: readonly PriorityBand[] = [1, 2, 3, 4, 5];
 
 function sanitizePriorityDays(value: unknown, fallback: PriorityDays): PriorityDays {
@@ -658,39 +601,6 @@ function sanitizePriorityDays(value: unknown, fallback: PriorityDays): PriorityD
 	const next = { ...fallback };
 	for (const band of PRIORITY_BANDS) {
 		next[band] = positiveNumber(raw[band] ?? raw[String(band)], fallback[band], 3650);
-	}
-	return next;
-}
-
-function sanitizeSortChips(value: unknown): SortChipFlags {
-	const defaults = defaultSortChips();
-	if (!value || typeof value !== 'object') return defaults;
-	const raw = value as Record<string, unknown>;
-	const next = { ...defaults };
-	for (const id of SORT_CHIP_IDS) {
-		if (typeof raw[id] === 'boolean') next[id] = raw[id];
-	}
-	return next;
-}
-
-function sanitizeGlancableChrome(value: unknown): GlancableChromeFlags {
-	const defaults = defaultGlancableChrome();
-	if (!value || typeof value !== 'object') return defaults;
-	const raw = value as Record<string, unknown>;
-	const next = { ...defaults };
-	for (const key of Object.keys(defaults) as (keyof GlancableChromeFlags)[]) {
-		if (typeof raw[key] === 'boolean') next[key] = raw[key];
-	}
-	return next;
-}
-
-function sanitizeGlancableLines(value: unknown): GlancableLineFlags {
-	const defaults = defaultGlancableLines();
-	if (!value || typeof value !== 'object') return defaults;
-	const raw = value as Record<string, unknown>;
-	const next = { ...defaults };
-	for (const id of GLANCABLE_LINE_IDS) {
-		if (typeof raw[id] === 'boolean') next[id] = raw[id];
 	}
 	return next;
 }
@@ -742,14 +652,4 @@ function folderSetting(value: unknown): string {
 	const trimmed = value.trim().replace(/^\/+|\/+$/g, '').replace(/\\/g, '/');
 	if (!trimmed || trimmed.includes('..')) return '';
 	return trimmed;
-}
-
-function lineChars(value: unknown): number {
-	const parsed = typeof value === 'number'
-		? value
-		: typeof value === 'string' && value.trim() !== ''
-			? Number(value)
-			: Number.NaN;
-	if (!Number.isInteger(parsed) || parsed < 0 || parsed > 200) return 0;
-	return parsed;
 }

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { GLANCE_MATCH_SCOPE, glanceRecordFromNote, matchesGlanceQuery, parseGlanceQuery } from '../src/glance-search';
-import { stripRenameState } from '../src/rename-guard';
 import { isRvLocatorSurface } from '../src/rv-note-view';
 import { pinMatches, storeFrontmatter } from '../src/visit-paint-guard';
 
@@ -42,14 +41,7 @@ describe('locked next build', () => {
 		assert.equal(front.includes('this.visitPaint.delete'), false);
 	});
 
-	it('RV-157 strips a Templater rename request after New RV', () => {
-		assert.deepEqual(stripRenameState({ rename: 'all', mode: 'preview' }), { mode: 'preview' });
-		assert.deepEqual(stripRenameState({ mode: 'preview' }), { mode: 'preview' });
-		assert.equal(stripRenameState(null), null);
-		const main = source('src/main.ts');
-		const launch = main.slice(main.indexOf('private async launchNewRvTemplate'), main.indexOf('private async writeNewRvShare'));
-		assert.match(launch, /installRenameSwallow\(WorkspaceLeaf\)/);
-		assert.match(launch, /dismissNoteTitleModal/);
+	it('RV-157 asks for address and gender in New RV', () => {
 		assert.match(source('src/new-rv-modal.ts'), /Address is required\./);
 		assert.match(source('src/new-rv-modal.ts'), /Gender is required\./);
 		assert.match(source('src/new-rv-modal.ts'), /private gender: RvGender \| null = null/);
@@ -110,7 +102,6 @@ describe('locked next build', () => {
 		assert.match(css, /\.modal\.rv-locator-modal button\.rv-priority-seg\.is-selected \{[^}]*box-shadow:[^}]*0 0 0 4px #d6d6d6 !important/);
 		const edit = source('src/new-rv-modal.ts').slice(source('src/new-rv-modal.ts').indexOf('export class EditAttributesModal'));
 		assert.ok(edit.indexOf("mountGenderButton(button, 'Woman'") < edit.indexOf("mountGenderButton(button, 'Man'"));
-		assert.match(source('src/main.ts'), /pointNewNoteAtLogTemplates/);
 		assert.match(source('src/main.ts'), /scheduleReadingDecorate/);
 	});
 
@@ -149,7 +140,7 @@ describe('locked next build', () => {
 		assert.deepEqual(kept, ['Eve Carter']);
 		const view = source('src/glancable-view.ts');
 		const field = view.slice(view.indexOf('private ensureSearchField'), view.indexOf('private clearSearch'));
-		assert.match(field, /addEventListener\('input', \(\) => \{\s*this\.glanceQuery = input\.value;\s*this\.renderBody\(\);\s*\}\)/);
+		assert.match(field, /addEventListener\('input', \(\) => \{\s*this\.glanceQuery = input\.value;\s*this\.warmSearch\(\);\s*this\.renderBody\(\);\s*\}\)/);
 		assert.equal(field.includes('isTrusted'), false);
 		assert.equal(GLANCE_MATCH_SCOPE, 'all');
 		const daypart = glanceRecordFromNote({
@@ -201,9 +192,6 @@ describe('locked next build', () => {
 		assert.match(close, /settleReadingPlace/);
 		assert.equal(close.includes('scrollIntoView'), false);
 		assert.equal(close.includes('.focus('), false);
-		assert.match(main, /noteReadingScroller/);
-		const rewrite = main.slice(main.indexOf('private async pointNewNoteAtLogTemplates'), main.indexOf('private async writeNewRvShare'));
-		assert.match(rewrite, /process\(file/);
-		assert.equal(rewrite.includes('getMarkdownFiles'), false);
+		assert.match(main, /return keepNotePlace\(content\)/);
 	});
 });

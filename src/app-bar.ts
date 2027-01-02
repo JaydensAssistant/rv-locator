@@ -1,23 +1,27 @@
 import { setIcon, type IconName } from 'obsidian';
 import { closeUrgencyPopovers } from './urgency-popover';
 
+/** The buttons that open the map. An earth is one place: a card, an address, a pin. */
+export const MAP_ICON: IconName = 'map';
+
 /** Hub, bases, and the note use this row. One list so the five slots cannot drift. */
 export const APP_TABS: readonly { id: string; label: string; icon: IconName }[] = [
 	{ id: 'hub', label: 'Hub', icon: 'house' },
 	{ id: 'search', label: 'Search', icon: 'search' },
 	{ id: 'campaign', label: 'Campaign', icon: 'flag' },
-	{ id: 'map', label: 'Map', icon: 'earth' },
+	{ id: 'map', label: 'Map', icon: MAP_ICON },
 	{ id: 'new', label: 'New', icon: 'plus' },
 ];
 
-/** The icon the sort row uses when a preset has none of its own. */
-export const SORT_ICON: IconName = 'arrow-up-down';
+/** No arrows in it: the one under it, beside the sort's name, is the only arrow. */
+export const SORT_ICON: IconName = 'list-filter';
+export const FILTER_ICON: IconName = 'funnel';
 
 export type BarSurface = 'hub' | 'base' | 'note';
 
-/** RV-260. The hub's first tab is Sort. A base or a note still says Hub. */
+/** RV-260. The base (and a leftover hub note) shows Sort. A note still says Hub. */
 export function leadTab(surface: BarSurface): { id: string; label: string; icon: IconName } {
-	if (surface === 'hub') return { id: 'hub', label: 'Sort', icon: SORT_ICON };
+	if (surface === 'hub' || surface === 'base') return { id: 'hub', label: 'Sort', icon: SORT_ICON };
 	return APP_TABS[0] ?? { id: 'hub', label: 'Hub', icon: 'house' };
 }
 

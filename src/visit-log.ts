@@ -3,6 +3,7 @@ import { appendCompanionTaken } from './companions';
 import { calendarDaysSinceStamp, formatDaysAgo, formatExactVisitStamp, formatGlancableVisitStamp, stripStampAge } from './dates';
 import { emptyShare, shareTitles, type VisitShare } from './catalog';
 import { visitExtraMarkup, visitExtrasFromLine } from './visit-share';
+import { BUTTONS_MARK, notesMark, shortButtonRow } from './note-marks';
 import { stampDateTime } from './schedule';
 import { assignProperty, readProperty, removeProperty } from './frontmatter';
 
@@ -115,8 +116,8 @@ export function applyVisitFrontmatter(
 
 /**
  * Body text below the frontmatter.
- * A home visit inserts `##### <stamp>` just above Attempt Log, with a Meta Bind
- * textArea bound to the next `sVisitNNotes` property on the line below it.
+ * A home visit inserts `##### <stamp>` just above Attempt Log, with the
+ * mark of the next `sVisitNNotes` property on the line below it.
  * A second Home in the same rounded hour still inserts another stamp.
  * `### Recent Notes:` is added once, above the first visit stamp. An older
  * `### Visit Notes:` line is renamed. Notes
@@ -144,7 +145,9 @@ export function applyVisitBody(
 	let next = ensureAttemptLog(body);
 	if (outcome === 'home') next = insertHomeHeading(next, stamp, undefined, share);
 	const covered = coveredName.trim() ? ` — covered ${coveredName.trim()}` : '';
-	next = appendLogLine(next, `> - ${stamp} — ${visitPhrase(outcome === 'home', companion)}${covered}`);
+	const missExtra = outcome === 'miss' ? visitExtraMarkup(share).trim() : '';
+	const tail = missExtra ? ` ${missExtra}` : '';
+	next = appendLogLine(next, `> - ${stamp} — ${visitPhrase(outcome === 'home', companion)}${covered}${tail}`);
 	next = refreshHomeStampAges(next, now);
 	next = ensureVisitNotesHeading(next);
 	return ensureDashboardLeadBlank(unfoldDashboard(next));
@@ -164,7 +167,6 @@ export function unfoldDashboard(body: string): string {
 	return lines.join('\n');
 }
 
-const TWO_BUTTON_LINE = /^(>[\t ]*)`BUTTON\[\s*rv-log-home\s*,\s*rv-log-miss\s*\]`[\t ]*$/;
 /** Icon-only visit buttons. The tooltip names the button on hover and on a long press. */
 export const VISIT_BUTTON_FACES: Readonly<Record<string, { icon: string; tooltip: string }>> = {
 	'rv-log-home': { icon: 'door-open', tooltip: 'Home' },
@@ -174,133 +176,16 @@ export const VISIT_BUTTON_FACES: Readonly<Record<string, { icon: string; tooltip
 	'rv-archive': { icon: 'archive', tooltip: 'Archive' },
 };
 
-function faceLines(id: string): string[] {
-	const face = VISIT_BUTTON_FACES[id];
-	if (!face) return [];
-	return ['label: ""', `icon: ${face.icon}`, `tooltip: ${face.tooltip}`];
-}
-
-const VISIT_BUTTON_LINE = 'BUTTON[rv-log-home, rv-log-miss, rv-log-past, rv-log-housemate, rv-archive]';
-const VISIT_BUTTON_ROW = /^(>[\t ]*)`BUTTON\[[^\]]*rv-log-home[^\]]*rv-log-miss[^\]]*\]`[\t ]*$/;
-
-const VISIT_BUTTON_BLOCKS: ReadonlyArray<{ id: string; block: string }> = [
-	{
-		id: 'rv-log-past',
-		block: ['```meta-bind-button', ...faceLines('rv-log-past'), 'style: default', 'class: rv-visit-btn', 'id: rv-log-past', 'hidden: true', 'actions:', '  - type: command', '    command: rv-locator:log-past-visit', '```'].join('\n'),
-	},
-	{
-		id: 'rv-log-housemate',
-		block: ['```meta-bind-button', ...faceLines('rv-log-housemate'), 'style: default', 'class: rv-visit-btn', 'id: rv-log-housemate', 'hidden: true', 'actions:', '  - type: command', '    command: rv-locator:add-housemate', '```'].join('\n'),
-	},
-	{
-		id: 'rv-archive',
-		block: ['```meta-bind-button', ...faceLines('rv-archive'), 'style: default', 'class: rv-visit-btn', 'id: rv-archive', 'hidden: true', 'actions:', '  - type: command', '    command: rv-locator:archive-rv', '```'].join('\n'),
-	},
-];
-
-const BUTTON_FENCE = /^```meta-bind-button[\t ]*$/;
-const BUTTON_FACE_KEY = /^(?:label|icon|tooltip):/;
-
 /**
- * The four visit button blocks get an empty label, their icon, and a
- * tooltip, in place of the old text label. Other button blocks and every
- * other key are left alone.
- */
-export function iconizeVisitButtons(body: string): string {
-	const newline = body.includes('\r\n') ? '\r\n' : '\n';
-	const lines = body.split(/\r?\n/);
-	const out: string[] = [];
-	let changed = false;
-	for (let index = 0; index < lines.length; index += 1) {
-		const line = lines[index] ?? '';
-		if (!BUTTON_FENCE.test(line)) {
-			out.push(line);
-			continue;
-		}
-		let end = index + 1;
-		while (end < lines.length && !/^```[\t ]*$/.test(lines[end] ?? '')) end += 1;
-		const inner = lines.slice(index + 1, end);
-		const id = inner.map((item) => /^id:\s*(\S+)\s*$/.exec(item)?.[1]).find((value) => value != null) ?? '';
-		const face = faceLines(id);
-		if (face.length === 0) {
-			out.push(line, ...inner);
-		} else {
-			const labelAt = inner.findIndex((item) => /^label:/.test(item));
-			const kept = inner.filter((item, at) => at === labelAt || !BUTTON_FACE_KEY.test(item));
-			const insertAt = labelAt < 0 ? 0 : kept.indexOf(inner[labelAt] ?? '');
-			const rebuilt = [...kept.slice(0, insertAt), ...face, ...kept.slice(labelAt < 0 ? 0 : insertAt + 1)];
-			if (rebuilt.join('\n') !== inner.join('\n')) changed = true;
-			out.push(line, ...rebuilt);
-		}
-		if (end < lines.length) out.push(lines[end] ?? '');
-		index = end;
-	}
-	return changed ? out.join(newline) : body;
-}
-
-const HOISTED_BUTTON_IDS = ['rv-log-home', 'rv-log-miss', 'rv-log-past', 'rv-log-housemate', 'rv-archive'] as const;
-
-/**
- * A note with the Home / Not home button line gets Log past visit,
- * Add a housemate, and Archive beside them. Their hidden button blocks
- * sit at the top of the body so the ids exist before the button line renders.
- * A four-button line gains the housemate button. Notes without that line
- * are unchanged.
+ * An older note whose button line stops at Home and Not home, or has four, gets
+ * all five. Hidden button blocks and everything else in the note stay as they are.
  */
 export function ensureVisitButtons(body: string): string {
-	const newline = body.includes('\r\n') ? '\r\n' : '\n';
-	const lines = body.split(/\r?\n/);
-	const at = lines.findIndex((line) => VISIT_BUTTON_ROW.test(line) || TWO_BUTTON_LINE.test(line));
-	if (at < 0) return iconizeVisitButtons(body);
-	const lead = (VISIT_BUTTON_ROW.exec(lines[at] ?? '') ?? TWO_BUTTON_LINE.exec(lines[at] ?? ''))?.[1] ?? '> ';
-	lines[at] = `${lead}\`${VISIT_BUTTON_LINE}\``;
-	const split = splitHoistedButtons(lines);
-	const present = new Set(split.blocks.map(buttonBlockId));
-	for (const spec of VISIT_BUTTON_BLOCKS) {
-		if (!present.has(spec.id)) split.blocks.push(spec.block.split('\n'));
-	}
-	split.blocks.sort((left, right) => hoistRank(buttonBlockId(left)) - hoistRank(buttonBlockId(right)));
-	const kept = trimEdgeBlanks(split.kept);
-	const hoisted = split.blocks.flatMap((block, index) => (index === 0 ? block : ['', ...block]));
-	const joined = [...hoisted, '', ...kept].join(newline);
-	const trailing = body.endsWith('\n') || body.endsWith('\r\n') ? newline : '';
-	return iconizeVisitButtons(joined.endsWith(newline) ? joined : `${joined}${trailing}`);
-}
-
-function hoistRank(id: string): number {
-	const rank = HOISTED_BUTTON_IDS.indexOf(id as (typeof HOISTED_BUTTON_IDS)[number]);
-	return rank < 0 ? HOISTED_BUTTON_IDS.length : rank;
-}
-
-function buttonBlockId(block: readonly string[]): string {
-	return block.map((item) => /^id:\s*(\S+)\s*$/.exec(item)?.[1]).find((value) => value != null) ?? '';
-}
-
-function splitHoistedButtons(lines: readonly string[]): { kept: string[]; blocks: string[][] } {
-	const kept: string[] = [];
-	const blocks: string[][] = [];
-	for (let index = 0; index < lines.length; index += 1) {
-		const line = lines[index] ?? '';
-		if (!BUTTON_FENCE.test(line)) {
-			kept.push(line);
-			continue;
-		}
-		let end = index + 1;
-		while (end < lines.length && !/^```[\t ]*$/.test(lines[end] ?? '')) end += 1;
-		const chunk = lines.slice(index, Math.min(end + 1, lines.length));
-		if (HOISTED_BUTTON_IDS.includes(buttonBlockId(chunk) as (typeof HOISTED_BUTTON_IDS)[number])) blocks.push(chunk);
-		else kept.push(...chunk);
-		index = end;
-	}
-	return { kept, blocks };
-}
-
-function trimEdgeBlanks(lines: readonly string[]): string[] {
-	let start = 0;
-	let end = lines.length;
-	while (start < end && (lines[start] ?? '').trim() === '') start += 1;
-	while (end > start && (lines[end - 1] ?? '').trim() === '') end -= 1;
-	return lines.slice(start, end);
+	return body.split('\n').map((line) => {
+		const text = line.replace(/\r$/, '');
+		const lead = shortButtonRow(text, Object.keys(VISIT_BUTTON_FACES));
+		return lead == null ? line : `${lead}${BUTTONS_MARK}${line.slice(text.length)}`;
+	}).join('\n');
 }
 
 /** `success`, `success with Devin`, or `not home`. The companion is only kept on a Home. */
@@ -308,10 +193,6 @@ export function visitPhrase(home: boolean, companion?: unknown): string {
 	if (!home) return 'not home';
 	const name = typeof companion === 'string' ? companion.trim() : '';
 	return name ? `success with ${name}` : 'success';
-}
-
-export function visitNotesField(property: string): string {
-	return `\`INPUT[textArea:${property}]\``;
 }
 
 /** `sVisit1Notes` on a note with none, otherwise one past the highest number already used. */
@@ -359,6 +240,8 @@ export function refreshHomeStampAges(body: string, today: Date): string {
 	return joined;
 }
 
+/** A visit heading or a Log entry starts with its stamp. The same words inside a sentence are a person's. */
+const STAMP_LEAD = /^(?:>[\t ]*)*(?:#{2,6}|[-*])[\t ]+(?:\*\*)?/;
 const DATED_STAMP = /(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat),?\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\s+[—–-]\s+[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}/gi;
 
 /**
@@ -395,7 +278,10 @@ export function restoreExactVisitClocks(markdown: string, frontmatter?: Record<s
 	let next = markdown;
 	for (const [rounded, exact] of replacements) {
 		if (!exact || !next.includes(rounded)) continue;
-		next = next.replaceAll(rounded, exact);
+		next = next.split('\n').map((line) => {
+			const lead = STAMP_LEAD.exec(line)?.[0] ?? '';
+			return lead && line.startsWith(rounded, lead.length) ? `${lead}${exact}${line.slice(lead.length + rounded.length)}` : line;
+		}).join('\n');
 	}
 	return next;
 }
@@ -582,8 +468,13 @@ function migrateHeadingToCallout(lines: string[], start: number): string[] {
 	return [...lines.slice(0, start), ...callout, ...lines.slice(end)];
 }
 
+/** Drops the blank lines at the end. Spaces that end the last line stay. */
+function withoutEndBlanks(text: string): string {
+	return text.trim() === '' ? '' : text.replace(/\r?\n\s*$/, '');
+}
+
 export function ensureAttemptLog(body: string): string {
-	const normalized = body.replace(/\s*$/, '');
+	const normalized = withoutEndBlanks(body);
 	const lines = normalized.split('\n');
 	const found = findAttemptLog(lines);
 	if (!found) {
@@ -605,7 +496,7 @@ export function insertHomeHeading(body: string, stamp: string, notesProperty?: s
 	));
 	const extra = visitExtraMarkup(share);
 	const heading = extra ? `${STAMP_LEVEL} ${stamp} ${extra}` : `${STAMP_LEVEL} ${stamp}`;
-	const field = visitNotesField(notesProperty ?? nextVisitNotesProperty(body));
+	const field = notesMark(notesProperty ?? nextVisitNotesProperty(body));
 	const notesAt = lines.findIndex((line) => line.trim() === VISIT_NOTES_HEADING);
 	if (notesAt >= 0) {
 		let at = notesAt + 1;
@@ -644,7 +535,20 @@ export function appendShareToFirstStamp(body: string, share: VisitShare): string
 	return lines.join('\n');
 }
 
-export function appendLogLine(body: string, line: string): string {
+/**
+ * Where the Log's own lines stop. Text in the Return Suggestions box under a
+ * nested Log is one quote mark shallower, after a blank line.
+ */
+function logLinesEnd(lines: readonly string[], start: number, end: number): number {
+	const depth = quoteDepth(lines[start] ?? '');
+	let last = end;
+	while (last > start + 1 && quoteDepth(lines[last - 1] ?? '') < depth) last -= 1;
+	while (last < end && !/^(?:>\s*)+$/.test(lines[last] ?? '')) last += 1;
+	return lines.slice(last, end).some((line) => !/^(?:>\s*)+$/.test(line)) ? last : end;
+}
+
+/** `under` goes below the new entry as written. */
+export function appendLogLine(body: string, line: string, under: readonly string[] = []): string {
 	let lines = body.split('\n');
 	let found = findAttemptLog(lines);
 	if (!found) return body;
@@ -653,7 +557,7 @@ export function appendLogLine(body: string, line: string): string {
 		found = findAttemptLog(lines);
 		if (!found || found.kind !== 'callout') return body;
 	}
-	const end = sectionEnd(lines, found.index, 'callout');
+	const end = logLinesEnd(lines, found.index, sectionEnd(lines, found.index, 'callout'));
 	const section = lines.slice(found.index, end);
 	while (section.length > 1 && /^>\s*$/.test(section[section.length - 1] ?? '')) section.pop();
 	while (section.length > 0 && section[section.length - 1] === '') section.pop();
@@ -661,10 +565,10 @@ export function appendLogLine(body: string, line: string): string {
 	if (section.length > 1 && /^(?:>\s*)+\|/.test(section[section.length - 1] ?? '')) {
 		section.push(depth >= 2 ? '> >' : '>');
 	}
-	section.push(formatLogBullet(section[0] ?? '', line));
+	section.push(formatLogBullet(section[0] ?? '', line), ...under);
 	const rest = lines.slice(end);
-	const gap = rest.length > 0 && rest[0] !== '' ? [''] : [];
-	return [...lines.slice(0, found.index), ...section, ...gap, ...rest].join('\n').replace(/\s*$/, '') + '\n';
+	const gap = rest.length > 0 && rest[0] !== '' && !rest[0]?.startsWith('>') ? [''] : [];
+	return `${withoutEndBlanks([...lines.slice(0, found.index), ...section, ...gap, ...rest].join('\n'))}\n`;
 }
 
 function quoteDepth(line: string): number {
