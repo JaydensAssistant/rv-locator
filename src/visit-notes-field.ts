@@ -204,7 +204,8 @@ export function attachVisitNoteArea(area: HTMLTextAreaElement, path: string, key
 		resize.observe(area);
 	}
 	fitArea(area);
-	lastWidth = area.clientWidth;
+	// A box with text was just measured. An empty one is not laid out for this: the observer brings its width.
+	if (area.value !== '') lastWidth = area.clientWidth;
 	return () => {
 		if (area.value !== visitNoteValue(path, key)) writeVisitNote(path, key, area.value, id);
 		flushVisitNotes(path);

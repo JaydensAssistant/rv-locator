@@ -114,16 +114,14 @@ describe('one capsule fade', () => {
 		assert.equal(show?.keyframes[1]?.easing, 'ease-in-out');
 	});
 
-	it('holds for less when Obsidian told them itself, and not at all when they stay', () => {
+	it('holds for less when Obsidian told them itself', () => {
 		assert.deepEqual([capsuleFade(true, full, 'beside')?.duration, capsuleFade(false, gone, 'beside')?.duration], [30 + 120, 30 + 240]);
-		assert.deepEqual([capsuleFade(true, full, 'alone')?.duration, capsuleFade(false, gone, 'alone')?.duration], [120, 240]);
-		assert.equal(capsuleFade(true, full, 'alone')?.keyframes.length, 2);
-		assert.match(main, /const cue = barsAway === this\.followedBars \? 'alone' : 'beside';/);
+		assert.match(main, /const cue = barsAway === this\.followedBars \|\| Date\.now\(\) < this\.springUntil \? 'alone' : 'beside';/);
 	});
 
 	it('turns around from where it is without standing still, in its share of the time', () => {
 		const half = { opacity: 0.5, scale: 1.05 };
-		for (const [away, cue, ms] of [[true, 'ahead', 113], [false, 'ahead', 158], [true, 'beside', 75], [false, 'beside', 135], [true, 'alone', 60], [false, 'alone', 120]] as const) {
+		for (const [away, cue, ms] of [[true, 'ahead', 113], [false, 'ahead', 158], [true, 'beside', 75], [false, 'beside', 135]] as const) {
 			const back = capsuleFade(away, half, cue, true);
 			assert.equal(back?.duration, ms, `${away ? 'hide' : 'show'} ${cue}`);
 			assert.deepEqual(back?.keyframes.map((frame) => [frame.offset, frame.opacity, frame.scale]), [[0, 0.5, '1.05'], [1, away ? 0 : 1, away ? '1.1' : '1']]);

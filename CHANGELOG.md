@@ -4,6 +4,11 @@
 
 Not released. The version files still say 1.3.5.
 
+- iPhone: a visit opened from a hub shows whole at once, with its partners. The hub stays until the visit is ready.
+- iPhone: the tray, Sort, Filter, and the navigation button spring in and sink away the same way everywhere, also with the map and full screen. With Reduce Motion they fade.
+- Sort and Filter mark your tap at once, and the list follows right after.
+- Snooze has an alarm clock for its icon until you pick a value.
+- iPhone: scrolling a visit with the map open hides the bars, as it does without the map.
 - iPhone: the tray is Hub, Filter, Sort, Campaign, and Map. Filter and Sort open in its place, in the same slots, with the same movement, and their Close brings it back.
 - Filter has four buttons: Status, Snooze, Gender, and Campaign. Each tap moves one to its next value, and its icon changes with it. Hold Close to put them all back.
 - iPhone: Sort and Filter open over a visit too, and the visit stays. The hub has what you picked when you go back to it.
@@ -15,7 +20,7 @@ Not released. The version files still say 1.3.5.
 - Show all on the map comes as close as the pins allow, 12px from the edge, clear of the map buttons and the navigation. It keeps the map's direction.
 - iPhone: the button for the files is on hubs and bases too.
 - iPhone: hubs, bases, and visits have the same top, and everything fades under it the same way, with a map or without, at rest or scrolled. On a computer they fade under the bar.
-- On the map you are a larger green dot, with an arrow for the way you face. The first tap on My location may ask for the compass. Without it the arrow shows the way you move, and standing still there is only the dot.
+- On the map you are a 22px green dot with a beam for the way you face. Standing or walking, the beam follows the compass. While you drive, it follows the way you move. The first tap on My location may ask for the compass. Without it, standing still there is only the dot.
 - The map buttons keep their size and spacing. The map no longer gets smaller than they need.
 - Opening a visit from a full screen map shows the visit alone. Going back shows the hub with its split map.
 - iPhone: a drag along the sorts, or any other row that scrolls sideways, no longer opens a sidebar.

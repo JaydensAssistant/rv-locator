@@ -1238,7 +1238,6 @@ function decorateHubRow(root: HTMLElement, path: string, data: Record<string, un
 			decorateAddress(paragraph, path, data, host);
 			continue;
 		}
-		hubLabel.textContent = 'Hub:';
 		const address = labeledStrong(paragraph, 'address');
 		let line = paragraph.querySelector(':scope > .rv-hub-line');
 		if (!(line instanceof HTMLElement)) {
@@ -1556,7 +1555,6 @@ function showAddressLink(paragraph: HTMLElement, input: HTMLInputElement, path: 
 	link.style.setProperty('overflow', 'hidden', 'important');
 	link.style.setProperty('text-overflow', 'ellipsis', 'important');
 	link.style.setProperty('line-height', '1.25', 'important');
-	link.style.removeProperty('max-height');
 	link.style.setProperty('max-height', 'none', 'important');
 	const text = input.value.trim();
 	link.classList.toggle('is-empty', !text);
@@ -1602,16 +1600,33 @@ function fitHubOverflow(row: HTMLElement): void {
 	});
 }
 
+/** The width and the names a row was last fitted for. The same again needs no measuring, which would lay out the whole note. */
+const fittedHubs = new WeakMap<HTMLElement, { width: number; names: string }>();
+
 function armHubOverflow(row: Element): void {
 	if (!(row instanceof HTMLElement)) return;
-	fitHubOverflow(row);
-	if (row.dataset.rvHubOverflow === '1') return;
+	const names = row.dataset.rvHubs ?? '';
+	const watched = row.dataset.rvHubOverflow === '1';
+	// A watched row hears of every change of its width.
+	if (watched && fittedHubs.get(row)?.names === names) return;
+	const fit = (width: number): void => {
+		fitHubOverflow(row);
+		if (width > 0) fittedHubs.set(row, { width, names: row.dataset.rvHubs ?? '' });
+	};
+	fit(row.clientWidth);
+	if (watched) return;
 	row.dataset.rvHubOverflow = '1';
-	const again = (): void => fitHubOverflow(row);
-	globalThis.setTimeout(again, 0);
-	if (typeof ResizeObserver === 'undefined') return;
+	if (typeof ResizeObserver === 'undefined') {
+		globalThis.setTimeout(() => fitHubOverflow(row), 0);
+		return;
+	}
 	try {
-		const observer = new ResizeObserver(again);
+		const observer = new ResizeObserver(() => {
+			const width = row.clientWidth;
+			const last = fittedHubs.get(row);
+			if (last?.width === width && last.names === (row.dataset.rvHubs ?? '')) return;
+			fit(width);
+		});
 		observer.observe(row);
 	} catch {
 		/* The row is not a browser node. */

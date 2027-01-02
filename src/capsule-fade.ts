@@ -1,5 +1,9 @@
+import { AWAY_POSE, sinkOut, springIn } from './dock-motion';
+
 /**
- * The one fade of the navigation capsule, on every screen and for every reason.
+ * How the navigation capsule comes and goes, on every screen and for every reason.
+ * Alone, it moves as the rest of the dock does (dock-motion.ts). With Obsidian's own
+ * buttons, when a page is scrolled, it follows their fade, which is this file.
  *
  * The iPhone app draws the buttons beside it natively, so the numbers are fitted
  * to screen recordings of those, not to Obsidian's stylesheet. Only opacity, scale,
@@ -13,7 +17,7 @@ interface Leg { hold: number; left: number; beside: number; fade: number; easing
  * Who else is moving.
  * - `ahead`: the native buttons are told after this fade has started. See FadeFirst in native-bars.ts.
  * - `beside`: Obsidian has just told them itself, as when a note is scrolled.
- * - `alone`: the buttons stay as they are.
+ * - `alone`: another page, or a full screen map. The dock's own spring.
  */
 export type FadeCue = 'ahead' | 'beside' | 'alone';
 
@@ -43,6 +47,13 @@ export const CAPSULE_AWAY_SCALE = 1.1;
  */
 export const GLYPH_AWAY_BLUR_PX = 4;
 
+export interface CapsulePose {
+	opacity: number;
+	scale: number;
+	/** Set halfway through a spring. */
+	transform?: string;
+}
+
 export interface FadePlan {
 	keyframes: Keyframe[];
 	/** The same times for what is on the glass. */
@@ -61,12 +72,12 @@ export interface FadePlan {
  * Turned around halfway it never stands still. It takes the same share of the
  * hold and the fade as it has distance left, in one curve that starts slowly.
  */
-export function capsuleFade(away: boolean, from: { opacity: number; scale: number }, cue: FadeCue, turning = false): FadePlan | null {
+export function capsuleFade(away: boolean, from: CapsulePose, cue: Exclude<FadeCue, 'alone'>, turning = false): FadePlan | null {
 	const leg = away ? CAPSULE_HIDE : CAPSULE_SHOW;
 	const end = away ? { opacity: 0, scale: CAPSULE_AWAY_SCALE } : { opacity: 1, scale: 1 };
 	const left = Math.min(1, Math.abs(end.opacity - from.opacity));
 	if (left < 0.01) return null;
-	const wait = cue === 'ahead' ? leg.hold : cue === 'beside' ? leg.beside : 0;
+	const wait = cue === 'ahead' ? leg.hold : leg.beside;
 	const hold = turning ? 0 : wait;
 	const fade = Math.max(1, Math.round((leg.fade + wait - hold) * left));
 	const duration = hold + fade;
@@ -78,10 +89,12 @@ export function capsuleFade(away: boolean, from: { opacity: number; scale: numbe
 	];
 	// From what is on screen, so a fade that turns around keeps the blur it has.
 	const blur = (opacity: number): Keyframe => ({ filter: `blur(${Math.round((1 - opacity) * GLYPH_AWAY_BLUR_PX * 100) / 100}px)` });
+	// A spring that was under way when the page scrolled. It settles along the fade.
+	const moved = from.transform && from.transform !== 'none' ? [{ transform: from.transform }, { transform: 'none' }] : [{}, {}];
 	return {
 		duration,
 		hold,
-		keyframes: frames({ opacity: from.opacity, scale: String(from.scale) }, { opacity: end.opacity, scale: String(end.scale) }),
+		keyframes: frames({ opacity: from.opacity, scale: String(from.scale), ...moved[0] }, { opacity: end.opacity, scale: String(end.scale), ...moved[1] }),
 		glyphs: frames(blur(from.opacity), blur(end.opacity)),
 	};
 }
@@ -111,9 +124,10 @@ export class CapsuleFade {
 	 * state, so with no animation, or Reduce Motion, the change is instant.
 	 * Resolves once the fade is on screen.
 	 */
-	run(away: boolean, from: { opacity: number; scale: number }, cue: FadeCue): Promise<void> {
+	run(away: boolean, from: CapsulePose, cue: FadeCue): Promise<void> {
 		const turning = this.running !== null;
 		this.stop();
+		if (cue === 'alone') return this.move(away, from);
 		const view = this.capsule.ownerDocument.defaultView;
 		const still = view?.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 		const plan = still || typeof this.capsule.animate !== 'function' ? null : capsuleFade(away, from, cue, turning);
@@ -128,6 +142,28 @@ export class CapsuleFade {
 			for (const glyph of Array.from(glass.children)) this.beside.push(glyph.animate(plan.glyphs, time));
 		}
 		if (cue === 'ahead' && plan.hold) this.held = { animation, hold: plan.hold, left: (away ? CAPSULE_HIDE : CAPSULE_SHOW).left };
+		this.root.classList.add(FADING_CLASS);
+		const over = (): void => {
+			if (this.running === animation) this.stop();
+		};
+		animation.finished.then(over, over);
+		return animation.ready.then(() => {}, () => {});
+	}
+
+	/** The dock's own way, from wherever the capsule is. */
+	private move(away: boolean, from: CapsulePose): Promise<void> {
+		const gone = from.opacity < 0.01;
+		const pose = gone ? AWAY_POSE : { transform: from.transform ?? 'none', opacity: String(from.opacity) };
+		const glass = [this.capsule, ...this.others];
+		const moves = glass.flatMap((one) => (away ? sinkOut(one, pose) : springIn(one, pose)));
+		// The class has the size that the other fade ends at.
+		const still = { scale: String(gone ? 1 : from.scale) };
+		const [animation] = moves;
+		if (!animation) return Promise.resolve();
+		const duration = Number(animation.effect?.getComputedTiming().duration ?? 0);
+		for (const one of glass) moves.push(one.animate([still, away ? still : { scale: '1' }], { duration, fill: 'both' }));
+		this.running = animation;
+		this.beside = moves.slice(1);
 		this.root.classList.add(FADING_CLASS);
 		const over = (): void => {
 			if (this.running === animation) this.stop();
@@ -190,11 +226,11 @@ export class CapsuleFade {
 	}
 
 	/** What is on screen now, also halfway through a fade. */
-	now(): { opacity: number; scale: number } {
+	now(): CapsulePose {
 		const style = this.capsule.ownerDocument.defaultView?.getComputedStyle(this.capsule);
 		const opacity = Number.parseFloat(style?.opacity ?? '');
 		const scale = Number.parseFloat(style?.scale ?? '');
-		return { opacity: Number.isFinite(opacity) ? opacity : 1, scale: Number.isFinite(scale) ? scale : 1 };
+		return { opacity: Number.isFinite(opacity) ? opacity : 1, scale: Number.isFinite(scale) ? scale : 1, transform: style?.transform || 'none' };
 	}
 
 	stop(): void {

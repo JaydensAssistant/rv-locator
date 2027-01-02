@@ -1,5 +1,6 @@
 import { setIcon, type IconName } from 'obsidian';
 import { FILTER_ICON, MAP_ICON, SORT_ICON } from './app-bar';
+import { AWAY_POSE, DOCK_OUT, poseOf, sinkOut, springIn } from './dock-motion';
 import { CAPSULE_HIDE, CapsuleFade, type FadeCue } from './capsule-fade';
 import { NATIVE_ROW_TOP_PX } from './chrome-inset';
 import { paintArrow } from './dock-strip';
@@ -182,7 +183,7 @@ const PRESSABLE = '.rv-nav-selector, .rv-nav-files, .rv-nav-slot, .rv-bar-sort .
 /** A quick tap still shows the whole growth, which takes 160ms in styles.css. */
 const PRESS_MS = 170;
 /** Long enough for the capsule to be gone. */
-const AWAY_MS = CAPSULE_HIDE.fade + 40;
+const AWAY_MS = DOCK_OUT.move + 40;
 /** The same for a fade that was already going. It may still be holding, and longer than planned when the native call is late. */
 const HELD_AWAY_MS = AWAY_MS + 2 * CAPSULE_HIDE.hold;
 
@@ -221,10 +222,6 @@ export function watchGlassPress(doc: Document): () => void {
 }
 
 const OPEN_CLASS = 'rv-nav-open';
-/** The tray gives its place to a strip, or a strip to the tray: it fades where it is. */
-const HANDOFF_CLASS = 'is-handoff';
-/** Timed in styles.css too. */
-const HANDOFF_MS = 100;
 const TRAY_ID = 'rv-nav-tray';
 /** A tap on any of these is not a tap beside the dock. */
 const OURS = '.rv-nav-tray, .rv-nav-selector, .rv-nav-files, .rv-bar-shell';
@@ -269,55 +266,45 @@ function drawFilesIcon(button: HTMLElement): void {
 	button.appendChild(svg);
 }
 
-const STRIP_OUT_MS = 180;
-/** The same numbers as the tray's, in styles.css. */
-const STRIP_IN = { move: 340, show: 120, spring: 'cubic-bezier(0.34, 1.56, 0.64, 1)', from: 'translateY(10px) scale(0.94)' };
 const STRIP_ANIMATION = 'rv-strip-in';
+const TYPING_ANIMATION = 'rv-nav-typing';
+const PICTURE_CLASS = 'rv-bar-leaving';
 
-function stillMotion(doc: Document): boolean {
-	return doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
-}
-
-/** Where a strip is on screen now, also halfway through an animation. */
-function stripNow(el: HTMLElement): { transform: string; opacity: string } {
-	const style = el.ownerDocument.defaultView?.getComputedStyle(el);
-	return { transform: style?.transform || 'none', opacity: style?.opacity || '1' };
+/** What the strip holds: another kind in it is another thing that comes in. */
+function stripKind(bar: HTMLElement): string {
+	const row = bar.querySelector<HTMLElement>(':scope > .rv-bar-sort');
+	return row ? row.dataset.rvStrip ?? (row.classList.contains('is-filter') ? 'filter' : 'sort') : 'search';
 }
 
 /**
- * Search, sort, and filter arrive as the tray does. It is the glass itself that
- * moves, so the blur behind it stays. It takes taps from the first frame. One
- * that is still leaving turns around where it is. In the place of the tray it
- * only fades: the two are the same size, and a move would show both edges.
+ * Search, sort, and filter arrive as the tray does. It is the glass itself that moves, so
+ * the blur behind it stays. It takes taps from the first frame. One that is still leaving
+ * turns around where it is. Another one that leaves goes on leaving under it.
  */
-export function springStripIn(bar: HTMLElement): void {
-	const { ownerDocument: doc } = bar;
-	const leaving = doc.querySelector<HTMLElement>(`.${PICTURE_CLASS}`);
-	const inPlace = doc.querySelector(`.rv-nav.${HANDOFF_CLASS}`) !== null;
-	const from = leaving ? stripNow(leaving) : { transform: inPlace ? 'none' : STRIP_IN.from, opacity: '0' };
-	dropStripPicture(doc);
-	if (typeof bar.animate !== 'function') return;
+export function springStripIn(bar: HTMLElement, kind = stripKind(bar)): void {
+	const leaving = Array.from(bar.ownerDocument.querySelectorAll<HTMLElement>(`.${PICTURE_CLASS}`)).filter((picture) => picture.dataset.rvKind === kind).pop();
+	const from = leaving ? poseOf(leaving) : AWAY_POSE;
+	leaving?.remove();
 	for (const old of bar.getAnimations?.() ?? []) if (old.id === STRIP_ANIMATION) old.cancel();
-	bar.animate([{ opacity: from.opacity }, { opacity: 1 }], { id: STRIP_ANIMATION, duration: STRIP_IN.show, easing: 'ease-out' });
-	if (from.transform === 'none' || stillMotion(doc)) return;
-	bar.animate([{ transform: from.transform }, { transform: 'none' }], { id: STRIP_ANIMATION, duration: STRIP_IN.move, easing: STRIP_IN.spring });
+	springIn(bar, from, STRIP_ANIMATION);
 }
 
 /**
  * Search, sort, and filter leave as the tray does, from wherever they are. The
  * strip itself is emptied and hidden at once, so what comes next never waits for
- * it. A picture of it fades. With `inPlace` the tray is coming back in the same
- * place, and the picture fades there.
+ * it. A picture of it sinks.
  */
-export function fadeStripOut(bar: HTMLElement, inPlace = false): void {
+export function fadeStripOut(bar: HTMLElement): void {
 	const { ownerDocument: doc } = bar;
-	const now = stripNow(bar);
-	dropStripPicture(doc);
+	const now = poseOf(bar);
 	for (const old of bar.getAnimations?.() ?? []) if (old.id === STRIP_ANIMATION) old.cancel();
 	if (typeof bar.animate !== 'function') return;
 	if (bar.getBoundingClientRect().height < 1) return;
+	const kind = stripKind(bar);
+	doc.querySelectorAll<HTMLElement>(`.${PICTURE_CLASS}`).forEach((old) => { if (old.dataset.rvKind === kind) old.remove(); });
 	const picture = bar.cloneNode(true) as HTMLElement;
 	picture.classList.add(PICTURE_CLASS);
+	picture.dataset.rvKind = kind;
 	picture.removeAttribute('id');
 	picture.setAttribute('aria-hidden', 'true');
 	picture.inert = true;
@@ -326,21 +313,13 @@ export function fadeStripOut(bar: HTMLElement, inPlace = false): void {
 	bar.querySelectorAll('.rv-bar-sort, .rv-strip-scroll').forEach((row, at) => { if (rows[at]) rows[at].scrollLeft = row.scrollLeft; });
 	const fields = picture.querySelectorAll('input');
 	bar.querySelectorAll('input').forEach((field, at) => { if (fields[at]) fields[at].value = field.value; });
-	const still = inPlace || stillMotion(doc);
-	const out = still
-		? picture.animate([{ ...now }, { transform: now.transform, opacity: 0 }], { duration: inPlace ? HANDOFF_MS : STRIP_OUT_MS, easing: 'ease-in', fill: 'forwards' })
-		: picture.animate([
-			{ ...now, easing: 'ease-in' },
-			{ opacity: 0, offset: 140 / STRIP_OUT_MS },
-			{ transform: STRIP_IN.from, opacity: 0 },
-		], { duration: STRIP_OUT_MS, fill: 'forwards' });
 	const gone = (): void => { picture.remove(); };
-	out.finished.then(gone, gone);
+	const [out] = sinkOut(picture, now);
+	if (out) out.finished.then(gone, gone);
+	else gone();
 }
 
-const PICTURE_CLASS = 'rv-bar-leaving';
-
-/** Another strip is in its place now. */
+/** Every picture of a strip, when the strip itself is going for good. */
 export function dropStripPicture(doc: Document): void {
 	doc.querySelectorAll(`.${PICTURE_CLASS}`).forEach((picture) => { picture.remove(); });
 }
@@ -393,6 +372,7 @@ export class NavSelector {
 	/** For good, when the plugin stops. */
 	dispose(): void {
 		this.destroy();
+		dropStripPicture(this.doc);
 		this.outside.end();
 	}
 
@@ -408,7 +388,8 @@ export class NavSelector {
 			return;
 		}
 		this.stay();
-		const parts = this.parts?.root.isConnected ? this.parts : this.mount();
+		const shown = this.parts?.root.isConnected ? this.parts : null;
+		const parts = shown ?? this.mount();
 		const before = this.state;
 		this.state = state;
 		if (before?.surface !== state.surface || before?.path !== state.path) this.close();
@@ -418,7 +399,10 @@ export class NavSelector {
 			setIcon(parts.icon, face.icon);
 			parts.label.textContent = face.label;
 			parts.selector.setAttribute('aria-label', `${face.label}, navigation`);
+			// What it says now comes in as everything of the dock does. The glass stays.
+			if (shown && before) for (const part of [parts.icon, parts.label]) springIn(part);
 		}
+		if (!shown && !this.away) void parts.fade.run(false, { opacity: 0, scale: 1 }, 'alone');
 		// A full screen map has the whole screen. Everywhere else Obsidian's own button is missing.
 		parts.root.classList.toggle('has-files', state.surface !== 'map');
 		this.paintTray(parts, state);
@@ -496,22 +480,9 @@ export class NavSelector {
 		return this.placed?.width ?? null;
 	}
 
-	/** Back in the place of a strip, so it fades in where it will stay. */
+	/** The strip it gave way to was closed. */
 	showTray(): void {
-		const root = this.parts?.root;
-		if (root && !this.open) {
-			root.classList.add(HANDOFF_CLASS);
-			// The closed tray waits lower and smaller. It moves up now, while nothing of it shows.
-			void root.offsetHeight;
-		}
 		this.openTray();
-		if (!this.open) root?.classList.remove(HANDOFF_CLASS);
-	}
-
-	private handOff(root: HTMLElement): void {
-		root.classList.add(HANDOFF_CLASS);
-		// Gone by then. Without the class it goes back, unseen, to where the next opening starts.
-		this.doc.defaultView?.setTimeout(() => { root.classList.remove(HANDOFF_CLASS); }, HANDOFF_MS + 40);
 	}
 
 	isOpen(): boolean {
@@ -638,7 +609,6 @@ export class NavSelector {
 		if (!parts || this.open || this.away) return;
 		this.layout();
 		this.open = true;
-		parts.root.classList.remove(HANDOFF_CLASS);
 		parts.root.classList.add('is-open');
 		this.doc.body.classList.add(OPEN_CLASS);
 		parts.selector.setAttribute('aria-expanded', 'true');
@@ -655,8 +625,6 @@ export class NavSelector {
 		const parts = this.parts;
 		if (parts) {
 			parts.root.classList.remove('is-open');
-			// Filter and Sort open in the same place. The tray does not sink away under them.
-			if (picked === 'filter' || picked === 'sort') this.handOff(parts.root);
 			parts.selector.setAttribute('aria-expanded', 'false');
 			if (refocus) parts.selector.focus({ preventScroll: true });
 			else (this.slots().find((slot) => slot === this.doc.activeElement))?.blur();
@@ -730,7 +698,7 @@ export class NavSelector {
 		const seen = typing ? keyboardInset(this.tallest.height, height, view.visualViewport) : { open: false, inset: 0 };
 		const native = nativeKeyboardPx(this.doc);
 		const keyboard = { open: seen.open || native > 0, inset: Math.max(seen.inset, native) };
-		parts.root.classList.toggle('is-typing', keyboard.open);
+		this.paintTyping(parts, keyboard.open);
 		if (keyboard.open) {
 			// The content keeps its place. Only the strip, search or sort, sits on the keyboard.
 			this.close();
@@ -766,6 +734,19 @@ export class NavSelector {
 	 * layout leaves a running motion alone. A first appearance, a new screen
 	 * size, and Reduce Motion get none.
 	 */
+	/** The keyboard comes over the capsule, or has left it. */
+	private paintTyping(parts: Parts, typing: boolean): void {
+		const { root, selector } = parts;
+		if (root.classList.contains('is-typing') === typing) return;
+		const running = (selector.getAnimations?.() ?? []).filter((one) => one.id === TYPING_ANIMATION);
+		const from = running.length || typing ? poseOf(selector) : AWAY_POSE;
+		root.classList.toggle('is-typing', typing);
+		for (const one of running) one.cancel();
+		if (root.classList.contains('is-away')) return;
+		if (!typing) springIn(selector, from, TYPING_ANIMATION);
+		else for (const one of sinkOut(selector, from, TYPING_ANIMATION)) one.finished.then(() => { one.cancel(); }, () => {});
+	}
+
 	private setMotion(el: HTMLElement, view: Window, next: { screen: number; width: number; bottom: number }): void {
 		const before = this.placed;
 		const samePlace = before != null && before.screen === next.screen && before.bottom === next.bottom;

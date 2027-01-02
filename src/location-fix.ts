@@ -1,4 +1,4 @@
-import { readCourse } from './heading';
+import { readTravel, type Place, type Travel } from './heading';
 import type { LatLon } from './types';
 
 /** How long a GPS fix is reused. Base, map, and Nearby share this one window. */
@@ -19,7 +19,7 @@ let failed: { kind: LocationFailure; at: number } | null = null;
 let inflight: Promise<LatLon | null> | null = null;
 let watch: { geo: Geolocation; id: number; startedAt: number } | null = null;
 const watchers = new Set<() => void>();
-const courseWatchers = new Set<(course: number | null) => void>();
+const courseWatchers = new Set<(travel: Travel) => void>();
 
 /** A shown view with no word from the watch for this long starts it again. iOS can drop one without an error. */
 export const LOCATION_WATCH_STALE_MS = 30 * 1000;
@@ -107,14 +107,17 @@ function startWatch(geo: Geolocation, now: number): void {
 	stopWatch();
 	const mine = { geo, id: -1, startedAt: now };
 	watch = mine;
+	let before: Place | null = null;
 	const id = geo.watchPosition(
 		(position) => {
 			if (watch !== mine) return;
 			const fix = { lat: position.coords.latitude, lon: position.coords.longitude };
 			if (!usable(fix)) return;
 			rememberLocationFix(fix);
-			const course = readCourse(position.coords);
-			for (const heard of [...courseWatchers]) heard(course);
+			const here: Place = { ...fix, at: position.timestamp > 0 ? position.timestamp : Date.now() };
+			const travel = readTravel(position.coords, here, before);
+			before = here;
+			for (const heard of [...courseWatchers]) heard(travel);
 			tellWatchers();
 		},
 		(error) => {
@@ -149,8 +152,8 @@ export function watchLocation(geo: Geolocation, heard: () => void): () => void {
 	};
 }
 
-/** The direction of travel with each position of the watch above, or null standing still. Starts no watch of its own. */
-export function watchCourse(heard: (course: number | null) => void): () => void {
+/** The direction and the speed of travel with each position of the watch above. No direction standing still. Starts no watch of its own. */
+export function watchCourse(heard: (travel: Travel) => void): () => void {
 	courseWatchers.add(heard);
 	return () => { courseWatchers.delete(heard); };
 }

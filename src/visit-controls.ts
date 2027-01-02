@@ -6,7 +6,7 @@ import { attemptLogDateParts, calendarDaysSince, formatGlanceableCounter, stripS
 import { fitTitleRow, mountFittedTitle, showTitlePopover, watchTitleRow } from './title-fit';
 import { layoutVisitNotes, mountHeadingChevron, type VisitLayoutOptions } from './visit-display';
 import { logIdentityText, type LogNoteFacts } from './log-identity';
-import { parseLogBullet, stampDateTime } from './schedule';
+import { headingNewestIndex, parseLogBullet, stampDateTime } from './schedule';
 
 /** A rendered stamp or Attempt Log line, resolved against the file on click. */
 export interface VisitTarget {
@@ -338,9 +338,23 @@ function companionSearchRoot(heading: HTMLElement): HTMLElement {
 	return heading.ownerDocument.body;
 }
 
+let noteText: (path: string) => string | undefined = () => undefined;
+
+/** Where the text of an open note is. Reading view draws the log after the visits, so the page alone says who was there too late. */
+export function readVisitNamesFrom(read: (path: string) => string | undefined): () => void {
+	noteText = read;
+	return () => { if (noteText === read) noteText = () => undefined; };
+}
+
 /** Companion from this visit's attempt-log line. Another visit's name is not used. */
 function companionNear(heading: HTMLElement, when: Date): string {
 	if (heading.dataset.rvCompanion != null) return heading.dataset.rvCompanion.trim();
+	const text = noteText(heading.closest<HTMLElement>('[data-rv-note-file]')?.dataset.rvNoteFile ?? '');
+	if (text) {
+		const line = headingLine(heading);
+		const named = publisherForVisit(text, when, line >= 0 ? headingNewestIndex(text, when, line) : domNewestIndex(heading, when));
+		if (named) return named;
+	}
 	const root = companionSearchRoot(heading);
 	if (!(root instanceof HTMLElement) || typeof root.querySelectorAll !== 'function') return '';
 	const lines: string[] = [];

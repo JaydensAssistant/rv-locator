@@ -1,3 +1,4 @@
+import { DOCK_AWAY } from '../src/dock-motion';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
@@ -379,13 +380,13 @@ describe('the blur of a fade', () => {
 describe('the sort strip leaves as the tray does', () => {
 	const strip = (reduced: boolean): { doc: Document; bar: HTMLElement; end: () => void } => {
 		const { window: view } = new JSDOM('<body><div class="rv-bar-shell is-sort-open"><div class="rv-bar-sort"><button>Close</button></div></div></body>');
-		let end = (): void => {};
+		const ends: (() => void)[] = [];
 		view.matchMedia = (() => ({ matches: reduced })) as unknown as typeof view.matchMedia;
 		const proto = view.HTMLElement.prototype as unknown as { animate: unknown; getBoundingClientRect: unknown };
-		proto.animate = () => ({ finished: new Promise<void>((resolve) => { end = resolve; }) });
+		proto.animate = () => ({ finished: new Promise<void>((resolve) => { ends.push(resolve); }) });
 		proto.getBoundingClientRect = () => ({ height: 62 });
 		const doc = view.document as unknown as Document;
-		return { doc, bar: doc.querySelector('.rv-bar-shell') as HTMLElement, end: () => { end(); } };
+		return { doc, bar: doc.querySelector('.rv-bar-shell') as HTMLElement, end: () => { for (const end of ends) end(); } };
 	};
 
 	it('fades a picture that takes no touch, then drops it', async () => {
@@ -411,18 +412,22 @@ describe('the sort strip leaves as the tray does', () => {
 		assert.ok(frames.flat().every((frame) => frame.transform === undefined || frame.transform === 'none'));
 	});
 
-	it('only fades in the place of the tray, so the glass never moves between the two', () => {
+	it('springs in the place of the tray too, and turns around only for the same strip', () => {
 		const { doc, bar } = strip(false);
 		const frames: Keyframe[][] = [];
 		(doc.defaultView as unknown as { HTMLElement: { prototype: { animate: unknown } } }).HTMLElement.prototype.animate = (next: Keyframe[]) => { frames.push(next); return { finished: new Promise(() => {}) }; };
-		springStripIn(bar);
-		assert.equal(frames.length, 2, 'from the capsule it springs');
+		springStripIn(bar, 'sort');
+		assert.deepEqual(frames, [[{ transform: DOCK_AWAY }, { transform: 'none' }], [{ opacity: '0' }, { opacity: 1 }]]);
+		fadeStripOut(bar);
 		frames.length = 0;
-		const tray = doc.createElement('div');
-		tray.className = 'rv-nav is-handoff';
-		doc.body.append(tray);
-		springStripIn(bar);
-		assert.deepEqual(frames, [[{ opacity: '0' }, { opacity: 1 }]]);
+		const sorts = doc.querySelector<HTMLElement>('.rv-bar-leaving')!;
+		sorts.style.opacity = '0.4';
+		springStripIn(bar, 'filter');
+		assert.equal(frames[1]?.[0]?.opacity, '0', 'the filters are not the sorts');
+		assert.ok(sorts.isConnected, 'and the sorts go on leaving');
+		springStripIn(bar, 'sort');
+		assert.equal(frames[3]?.[0]?.opacity, '0.4');
+		assert.equal(sorts.isConnected, false);
 	});
 });
 

@@ -52,7 +52,7 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	protected distanceEls = new Map<string, HTMLElement>();
 	protected distanceRows = new Map<string, RowModel>();
 	private position: LivePosition;
-	private chromeReady = false;
+	protected chromeReady = false;
 	/** Glancable uses a one-line banner so the cards stay the focus. */
 	protected quietBanner = false;
 	private geoTimer: number | null = null;
@@ -97,9 +97,10 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 		}, () => this.root?.isConnected === true && !hostIsHidden(this.root) && this.root.ownerDocument?.hidden !== true);
 		this.syncPositionSource();
 		this.register(() => this.stopLiveUpdates());
-		this.unsubSettings = this.plugin.subscribeViewRefresh(() => {
+		this.unsubSettings = this.plugin.subscribeViewRefresh((change) => {
 			if (!this.root?.isConnected || this.resting) return;
 			this.localSort = { ...this.plugin.nearbySort };
+			if (change === 'sort' && this.reorder()) return;
 			this.syncPositionSource();
 			if (this.data) this.onDataUpdated();
 			else if (this.mode === 'glancable' && !this.glanceDataSeen && this.totalRows() === 0) return;
@@ -150,6 +151,17 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	}
 
 	protected abstract paint(): void;
+
+	/** Only the sort changed. True when the cards on the page could simply be moved. */
+	protected reorder(): boolean {
+		return false;
+	}
+
+	/** For `reorder`, which does not go through `renderBody`. */
+	protected reordered(): void {
+		this.paintSortPresets();
+		if (this.effectiveSorts()[0]?.property === DISTANCE_COLUMN_ID) this.paintedOrder = this.orderKey();
+	}
 
 	protected renderBody(): void {
 		if (!this.chromeReady) this.ensureChrome();
@@ -823,8 +835,10 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 		if (kind && sortHere) {
 			const bar = this.plugin.sortBarHost(kind);
 			this.sortButtonsEl = fillStrip(bar, kind, this.plugin, {
-				sort: () => this.localSort,
+				// The list follows a frame later, and a second tap may come before it does.
+				sort: () => this.plugin.nearbySort ?? this.localSort,
 				repaint: () => {
+					this.localSort = { ...(this.plugin.nearbySort ?? this.localSort) };
 					dismissOpenMenus(this.root.ownerDocument);
 					this.paintSortPresets();
 				},

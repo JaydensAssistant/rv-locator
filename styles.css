@@ -3672,21 +3672,22 @@ button.rv-suggest-chevron {
 	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
 }
 
-/* You are here: a green dot with a white ring, 26px across, centered on the place. */
+/* You are here: a green dot with a white ring, 22px across, centered on the place. */
 .rv-map-user {
 	position: absolute;
 	box-sizing: border-box;
-	width: 26px;
-	height: 26px;
-	border: 3px solid #fff;
+	width: 22px;
+	height: 22px;
+	border: 2.5px solid #fff;
 	border-radius: 999px;
-	background: var(--interactive-accent);
-	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+	background: linear-gradient(to bottom, rgb(122, 190, 146), rgb(82, 152, 108)) padding-box;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
 	transform: translate(-50%, -50%);
 	pointer-events: none;
 }
 
-/* Which way you face. Its box is centered on the dot, so a turn never moves the dot. */
+/* Which way you go, or face: a beam from under the ring, its tip 32px from the place. Its box is
+   centered on the dot, so a turn never moves the dot. */
 .rv-map-heading {
 	position: absolute;
 	top: 50%;
@@ -3698,15 +3699,12 @@ button.rv-suggest-chevron {
 	transform-origin: 50% 50%;
 }
 
-.rv-map-heading path {
-	fill: var(--interactive-accent);
-	stroke: #fff;
-	stroke-width: 1px;
-	stroke-linejoin: round;
+.rv-beam-light stop {
+	stop-color: rgb(101, 170, 126);
 }
 
-.theme-dark .rv-map-heading path {
-	stroke: #16161a;
+.rv-beam-edge stop {
+	stop-color: #fff;
 }
 
 .rv-map-card {
@@ -12079,6 +12077,14 @@ body.is-phone .workspace-leaf-content:has(.rv-locator-full-base) > .view-header 
 	scrollbar-color: #373737 #1e1e1e;
 }
 
+/* A visit that opens from the hub is laid out at its real size behind the hub, and shown when it is whole. */
+.workspace-leaf > .workspace-leaf-content.rv-note-arriving {
+	position: absolute !important;
+	z-index: -1;
+	inset: 0;
+	opacity: 0;
+}
+
 .rv-new-rv-cover {
 	position: fixed;
 	inset: 0;
@@ -12608,8 +12614,8 @@ body.rv-iphone .rv-nav button.rv-nav-selector {
 		padding-left var(--rv-nav-move) var(--rv-nav-ease) var(--rv-nav-wait);
 }
 
-/* Where the capsule ends up when it leaves with Obsidian's own buttons. The way there and back is
-   a scripted fade, src/capsule-fade.ts. `scale` is apart from the press, which uses `transform`. */
+/* Where the capsule ends up when it is away. The way there and back is scripted: src/capsule-fade.ts
+   with Obsidian's own buttons, src/dock-motion.ts in every other case. `scale` is apart from the press, which uses `transform`. */
 body.rv-iphone .rv-nav.is-away button:is(.rv-nav-selector, .rv-nav-files) {
 	opacity: 0;
 	scale: 1.1;
@@ -12794,12 +12800,6 @@ body.rv-iphone .rv-nav.is-open .rv-nav-tray {
 	pointer-events: auto;
 	transform: none;
 	transition: transform 340ms var(--rv-glass-spring), opacity 120ms ease-out, visibility 0s;
-}
-
-/* The tray is giving its place to Filter or Sort. It fades where it is. */
-body.rv-iphone .rv-nav.is-handoff:not(.is-open) .rv-nav-tray {
-	transform: none;
-	transition: opacity 100ms ease-in, visibility 0s linear 100ms;
 }
 
 /* One slot for the tray, the sorts, and the filters: same size, same place, same press. */

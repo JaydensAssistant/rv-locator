@@ -94,10 +94,10 @@ export interface FilterValues {
 
 export type FilterId = keyof FilterValues;
 
-/** Tray order. The name and its icon are on the button until its filter is changed. Campaign is last: it often has nothing to do. */
+/** Tray order. The name and its icon are on the button until its filter is changed, so that icon is never one of the values' own. Campaign is last: it often has nothing to do. */
 export const FILTERS: readonly { id: FilterId; name: string; icon: string }[] = [
 	{ id: 'status', name: 'Status', icon: 'layers' },
-	{ id: 'snooze', name: 'Snooze', icon: 'moon' },
+	{ id: 'snooze', name: 'Snooze', icon: 'alarm-clock' },
 	{ id: 'gender', name: 'Gender', icon: 'user' },
 	{ id: 'campaign', name: 'Campaign', icon: 'flag' },
 ];

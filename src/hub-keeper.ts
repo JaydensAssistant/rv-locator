@@ -48,6 +48,10 @@ export interface KeeperHost {
 	landing(leaf: KeeperLeaf): void;
 	/** Every tab that still exists. */
 	leaves(): readonly KeeperLeaf[];
+	/** The hub stays on screen until this note is drawn, and then `leave` takes it off. False when the note shows at once. */
+	hold?(leaf: KeeperLeaf, note: KeptView, leave: () => void): boolean;
+	/** A note on its way is shown now. */
+	release?(): void;
 }
 
 interface Kept {
@@ -84,6 +88,17 @@ function readScrolls(root: HTMLElement): Kept['scrolls'] {
 		if (el.scrollTop || el.scrollLeft) found.push({ el, top: el.scrollTop, left: el.scrollLeft });
 	}
 	return found;
+}
+
+/**
+ * Obsidian empties the tab before it puts the next page in. A hub that was taken out and put
+ * back would be laid out again for nothing, so it is left alone. Null where that cannot be done.
+ */
+function keepInTab(tab: HTMLElement, page: HTMLElement): (() => void) | null {
+	const box = tab as HTMLElement & { setChildrenInPlace?: (nodes: Node[]) => void };
+	const fill = box.setChildrenInPlace;
+	if (typeof fill !== 'function') return null;
+	return stand(box, 'setChildrenInPlace', (nodes: Node[]) => { fill.call(box, [...nodes, page]); });
 }
 
 function sizeOf(leaf: KeeperLeaf): string {
@@ -144,8 +159,11 @@ export class HubKeeper {
 		for (const hub of this.host.hubs(leaf)) hub.rest();
 	}
 
-	/** Run Obsidian's open so that the note gets a new view and the hub's view is set aside. */
-	rest<T>(leaf: KeeperLeaf, open: () => T): T {
+	/**
+	 * Run Obsidian's open so that the note gets a new view and the hub's view is set aside.
+	 * With `whole` the hub is on screen until the note is drawn.
+	 */
+	rest<T>(leaf: KeeperLeaf, open: () => T, whole = false): T {
 		const { view } = leaf;
 		if (!view || !this.canRest(leaf)) return open();
 		const hubs = this.host.hubs(leaf);
@@ -154,10 +172,22 @@ export class HubKeeper {
 			this.drop();
 			this.kept = { leaf, view, hubs, scrolls: readScrolls(view.containerEl), touched: new Set(), allowNoFile: view.allowNoFile, size: sizeOf(leaf) };
 			view.allowNoFile = true;
-			view.containerEl.remove();
+			const stays = whole && next != null && this.host.hold != null ? keepInTab(leaf.containerEl, view.containerEl) : null;
+			if (!stays) view.containerEl.remove();
 			// Obsidian closes the view it finds here. It finds none.
 			leaf.view = null;
-			return proceed(next);
+			const opening = proceed(next);
+			if (stays && next) {
+				// The new page is in the tab by now. Obsidian waits only for what it loads.
+				stays();
+				const { kept } = this;
+				const leave = (): void => {
+					if (this.kept === kept && kept) for (const spot of kept.scrolls) Object.assign(spot, { top: spot.el.scrollTop, left: spot.el.scrollLeft });
+					view.containerEl.remove();
+				};
+				if (next.containerEl.parentElement !== leaf.containerEl || !this.host.hold?.(leaf, next, leave)) leave();
+			}
+			return opening;
 		});
 		// Obsidian is filling the hub's view after all, so the list is on its way out.
 		if (this.kept?.view !== view) for (const hub of hubs) hub.leave();
@@ -166,6 +196,7 @@ export class HubKeeper {
 
 	/** Run Obsidian's open so that the hub's own view is the one that opens. */
 	back<T>(leaf: KeeperLeaf, open: () => T): T {
+		this.host.release?.();
 		const { kept } = this;
 		const note = leaf.view;
 		if (!kept || !note || kept.leaf !== leaf) return open();
@@ -208,6 +239,7 @@ export class HubKeeper {
 
 	/** Close the hub that waits. The plugin unload ends here too. */
 	drop(): void {
+		this.host.release?.();
 		const { kept } = this;
 		this.kept = null;
 		if (kept) void closeQuietly(kept.view);

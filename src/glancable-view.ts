@@ -909,6 +909,29 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.afterListSwap();
 	}
 
+	/**
+	 * A new sort over the same notes. The cards are the same nodes in a new order, so the
+	 * rows are not read again, no card is checked or drawn, and the list is laid out once.
+	 */
+	protected override reorder(): boolean {
+		if (!this.chromeReady || !this.glanceDataSeen || this.leftHub || this.fillIdle || this.fillTimer || hostIsHidden(this.root)) return false;
+		const ranked = this.rankedGroups();
+		const groups = this.filterGlanceGroups(ranked);
+		const rows = groups[0]?.rows ?? [];
+		const cards = this.glanceCards();
+		if (groups.length !== 1 || groups[0]?.label || cards.length !== rows.length) return false;
+		const paths = new Set(cards.map((card) => (card.classList.contains('is-stub') ? '' : card.getAttribute('data-rv-path') ?? '')));
+		if (!rows.every((row) => paths.has(row.path))) return false;
+		const { scrollTop } = this.scrollEl;
+		rememberGlanceGroups(ranked, this.columns, this.glanceMemoryKey());
+		this.orderExistingCards(rows);
+		this.publishPinOrder(rows.map((row) => row.path));
+		this.reordered();
+		if (this.scrollEl.scrollTop !== scrollTop) this.scrollEl.scrollTop = scrollTop;
+		this.scheduleGlanceFrame();
+		return true;
+	}
+
 	/** A note edited while this list was away is right in its first frame. The other cards can wait for the fill. */
 	private paintTouched(rows: readonly RowModel[]): void {
 		const host = this.ensureCardGrid();
@@ -1930,14 +1953,23 @@ export class NearbyGlancableView extends NearbyBasesView {
 	 * other leaf, and onunload removes it when Glancable is no longer showing.
 	 */
 	private fillHubToFrame(): void {
-		this.clearHubFill();
-		fillHubFrame(this.root, this.hubFillNodes);
+		// A class that is taken off and put back lays out the whole list again, so only what changed is touched.
+		const before = this.hubFillNodes;
+		const marked: HTMLElement[] = [];
+		fillHubFrame(this.root, marked);
+		this.hubFillNodes = marked;
+		for (const node of before) if (!marked.includes(node)) node.classList.remove('rv-hub-fill');
+		if (this.topLeaf && this.topLeaf !== this.root.closest('.workspace-leaf-content')) this.leaveTop();
 		if (!hostIsHidden(this.root) && this.root.closest('.workspace-leaf-content[data-type="bases"]')) this.seatTop(false);
 	}
 
 	private clearHubFill(): void {
 		for (const node of this.hubFillNodes) node.classList.remove('rv-hub-fill');
 		this.hubFillNodes = [];
+		this.leaveTop();
+	}
+
+	private leaveTop(): void {
 		this.topLeaf?.classList.remove(LIST_TOP_CLASS, NOTE_TOP_CLASS);
 		this.topLeaf = null;
 	}

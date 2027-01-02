@@ -566,8 +566,8 @@ export class RvMapView extends ItemView {
 				this.headings.hearCompass(value, Date.now());
 				turn();
 			}),
-			watchCourse((value) => {
-				this.headings.hearCourse(value, Date.now());
+			watchCourse(({ course, speed }) => {
+				this.headings.hearCourse(course, Date.now(), speed);
 				turn();
 			}),
 		];
@@ -586,9 +586,10 @@ export class RvMapView extends ItemView {
 		let last = 0;
 		const step = (now: number): void => {
 			this.headingFrame = 0;
-			const goal = this.headings.read(Date.now())?.value ?? null;
+			const heard = this.headings.read(Date.now());
+			const goal = heard?.value ?? null;
 			if (goal === null || this.heading === null) this.heading = goal;
-			else this.heading = easeHeading(this.heading, goal, last ? Math.min(100, now - last) : 16);
+			else this.heading = easeHeading(this.heading, goal, last ? Math.min(100, now - last) : 16, heard?.source);
 			last = now;
 			this.paintHeading();
 			if (goal !== null && this.heading !== goal) this.headingFrame = view.requestAnimationFrame(step);
@@ -1874,16 +1875,38 @@ function drawNeedle(button: HTMLElement): SVGSVGElement {
 	return svg;
 }
 
-/** The arrow outside the dot, pointing north. Its box is centered on the dot, so it turns around the place itself. */
+/** From the middle of the dot: under its ring, whole to here, and gone at the tip. 68 degrees wide. */
+const BEAM = { from: 10.8, whole: 14.7, tip: 32, half: 34 } as const;
+/** How much of it is left on the way from `whole` to `tip`. */
+const BEAM_FADE: readonly (readonly [at: number, left: number])[] = [[BEAM.whole, 1], [17, 0.84], [20, 0.65], [23, 0.45], [26, 0.28], [29, 0.12], [BEAM.tip, 0]];
+let beams = 0;
+
+/** The beam outside the dot, pointing north. Its box is centered on the dot, so it turns around the place itself. */
 function drawHeading(dot: HTMLElement): SVGSVGElement {
 	const ns = 'http://www.w3.org/2000/svg';
+	const add = (parent: Element, tag: string, look: Record<string, string>): Element => {
+		const part = dot.ownerDocument.createElementNS(ns, tag);
+		for (const [name, value] of Object.entries(look)) part.setAttribute(name, value);
+		return parent.appendChild(part);
+	};
 	const svg = dot.ownerDocument.createElementNS(ns, 'svg');
 	svg.setAttribute('class', 'rv-map-heading');
 	svg.setAttribute('viewBox', '-32 -32 64 64');
 	svg.setAttribute('aria-hidden', 'true');
-	const path = dot.ownerDocument.createElementNS(ns, 'path');
-	path.setAttribute('d', 'M0 -29.5 L7.5 -15.5 H-7.5 Z');
-	svg.appendChild(path);
+	beams += 1;
+	const fade = (name: string, most: number): string => {
+		const id = `rv-beam-${name}-${beams}`;
+		const shade = add(svg, 'radialGradient', { id, gradientUnits: 'userSpaceOnUse', cx: '0', cy: '0', r: String(BEAM.tip), class: `rv-beam-${name}` });
+		for (const [at, left] of BEAM_FADE) add(shade, 'stop', { offset: String(at / BEAM.tip), 'stop-opacity': (most * left).toFixed(3) });
+		return `url(#${id})`;
+	};
+	const spot = (r: number, side: number): string => {
+		const turn = BEAM.half * side * Math.PI / 180;
+		return `${(Math.sin(turn) * r).toFixed(2)} ${(-Math.cos(turn) * r).toFixed(2)}`;
+	};
+	const { from, tip } = BEAM;
+	add(svg, 'path', { d: `M${spot(from, -1)} L${spot(tip, -1)} A${tip} ${tip} 0 0 1 ${spot(tip, 1)} L${spot(from, 1)} A${from} ${from} 0 0 0 ${spot(from, -1)} Z`, fill: fade('light', 0.85) });
+	add(svg, 'path', { d: `M${spot(from, -1)} L${spot(tip, -1)} M${spot(from, 1)} L${spot(tip, 1)}`, stroke: fade('edge', 0.75), 'stroke-width': '0.76', fill: 'none' });
 	dot.appendChild(svg);
 	return svg;
 }
