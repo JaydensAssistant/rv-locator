@@ -158,8 +158,8 @@ describe('one capsule fade', () => {
 			for (const [, list] of (body ?? '').matchAll(/transition:([^;]*);/g)) assert.doesNotMatch(list ?? '', /opacity|scale \d|filter|visibility/, selector);
 			assert.doesNotMatch(body ?? '', /\n\tfilter:/, selector);
 		}
-		assert.match(css, /\.rv-nav\.is-away button\.rv-nav-selector \{\s*opacity: 0;\s*scale: 1\.1;\s*\}/);
-		assert.match(css, /\.rv-nav\.is-away:not\(\.is-fading\) button\.rv-nav-selector \{\s*visibility: hidden;/);
+		assert.match(css, /\.rv-nav\.is-away button:is\(\.rv-nav-selector, \.rv-nav-files\) \{\s*opacity: 0;\s*scale: 1\.1;\s*\}/);
+		assert.match(css, /\.rv-nav\.is-away:not\(\.is-fading\) button:is\(\.rv-nav-selector, \.rv-nav-files\) \{\s*visibility: hidden;/);
 	});
 
 	it('tells the native bars two frames after the fade is on screen, once', async () => {

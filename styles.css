@@ -3506,16 +3506,49 @@ button.rv-suggest-chevron {
 	cursor: grabbing;
 }
 
-.theme-dark .rv-map-tile,
-.theme-dark .rv-map-tile-back,
-.theme-dark .rv-map-settle > .rv-map-tile,
-.theme-dark .rv-map-settle > .rv-map-tile-back {
+/* The size of the map, written for every frame of a grip drag. Inherited, each write restyled every
+   card of the list. Now only the element that carries it is restyled. */
+@property --rv-map-size {
+	syntax: '*';
+	inherits: false;
+}
+
+@property --rv-note-map {
+	syntax: '*';
+	inherits: false;
+}
+
+@property --rv-map-room {
+	syntax: '*';
+	inherits: false;
+}
+
+/* Every tile is in here. It turns and moves as one picture, so turned tiles show no seams, and dark
+   mode is one filter and not one for each tile. */
+.rv-map-ground,
+.rv-map-level {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 0;
+	height: 0;
+	transform-origin: 0 0;
+	pointer-events: none;
+}
+
+.rv-map-ground {
+	z-index: 0;
+	will-change: transform;
+}
+
+.theme-dark .rv-map-ground {
 	filter: invert(1) hue-rotate(180deg) saturate(0.65) brightness(0.95);
 }
 
 .rv-map-tile {
 	position: absolute;
 	width: 256px;
+	max-width: none;
 	height: 256px;
 	pointer-events: none;
 	user-select: none;
@@ -4744,7 +4777,6 @@ body.rv-wide-hubs .rv-dashboard .callout[data-callout="quote"]:not(.rv-locator-r
 
 .rv-hub-map .rv-map,
 .rv-hub-map .rv-map-stage,
-.rv-hub-map .rv-map-settle,
 .rv-hub-map .rv-map-pins {
 	flex: 1 1 auto;
 	min-height: 0 !important;
@@ -5001,6 +5033,18 @@ body.is-phone :is(.markdown-source-view.mod-cm6, .markdown-reading-view) .bases-
 
 .rv-map-pins {
 	z-index: 1;
+}
+
+/* A card is over every pin, whatever its urgency, and under the map buttons. */
+.rv-map-cards {
+	position: absolute;
+	inset: 0;
+	z-index: 3;
+	pointer-events: none;
+}
+
+.rv-map-cards > .rv-map-card {
+	pointer-events: auto;
 }
 
 .rv-map-bar {
@@ -6100,17 +6144,10 @@ body.rv-wide-hubs .rv-dashboard a.internal-link.rv-hub-chip {
 	-webkit-text-fill-color: transparent;
 }
 
-.rv-map-settle {
-	position: absolute;
-	inset: 0;
-	z-index: 0;
-	overflow: hidden;
-	pointer-events: none;
-}
-
 .rv-map-tile-back {
 	position: absolute;
-	z-index: 0;
+	width: 256px;
+	height: 256px;
 	pointer-events: none;
 	background-repeat: no-repeat;
 }
@@ -6883,8 +6920,7 @@ body.rv-center-visit-notes .rv-older-heading {
 }
 
 .workspace-leaf-content.is-note-map > .rv-note-map .rv-map,
-.workspace-leaf-content.is-note-map > .rv-note-map .rv-map-stage,
-.workspace-leaf-content.is-note-map > .rv-note-map .rv-map-settle {
+.workspace-leaf-content.is-note-map > .rv-note-map .rv-map-stage {
 	position: relative;
 	flex: 1 1 auto;
 	min-height: 0;
@@ -12401,9 +12437,9 @@ body.rv-iphone .rv-map-bar button {
 	color: #fff;
 }
 
-/* The smallest split. Four buttons only just clear Obsidian's own + below them. */
-body.rv-iphone .rv-map-shell.is-tight:not(.is-side) .rv-map:not(.is-fullscreen) .rv-map-bar,
-body.rv-iphone .rv-map-shell.is-tight:not(.is-side) .rv-hub-map:not(.is-fullscreen) > .rv-map-bar {
+/* The smallest split. Five buttons only just clear Obsidian's own + below them. */
+body .rv-map-shell.is-tight:not(.is-side) .rv-map:not(.is-fullscreen) .rv-map-bar,
+body .rv-map-shell.is-tight:not(.is-side) .rv-hub-map:not(.is-fullscreen) > .rv-map-bar {
 	top: 4px;
 	gap: 2px;
 }
@@ -12448,6 +12484,7 @@ body.rv-iphone {
 
 body.rv-iphone .rv-map-bar button,
 body.rv-iphone .rv-nav button.rv-nav-selector,
+body.rv-iphone .rv-nav button.rv-nav-files,
 body.rv-iphone .rv-nav .rv-nav-tray,
 body.rv-phone-nav.is-phone .rv-bar-shell {
 	background: var(--rv-glass-nav);
@@ -12463,6 +12500,7 @@ body.theme-light.rv-iphone {
 
 body.theme-light.rv-iphone .rv-map-bar button,
 body.theme-light.rv-iphone .rv-nav button.rv-nav-selector,
+body.theme-light.rv-iphone .rv-nav button.rv-nav-files,
 body.theme-light.rv-iphone .rv-nav .rv-nav-tray,
 body.theme-light.rv-phone-nav.is-phone .rv-bar-shell {
 	-webkit-backdrop-filter: blur(20px) saturate(140%);
@@ -12471,6 +12509,7 @@ body.theme-light.rv-phone-nav.is-phone .rv-bar-shell {
 
 /* The rim. On a map button it is brightest along the top and fades down the sides. */
 body.rv-iphone .rv-map-bar button::before,
+body.rv-iphone .rv-nav button.rv-nav-files::before,
 body.rv-iphone .rv-nav button.rv-nav-selector::before,
 body.rv-iphone .rv-nav .rv-nav-tray::before,
 body.rv-phone-nav.is-phone .rv-bar-shell::before {
@@ -12525,12 +12564,12 @@ body.rv-iphone .rv-nav button.rv-nav-selector {
 
 /* Where the capsule ends up when it leaves with Obsidian's own buttons. The way there and back is
    a scripted fade, src/capsule-fade.ts. `scale` is apart from the press, which uses `transform`. */
-body.rv-iphone .rv-nav.is-away button.rv-nav-selector {
+body.rv-iphone .rv-nav.is-away button:is(.rv-nav-selector, .rv-nav-files) {
 	opacity: 0;
 	scale: 1.1;
 }
 
-body.rv-iphone .rv-nav.is-away:not(.is-fading) button.rv-nav-selector {
+body.rv-iphone .rv-nav.is-away:not(.is-fading) button:is(.rv-nav-selector, .rv-nav-files) {
 	visibility: hidden;
 }
 
@@ -12565,6 +12604,51 @@ body.rv-iphone .rv-nav button.rv-nav-selector:is(:active, .is-pressed) {
 	transform: scale(1.06);
 	transition-duration: 160ms, 160ms, var(--rv-nav-move), var(--rv-nav-move);
 	transition-timing-function: ease-out, ease-out, var(--rv-nav-ease), var(--rv-nav-ease);
+}
+
+/* Opens Obsidian's file navigation from a visit note. The mirror of the button that Obsidian
+   draws top right: 44px, 20px from the side, its top on the safe area. Measured on a phone. */
+.rv-nav button.rv-nav-files {
+	display: none;
+}
+
+body.rv-iphone .rv-nav.has-files button.rv-nav-files {
+	position: fixed;
+	z-index: calc(var(--layer-cover, 5) + 1);
+	top: max(env(safe-area-inset-top, 0px), 8px);
+	left: calc(env(safe-area-inset-left, 0px) + 20px);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	width: 44px;
+	min-width: 44px;
+	height: 44px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	color: #fff;
+	-webkit-tap-highlight-color: transparent;
+	touch-action: manipulation;
+	transition: transform 350ms var(--rv-glass-spring), background-color 240ms ease-out;
+}
+
+body.rv-iphone .rv-nav button.rv-nav-files:is(:active, .is-pressed) {
+	background: var(--rv-glass-lit);
+	transform: scale(1.1);
+	transition-duration: 160ms;
+	transition-timing-function: ease-out;
+}
+
+.rv-nav-files svg {
+	width: 24px;
+	height: 24px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.9;
+	stroke-linecap: round;
+	stroke-linejoin: round;
 }
 
 /* iPhone navigation (src/nav-selector.ts). The script sets right, bottom, width, height, and
@@ -12721,7 +12805,7 @@ body.rv-iphone .rv-nav button.rv-nav-slot:is(:active, .is-pressed) {
 	transition-timing-function: ease-out;
 }
 
-body.rv-iphone .rv-nav button:is(.rv-nav-selector, .rv-nav-slot):focus-visible {
+body.rv-iphone .rv-nav button:is(.rv-nav-selector, .rv-nav-files, .rv-nav-slot):focus-visible {
 	outline: 2px solid #fff;
 	outline-offset: -3px;
 }
@@ -12769,8 +12853,14 @@ body.is-mobile:not(.rv-phone-nav) .rv-bar-shell:is(.is-search-open, .is-sort-ope
 	bottom: var(--keyboard-height, 0px) !important;
 }
 
-body.rv-phone-nav.rv-nav-open .rv-bar-shell {
+body.rv-phone-nav.rv-nav-open .rv-bar-shell:not(.rv-bar-leaving) {
 	visibility: hidden;
+}
+
+/* A picture of the strip on its way out. Whatever opens next is over it. */
+body.rv-phone-nav .rv-bar-shell.rv-bar-leaving {
+	transform-origin: 50% 100%;
+	pointer-events: none;
 }
 
 body.rv-phone-nav .rv-bar-shell .rv-app-slot:not(.is-on, .has-dot) {
@@ -12880,6 +12970,7 @@ body.rv-phone-nav.rv-map-open {
 @media (prefers-reduced-motion: reduce) {
 	body.rv-iphone .rv-map-bar button,
 	body.rv-iphone .rv-nav button.rv-nav-selector,
+	body.rv-iphone .rv-nav button.rv-nav-files,
 	body.rv-iphone .rv-nav button.rv-nav-slot,
 	body.rv-iphone .rv-nav .rv-nav-tray,
 	body.rv-iphone .rv-nav.is-open .rv-nav-tray,
@@ -12889,12 +12980,12 @@ body.rv-phone-nav.rv-map-open {
 		transition: none;
 	}
 
-	body.rv-iphone .rv-nav.is-away button.rv-nav-selector {
+	body.rv-iphone .rv-nav.is-away button:is(.rv-nav-selector, .rv-nav-files) {
 		scale: none;
 	}
 
 	body.rv-iphone .rv-map-bar button:is(:active, .is-pressed),
-	body.rv-iphone .rv-nav button:is(.rv-nav-selector, .rv-nav-slot):is(:active, .is-pressed) {
+	body.rv-iphone .rv-nav button:is(.rv-nav-selector, .rv-nav-files, .rv-nav-slot):is(:active, .is-pressed) {
 		transform: none;
 	}
 }

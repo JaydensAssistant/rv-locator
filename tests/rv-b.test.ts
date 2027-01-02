@@ -1129,7 +1129,7 @@ describe('RV-B5 hover tooltips', () => {
 		const map = source('src/map-view.ts');
 		assert.doesNotMatch(map, /setAttr\('title'|title: 'Full screen'|title: 'My location'|title: 'Show all'|title: 'Hide map'/);
 		assert.match(map, /armIconTooltip\(fullscreen, 'Full screen'\)/);
-		assert.match(map, /armHoverTooltip\(dot, 'Current location'/);
+		assert.match(map, /armHoverTooltip\(this\.userDot, 'Current location'/);
 		const suggest = source('src/suggest-field.ts');
 		assert.doesNotMatch(suggest, /row\.title = /);
 		assert.match(suggest, /armHoverTooltip\(row, item/);
@@ -1483,7 +1483,7 @@ describe('RV-B84 hub chrome uses the lowest urgency', () => {
 		const cotton = hubAccentColor('cotton-candy', ['#111111', '#222222', '#333333', '#444444']);
 		paintSurfaceAccent(bar, 'hub', cotton);
 		const color = window.getComputedStyle(map).color.replace(/\s/g, '');
-		assert.ok(color === 'rgb(20,172,135)' || color === '#14ac87', color);
+		assert.ok(color === 'rgb(5,151,209)' || color === '#0597d1', color);
 		const traffic = hubAccentColor('default', ['#111111', '#222222', '#333333', '#444444']);
 		paintSurfaceAccent(bar, 'hub', traffic);
 		const next = window.getComputedStyle(map).color.replace(/\s/g, '');

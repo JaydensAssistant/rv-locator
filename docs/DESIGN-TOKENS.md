@@ -11,11 +11,11 @@ Urgency comes from days since Last Spoke divided by the priority's threshold.
 | Band | Range | Glyph | Traffic light (default) |
 |---|---|---|---|
 | 0 | below 1 | ○ | `#1f8a4c` |
-| 1 | 1 to 2 | ! | `#d6a100` |
+| 1 | 1 to 2 | ! | `#f2ae00` |
 | 2 | 2 to 3 | !! | `#e06a00` |
 | 3 | 3 and up | !!! | `#d63c3c` |
 
-- Fourteen more presets and a custom set live in `src/urgency-palette.ts`. That file is the only place for a band color.
+- Five more themes and a custom set live in `src/urgency-palette.ts`. That file is the only place for a band color.
 - Snoozed is `#6b7a99`. The study pin is `#4c7dcc`.
 - The hub, the base, and general sheets use band 0. A note and its sheets use that note's band.
 - A badge has a 2px ring in the band color, a fill of that color at 22%, and ink adjusted for contrast.

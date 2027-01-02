@@ -89,7 +89,7 @@ describe('2026-10-12 dogfood round 2', () => {
 		assert.match(css, /\.rv-sort-close \{[^}]*flex:\s*0 0 40px !important/);
 		assert.match(css, /\.rv-locator-sortbar:has\(> \.rv-sort-close\) \.rv-locator-sort-preset \{[^}]*height:\s*40px !important/);
 		assert.match(css, /body\.rv-hide-backlinks \.status-bar \{\s*display:\s*none/);
-		assert.match(css, /\.theme-dark \.rv-map-tile-back/);
+		assert.match(css, /\.theme-dark \.rv-map-ground/);
 		assert.match(css, /\.workspace-leaf-content\.is-note-map > \.rv-note-map \.rv-map-pins \{[^}]*position:\s*absolute/);
 		assert.match(css, /--rv-note-map/);
 		assert.match(css, /\.rv-hub-map-handle::before \{[^}]*height:\s*40px/);

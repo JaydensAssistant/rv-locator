@@ -834,7 +834,10 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 			const bar = this.plugin.sortBarHost();
 			bar.replaceChildren();
 			this.sortButtonsEl = bar;
-			this.barSlot(bar, 'Close', 'x', false, () => { this.closeSortMenu(); });
+			this.barSlot(bar, 'Close', 'x', false, () => {
+				this.closeSortMenu();
+				this.plugin.backToTray?.();
+			});
 			const order = ['urgency', 'distance', 'attempted', 'spoke', 'priority', 'met', 'city'];
 			const presets = SORT_PRESETS
 				.slice()

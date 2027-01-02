@@ -929,7 +929,6 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		assert.match(map, /event\.button > 0/);
 		assert.match(map, /zoomToRevealPin\(zed\)/);
 		assert.match(map, /rv-map-tile-back/);
-		assert.match(map, /captureParentSettle/);
 		const css = readFileSync('styles.css', 'utf8');
 		assert.match(css, /\.rv-hub-line \{[^}]*grid-template-columns: max-content minmax\(0, 1fr\) 40px/s);
 		assert.doesNotMatch(css, /Phone width: the label sits above/);
@@ -990,7 +989,7 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 		map.zoom = 12;
 		map.paint();
 		assert.ok(root.querySelectorAll('.rv-map-tile-back[data-rv-parent="1"]').length > 0);
-		assert.ok((root.querySelector('.rv-map-settle')?.childElementCount ?? 0) > 0);
+		assert.ok((root.querySelector('.rv-map-ground > .rv-map-level')?.childElementCount ?? 0) > 0);
 		const pin = root.querySelector('button.rv-map-pin');
 		assert.ok(pin instanceof window.HTMLElement);
 		const PointerEventCtor = window.PointerEvent ?? window.MouseEvent;
@@ -1206,6 +1205,8 @@ document.getElementById('out').textContent = JSON.stringify(all('theme-dark').co
 			const card = root.querySelector<HTMLElement>('.rv-map-card');
 			assert.ok(card);
 			tap(card, 370, 220);
+			assert.equal(root.querySelector('.rv-map-card .rv-locator-file-link')?.textContent, 'Left Edge', 'a tap on the card stays on it');
+			tap(buttons[1]!, 370, 220);
 			assert.equal(root.querySelector('.rv-map-card .rv-locator-file-link')?.textContent, 'Right Edge');
 			void map.onClose();
 			root.remove();

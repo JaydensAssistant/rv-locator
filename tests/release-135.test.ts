@@ -899,7 +899,7 @@ describe('1.3.5 settings reset', () => {
 			collapseOlderVisits: false,
 			visibleVisitCount: 9,
 			glancableFontScale: 2,
-			urgencyPalette: 'pink',
+			urgencyPalette: 'sunset',
 			distanceTest: true,
 			digestTryMinHomes: 4,
 		});
@@ -915,7 +915,7 @@ describe('1.3.5 settings reset', () => {
 			[everyday.distanceUnit, everyday.compactMode, everyday.collapseOlderVisits, everyday.visibleVisitCount, everyday.glancableFontScale],
 			['miles', true, true, DEFAULT_SETTINGS.visibleVisitCount, 1],
 		);
-		assert.equal(everyday.urgencyPalette, 'pink');
+		assert.equal(everyday.urgencyPalette, 'sunset');
 		assert.equal(everyday.distanceTest, true);
 		const urgency = resetSettingsTab(current, 'urgency');
 		assert.equal(urgency.urgencyPalette, DEFAULT_SETTINGS.urgencyPalette);

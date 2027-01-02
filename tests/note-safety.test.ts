@@ -125,6 +125,7 @@ function rig(notes: Record<string, string>): Rig {
 		digestKeyApplied: 'before',
 		accentGate: { markApplied: () => {} },
 		viewRefreshers: new Set(),
+		mapCanvases: new Set(),
 		coverageDecisions: new Map(),
 		cachedFrontmatter: new Map(),
 		hubOverride: new Map(),

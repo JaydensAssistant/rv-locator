@@ -63,6 +63,14 @@ const TILE = 256;
 const SCALE_LINE_PX = 38.4;
 /** What keeps its own tap on a full screen pin's card: the name, a date, the return line, a badge. The rest opens the visit. */
 const FULL_CARD_CONTROL = 'a, button, [role="link"], .is-action, .rv-locator-card-actions';
+/** Two fingers that move this far around each other mean to turn the map. Less is a pinch. */
+const TURN_LOCK_PX = 25;
+/** Let go this close to north, and the map settles on north. */
+const NORTH_SNAP_DEG = 7;
+const NORTH_MS = 250;
+const KEY_TURN_DEG = 15;
+/** A level is placed from a tile near its middle, so its numbers stay small. Past this it starts over. */
+const LEVEL_REACH = 200;
 /** Waits before a failed tile is asked for again. */
 const TILE_RETRY_MS = [2_000, 6_000, 15_000] as const;
 
@@ -78,10 +86,25 @@ export class RvMapView extends ItemView {
 	private user: { lat: number; lon: number } | null = null;
 	private stage: HTMLElement | null = null;
 	private pinLayer: HTMLElement | null = null;
+	/** Over every pin and under the map buttons. Holds the one card of a full screen map. */
+	private cardLayer: HTMLElement | null = null;
 	private position: LivePosition | null = null;
 	/** The first fix centers the map. A later one only moves the dot. */
 	private userCentered = false;
-	private drag: { x: number; y: number; lat: number; lon: number; moved: boolean } | null = null;
+	private drag: { x: number; y: number; moved: boolean } | null = null;
+	/** Degrees clockwise from north of what is at the top of the screen. Never saved. */
+	private bearing = 0;
+	private turnFrame = 0;
+	private turnGoal: number | null = null;
+	private needle: SVGSVGElement | null = null;
+	/** This press moved, turned, or zoomed the map. Letting go over a pin is not a tap on the pin. */
+	private moved = false;
+	/** Pins under a finger. iOS stops telling about a touch whose element is gone, so they stay until it ends. */
+	private heldPins = new Set<HTMLElement>();
+	/** The visible part of the stage at the last paint. */
+	private viewW = 0;
+	private viewH = 0;
+	private paintedBox = '';
 	private press: { x: number; y: number } | null = null;
 	/** The last press began on the pin's card. */
 	private cardPressed = false;
@@ -98,17 +121,18 @@ export class RvMapView extends ItemView {
 	/** True after a paint that used the stage's real box. A later 0-size paint keeps that frame. */
 	private laidOut = false;
 	private tileImgs = new Map<string, HTMLImageElement>();
-	private tileBacks = new Map<string, HTMLElement>();
+	private tileBacks = new Map<string, { el: HTMLElement; seen: number }>();
 	private tileSrc = new Map<string, string>();
-	private settleEl: HTMLElement | null = null;
-	private settleZ = -1;
-	private settleCx = 0;
-	private settleCy = 0;
-	private settleTile = 256;
-	/** The tiles the settle layer holds, so an unchanged set is moved, not cloned again. */
-	private settleKey = '';
-	private settleW = 0;
-	private settleH = 0;
+	/** Every tile sits in here, so a pan, a turn, a pinch, and a new size each move one thing. */
+	private ground: HTMLElement | null = null;
+	private levels = new Map<number, TileLevel>();
+	private viewedTiles: { z: number; x: number; y: number; home: boolean }[] = [];
+	private viewedTimer = 0;
+	/** Pins that are on the map, kept from one paint to the next. */
+	private pinEls = new Map<string, { el: HTMLElement; look: string }>();
+	private userDot: HTMLElement | null = null;
+	private fanDots: HTMLElement[] = [];
+	private cardShown: { path: string; width: number; shell: HTMLElement; place(point: { x: number; y: number }): void } | null = null;
 	private popupPanned = false;
 	private lastPlaced: { pin: MapPin; point: { x: number; y: number } }[] = [];
 	private tileIndex: TileRecord[] = loadTileIndex();
@@ -147,10 +171,28 @@ export class RvMapView extends ItemView {
 		this.user = null;
 		this.stage = null;
 		this.pinLayer = null;
+		this.cardLayer = null;
 		this.position?.stop();
 		this.position = null;
 		this.userCentered = false;
 		this.drag = null;
+		this.bearing = 0;
+		this.turnFrame = 0;
+		this.turnGoal = null;
+		this.needle = null;
+		this.moved = false;
+		this.heldPins = new Set();
+		this.viewW = 0;
+		this.viewH = 0;
+		this.paintedBox = '';
+		this.ground = null;
+		this.levels = new Map();
+		this.viewedTiles = [];
+		this.viewedTimer = 0;
+		this.pinEls = new Map();
+		this.userDot = null;
+		this.fanDots = [];
+		this.cardShown = null;
 		this.press = null;
 		this.detachPress?.();
 		this.detachPress = null;
@@ -159,9 +201,6 @@ export class RvMapView extends ItemView {
 		this.layoutQueued = false;
 		this.tileRetries = new Map();
 		this.tileTimers = new Map();
-		this.settleKey = '';
-		this.settleW = 0;
-		this.settleH = 0;
 		this.settleQueued = false;
 		this.laidOut = false;
 		this.selectedPath = null;
@@ -170,11 +209,6 @@ export class RvMapView extends ItemView {
 		this.tileImgs = new Map();
 		this.tileBacks = new Map();
 		this.tileSrc = new Map();
-		this.settleEl = null;
-		this.settleZ = -1;
-		this.settleCx = 0;
-		this.settleCy = 0;
-		this.settleTile = 256;
 		this.popupPanned = false;
 		this.lastPlaced = [];
 		this.tileIndex = loadTileIndex();
@@ -216,6 +250,13 @@ export class RvMapView extends ItemView {
 		});
 		armIconTooltip(fullscreen, 'Full screen');
 		setIcon(fullscreen, 'expand');
+		const compass = bar.createEl('button', {
+			cls: 'rv-map-compass',
+			attr: { type: 'button', 'aria-label': 'Point north' },
+		});
+		armIconTooltip(compass, 'Point north');
+		this.needle = drawNeedle(compass);
+		compass.addEventListener('click', () => this.turnTo(0, NORTH_MS));
 		const locate = bar.createEl('button', { attr: { type: 'button', 'aria-label': 'My location' } });
 		armIconTooltip(locate, 'My location');
 		setIcon(locate, 'locate');
@@ -234,7 +275,9 @@ export class RvMapView extends ItemView {
 		armIconTooltip(hide, 'Hide map');
 		setIcon(hide, 'chevron-down');
 		hide.addEventListener('click', () => this.host.hideSplitMap?.());
+		this.ground = this.stage.createDiv('rv-map-ground');
 		this.pinLayer = this.stage.createDiv('rv-map-pins');
+		this.cardLayer = this.stage.createDiv('rv-map-cards');
 		this.stage.createDiv({ cls: 'rv-map-unavailable', text: 'Map unavailable. Check your connection.' });
 		const scale = this.stage.createDiv('rv-map-scale');
 		this.scaleBarEl = scale.createSpan('rv-map-scale-bar');
@@ -280,6 +323,8 @@ export class RvMapView extends ItemView {
 		this.detachPress?.();
 		this.detachPress = null;
 		this.releaseTouches = null;
+		this.stopTurn();
+		this.saveViewedTiles();
 		this.dropQueuedPaint();
 		for (const timer of this.tileTimers.values()) window.clearTimeout(timer);
 		this.tileTimers.clear();
@@ -328,9 +373,21 @@ export class RvMapView extends ItemView {
 		this.paint();
 	}
 
-	/** Remeasure after the embed or fullscreen layout settles, and on resize. */
+	/**
+	 * The map has a new size. It is drawn for that size in the same frame, so a
+	 * dragged edge and the map move together. A map with no size yet waits for its layout.
+	 */
 	invalidateSize(): void {
-		this.repaintAfterLayout();
+		const stage = this.stage;
+		if (!stage || stage.clientWidth < 2 || stage.clientHeight < 2) {
+			this.repaintAfterLayout();
+			return;
+		}
+		if (this.paintedBox !== this.boxNow(stage)) this.paint();
+	}
+
+	private boxNow(stage: HTMLElement): string {
+		return `${stage.clientWidth}|${stage.clientHeight}|${this.isFullscreen() ? 0 : shellUnderPx(stage)}`;
 	}
 
 	private pinsInRenderedOrder(): MapPin[] {
@@ -398,12 +455,8 @@ export class RvMapView extends ItemView {
 	private watchStageSize(): void {
 		const stage = this.stage;
 		if (!stage || typeof ResizeObserver === 'undefined') return;
-		let frame = 0;
-		const cancel = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : (): void => {};
-		this.stageObserver = new ResizeObserver(() => {
-			if (frame) cancel(frame);
-			frame = rafOrNow(() => { this.invalidateSize(); });
-		});
+		// This runs after layout and before the screen is drawn. A size that is already painted costs nothing.
+		this.stageObserver = new ResizeObserver(() => { this.invalidateSize(); });
 		this.stageObserver.observe(stage);
 	}
 
@@ -422,11 +475,19 @@ export class RvMapView extends ItemView {
 	/** Snooze and priority change the pin color without moving the camera. */
 	private reloadPins(): void {
 		this.pins = this.pinsInRenderedOrder();
+		this.forgetPainted();
 		this.paint();
+	}
+
+	/** The next paint draws every pin and the card again, for a new color, theme, or note. */
+	private forgetPainted(): void {
+		this.pinEls?.forEach((kept) => { kept.look = ''; });
+		this.cardShown = null;
 	}
 
 	/** Called when an already-open map is asked to center again. */
 	recenter(): void {
+		this.forgetPainted();
 		this.pins = this.pinsInRenderedOrder();
 		this.user = this.host.currentMapFix() ?? this.user;
 		this.centerOnOpen();
@@ -483,6 +544,8 @@ export class RvMapView extends ItemView {
 			this.centerLon = this.user.lon;
 		}
 		this.userCentered = true;
+		// Its card tells the distance from here.
+		this.cardShown = null;
 		this.paint();
 	}
 
@@ -491,27 +554,33 @@ export class RvMapView extends ItemView {
 		if (!stage) return;
 		stage.tabIndex = 0;
 		const pointers = new Map<number, { x: number; y: number }>();
-		let pinchZoom: number | null = null;
-		let pinchDistance = 0;
+		let pinch: Pinch | null = null;
+		/** A mouse turn. The ground under the pointer goes around with it. */
+		let turn: { x: number; y: number; left: number; top: number; spun: number; bearing: number; moved: boolean } | null = null;
 		/** Two fingers were down since the last first finger. The lift that ends it is not a tap. */
 		let pinched = false;
 		const forget = (): void => {
 			pointers.clear();
 			this.drag = null;
 			this.press = null;
-			pinchZoom = null;
-			pinchDistance = 0;
+			const turned = pinch?.turned === true || turn?.moved === true;
+			pinch = null;
+			turn = null;
 			pinched = false;
+			this.moved = false;
+			this.dropHeldPins();
 			stage.removeClass('is-grabbing');
+			if (turned) this.settleNorth();
 		};
 		this.releaseTouches = forget;
 		/** One finger is up. A pinch that keeps a finger goes on as a pan from there. */
 		const lift = (event: PointerEvent): void => {
 			if (!pointers.delete(event.pointerId) || pointers.size >= 2) return;
-			pinchZoom = null;
-			pinchDistance = 0;
+			const turned = pinch?.turned === true;
+			pinch = null;
 			const left = [...pointers.values()][0];
-			if (left && pinched) this.drag = { x: left.x, y: left.y, lat: this.centerLat, lon: this.centerLon, moved: true };
+			if (left && pinched) this.drag = { x: left.x, y: left.y, moved: true };
+			if (turned) this.settleNorth();
 		};
 		const onControl = (event: Event): boolean => event.target instanceof Element
 			&& event.target.closest('.rv-map-pin, .rv-map-card, .rv-map-cluster, .rv-map-bar, .rv-map-credit, .rv-map-scale') != null;
@@ -522,23 +591,50 @@ export class RvMapView extends ItemView {
 			if (event.button > 0) return;
 			// The first finger of a touch. Any finger still listed never told us it left.
 			if (event.isPrimary) forget();
+			if (!onControl(event)) this.stopTurn();
 			this.press = { x: event.clientX, y: event.clientY };
-			if (onControl(event)) return;
+			const pin = event.target instanceof Element ? event.target.closest<HTMLElement>('.rv-map-pin') : null;
+			if (pin && event.pointerType === 'touch') {
+				// One finger on a pin is a tap. With another finger it is part of a pinch.
+				this.heldPins.add(pin);
+			} else if (onControl(event)) return;
 			pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 			if (pointers.size >= 2) {
 				this.drag = null;
 				pinched = true;
-				pinchZoom = this.zoom;
-				pinchDistance = pointerSpan(pointers);
+				this.moved = true;
+				pinch = this.startPinch(stage, pointers);
 				return;
 			}
-			this.drag = { x: event.clientX, y: event.clientY, lat: this.centerLat, lon: this.centerLon, moved: false };
+			if (pin) return;
+			if (event.shiftKey) {
+				const box = stage.getBoundingClientRect();
+				turn = { x: event.clientX, y: event.clientY, left: box.left, top: box.top, spun: 0, bearing: this.bearing, moved: false };
+				return;
+			}
+			this.drag = { x: event.clientX, y: event.clientY, moved: false };
 		});
 		stage.addEventListener('pointermove', (event) => {
 			if (pointers.has(event.pointerId)) pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-			if (pointers.size >= 2 && pinchZoom != null && pinchDistance > 0) {
-				const ratio = pointerSpan(pointers) / pinchDistance;
-				if (ratio > 0) this.setZoom(pinchZoom + Math.log2(ratio), false);
+			if (pinch && pointers.size >= 2) {
+				this.movePinch(pinch, pointers);
+				return;
+			}
+			if (turn) {
+				if (!turn.moved && mapPressIsClick(event.clientX - turn.x, event.clientY - turn.y, 4)) return;
+				turn.moved = true;
+				this.moved = true;
+				stage.addClass('is-grabbing');
+				const midX = turn.left + this.viewW / 2;
+				const midY = turn.top + this.viewH / 2;
+				// Right at the middle a small move is a large angle.
+				if (Math.hypot(event.clientX - midX, event.clientY - midY) > 16) {
+					turn.spun += turnBetween(Math.atan2(turn.y - midY, turn.x - midX), Math.atan2(event.clientY - midY, event.clientX - midX));
+				}
+				turn.x = event.clientX;
+				turn.y = event.clientY;
+				this.bearing = wrapBearing(turn.bearing - turn.spun);
+				this.queuePaint();
 				return;
 			}
 			if (!this.drag) return;
@@ -547,22 +643,23 @@ export class RvMapView extends ItemView {
 			if (!this.drag.moved) {
 				if (mapPressIsClick(dx, dy, 8)) return;
 				this.drag.moved = true;
+				this.moved = true;
 				stage.addClass('is-grabbing');
 			}
-			const scale = TILE * 2 ** this.zoom;
-			this.centerLon = this.drag.lon - (dx / scale) * 360;
-			const startY = latToTileY(this.drag.lat, this.zoom);
-			const nextY = startY - dy / TILE;
-			this.centerLat = tileYToLat(nextY, this.zoom);
+			// From the last place, not from the first. The map may still be turning to north under it.
+			this.drag.x = event.clientX;
+			this.drag.y = event.clientY;
+			this.panBy(dx, dy);
 			this.queuePaint();
 		});
 		stage.addEventListener('pointerup', (event) => {
 			lift(event);
 			if (pointers.size > 0) return;
-			if (pinched) {
+			if (pinched || turn?.moved) {
 				forget();
 				return;
 			}
+			turn = null;
 			const drag = this.drag;
 			this.drag = null;
 			stage.removeClass('is-grabbing');
@@ -594,7 +691,7 @@ export class RvMapView extends ItemView {
 			lift(event);
 			const press = this.press;
 			this.press = null;
-			if (!press || pinched || event.button > 0) return;
+			if (!press || pinched || turn?.moved || event.button > 0) return;
 			if (!mapPressIsClick(event.clientX - press.x, event.clientY - press.y, 8)) return;
 			const hit = this.pinHitAt(event.clientX, event.clientY, event.target);
 			if (!hit || !this.pinLayer || !this.pinTapZooms(hit.pin)) return;
@@ -636,28 +733,129 @@ export class RvMapView extends ItemView {
 			} else if (event.key === '-' || event.key === '_') {
 				event.preventDefault();
 				this.setZoom(this.zoom - 1);
+			} else if (event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+				event.preventDefault();
+				this.turnTo((this.turnGoal ?? this.bearing) + (event.key === 'ArrowRight' ? KEY_TURN_DEG : -KEY_TURN_DEG), 120);
 			}
 		});
 		stage.addEventListener('wheel', (event) => {
 			event.preventDefault();
-			const pinch = event.ctrlKey || event.metaKey;
-			const mouseWheel = !pinch && Math.abs(event.deltaY) >= 40 && Math.abs(event.deltaX) < 8;
-			if (!pinch && !mouseWheel) {
-				const scale = TILE * 2 ** this.zoom;
-				this.centerLon -= (event.deltaX / scale) * 360;
-				const y = latToTileY(this.centerLat, this.zoom) + event.deltaY / TILE;
-				this.centerLat = tileYToLat(y, this.zoom);
+			const closer = event.ctrlKey || event.metaKey;
+			const mouseWheel = !closer && Math.abs(event.deltaY) >= 40 && Math.abs(event.deltaX) < 8;
+			if (!closer && !mouseWheel) {
+				this.panBy(event.deltaX, -event.deltaY);
 				this.queuePaint();
 				return;
 			}
-			if (pinch) this.setZoom(this.zoom - event.deltaY * 0.01, false);
+			if (closer) {
+				const box = stage.getBoundingClientRect();
+				const x = event.clientX - box.left;
+				const y = event.clientY - box.top;
+				const held = this.groundAt(x, y);
+				this.setZoom(this.zoom - event.deltaY * 0.01, false);
+				this.holdGround(held, x, y);
+			}
 			else this.setZoom(this.zoom + (event.deltaY < 0 ? 1 : -1), true);
 		}, { passive: false });
 	}
 
+	/** Both fingers, from where they are now. */
+	private startPinch(stage: HTMLElement, pointers: ReadonlyMap<number, { x: number; y: number }>): Pinch | null {
+		const pair = fingerPair(pointers);
+		if (!pair) return null;
+		const box = stage.getBoundingClientRect();
+		return {
+			left: box.left,
+			top: box.top,
+			zoom: this.zoom,
+			span: pair.span,
+			angle: pair.angle,
+			spun: 0,
+			turned: false,
+			from: 0,
+			bearing: this.bearing,
+			ground: this.groundAt(pair.x - box.left, pair.y - box.top),
+		};
+	}
+
+	/** Closer, around, and along with the fingers. The ground between them stays between them. */
+	private movePinch(pinch: Pinch, pointers: ReadonlyMap<number, { x: number; y: number }>): void {
+		const pair = fingerPair(pointers);
+		if (!pair || pinch.span <= 0) return;
+		pinch.spun += turnBetween(pinch.angle, pair.angle);
+		pinch.angle = pair.angle;
+		if (!pinch.turned && Math.abs(pinch.spun) * (Math.PI / 180) * (pair.span / 2) > TURN_LOCK_PX) {
+			pinch.turned = true;
+			// From here, so the map does not jump to catch up.
+			pinch.from = pinch.spun;
+		}
+		if (pinch.turned) this.bearing = wrapBearing(pinch.bearing - (pinch.spun - pinch.from));
+		if (pair.span > 0) this.zoom = clampZoom(pinch.zoom + Math.log2(pair.span / pinch.span));
+		this.holdGround(pinch.ground, pair.x - pinch.left, pair.y - pinch.top);
+		this.queuePaint();
+	}
+
+	/** The place under a point of the stage, on a world one tile wide. */
+	private groundAt(x: number, y: number): { x: number; y: number } {
+		const size = TILE * 2 ** this.zoom;
+		const off = spin(x - this.viewW / 2, y - this.viewH / 2, this.bearing);
+		return { x: lonToTileX(this.centerLon, 0) + off.x / size, y: latToTileY(this.centerLat, 0) + off.y / size };
+	}
+
+	/** Move the map until that place is under this point of the stage. */
+	private holdGround(ground: { x: number; y: number }, x: number, y: number): void {
+		const now = this.groundAt(x, y);
+		this.centerLon = tileXToLon(lonToTileX(this.centerLon, 0) + ground.x - now.x);
+		this.centerLat = tileYToLat(Math.min(1, Math.max(0, latToTileY(this.centerLat, 0) + ground.y - now.y)), 0);
+	}
+
+	/** Move the map by this much of the screen, whichever way it is turned. */
+	private panBy(dx: number, dy: number): void {
+		const held = this.groundAt(0, 0);
+		this.holdGround(held, dx, dy);
+	}
+
+	/** The short way around. At that bearing already, nothing happens. */
+	private turnTo(bearing: number, ms: number): void {
+		this.stopTurn();
+		const goal = wrapBearing(bearing);
+		const from = this.bearing;
+		const delta = wrapBearing(goal - from);
+		if (delta === 0) return;
+		const view = this.stage?.ownerDocument.defaultView;
+		const still = view?.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+		if (still || !view?.requestAnimationFrame) {
+			this.bearing = goal;
+			this.paint();
+			return;
+		}
+		this.turnGoal = goal;
+		let start = 0;
+		const step = (now: number): void => {
+			start ||= now;
+			const part = Math.min(1, (now - start) / ms);
+			this.turnFrame = 0;
+			this.bearing = part < 1 ? wrapBearing(from + delta * (1 - (1 - part) ** 3)) : goal;
+			if (part < 1) this.turnFrame = view.requestAnimationFrame(step);
+			else this.turnGoal = null;
+			this.paint();
+		};
+		this.turnFrame = view.requestAnimationFrame(step);
+	}
+
+	private stopTurn(): void {
+		if (this.turnFrame) this.stage?.ownerDocument.defaultView?.cancelAnimationFrame?.(this.turnFrame);
+		this.turnFrame = 0;
+		this.turnGoal = null;
+	}
+
+	private settleNorth(): void {
+		if (Math.abs(this.bearing) < NORTH_SNAP_DEG) this.turnTo(0, 160);
+	}
+
 	private setZoom(zoom: number, whole = true): void {
 		const next = whole ? Math.round(zoom) : zoom;
-		this.zoom = Math.max(3, Math.min(18, next));
+		this.zoom = clampZoom(next);
 		// Whole steps are single taps and keys. A pinch sends many events a frame.
 		if (whole) this.paint();
 		else this.queuePaint();
@@ -695,18 +893,16 @@ export class RvMapView extends ItemView {
 		// A split map runs on behind the iPhone navigation. It centers on the part above that.
 		const below = this.isFullscreen() ? 0 : Math.min(shellUnderPx(stage), Math.max(0, box.height - 2));
 		const height = box.height - below;
-		const z = Math.floor(this.zoom);
-		const frac = 2 ** (this.zoom - z);
-		const scale = 2 ** z;
-		const cx = lonToTileX(this.centerLon, z);
-		const cy = latToTileY(this.centerLat, z);
-		const tilePx = TILE * frac;
-		this.paintTiles(stage, pins, width, height, below, z, scale, cx, cy, tilePx);
-		pins.empty();
-		const cxF = cx * frac;
-		const cyF = cy * frac;
-		if (this.user) this.paintUser(pins, width, height, cxF, cyF);
-		const projected = this.pins.map((pin) => ({ pin, point: this.project(pin.lat, pin.lon, width, height, cxF, cyF) }));
+		this.viewW = width;
+		this.viewH = height;
+		this.paintedBox = this.boxNow(stage);
+		if (this.needle) this.needle.style.transform = `translate(-50%, -50%) rotate(${-this.bearing}deg)`;
+		this.paintTiles(stage, width, height, below);
+		const size = TILE * 2 ** this.zoom;
+		const cx = lonToTileX(this.centerLon, 0) * size;
+		const cy = latToTileY(this.centerLat, 0) * size;
+		this.paintUser(pins, width, height, cx, cy);
+		const projected = this.pins.map((pin) => ({ pin, point: this.project(pin.lat, pin.lon, width, height, cx, cy) }));
 		const laid = layoutIdenticalPins(projected.map((item) => ({
 			path: item.pin.path,
 			x: item.point.x,
@@ -724,11 +920,15 @@ export class RvMapView extends ItemView {
 		});
 		this.lastPlaced = placed;
 		this.paintStacks(pins, placed);
-		for (const dot of laid.dots) this.paintFanDot(pins, dot);
+		this.paintFanDots(pins, laid.dots);
 		const popup = this.popupPath && Math.floor(this.zoom) > 12 && this.isFullscreen()
 			? placed.find((item) => item.pin.path === this.popupPath)
 			: null;
-		if (popup) this.openCard(pins, popup.pin, popup.point);
+		if (popup) this.openCard(popup.pin, popup.point);
+		else {
+			this.cardLayer?.empty();
+			this.cardShown = null;
+		}
 		this.paintScale(width);
 	}
 
@@ -747,56 +947,65 @@ export class RvMapView extends ItemView {
 	}
 
 	private paintUser(layer: HTMLElement, width: number, height: number, cx: number, cy: number): void {
-		if (!this.user) return;
-		const dot = layer.createDiv('rv-map-user');
-		const point = this.project(this.user.lat, this.user.lon, width, height, cx, cy);
-		dot.style.left = `${point.x}px`;
-		dot.style.top = `${point.y}px`;
-		armHoverTooltip(dot, 'Current location', { touch: true });
+		if (!this.user) {
+			this.userDot?.remove();
+			this.userDot = null;
+			return;
+		}
+		if (!this.userDot?.isConnected) {
+			this.userDot = layer.createDiv('rv-map-user');
+			layer.insertBefore(this.userDot, layer.firstChild);
+			armHoverTooltip(this.userDot, 'Current location', { touch: true });
+		}
+		placeAt(this.userDot, this.project(this.user.lat, this.user.lon, width, height, cx, cy));
 	}
 
-	private paintTiles(
-		stage: HTMLElement,
-		pins: HTMLElement,
-		width: number,
-		height: number,
-		below: number,
-		z: number,
-		scale: number,
-		cx: number,
-		cy: number,
-		tilePx: number,
-	): void {
+	private paintTiles(stage: HTMLElement, width: number, height: number, below: number): void {
 		const epoch = this.host.tileCacheEpoch ?? 0;
 		if (epoch !== this.tileEpoch) {
 			this.tileEpoch = epoch;
+			this.viewedTiles = [];
 			this.tileIndex = loadTileIndex();
 		}
+		const z = Math.floor(this.zoom);
+		const scale = 2 ** z;
+		const tilePx = TILE * 2 ** (this.zoom - z);
+		const cx = lonToTileX(this.centerLon, z);
+		const cy = latToTileY(this.centerLat, z);
+		const level = this.levelAt(z, cx, cy);
+		if (!level) return;
+		this.placeLevels(width, height);
 		const buffer = 2;
-		const left = Math.floor(cx - width / 2 / tilePx) - buffer;
-		const right = Math.floor(cx + width / 2 / tilePx) + buffer;
-		const top = Math.floor(cy - height / 2 / tilePx) - buffer;
-		const bottom = Math.floor(cy + (height / 2 + below) / tilePx) + buffer;
+		// The tiles under the four corners of the screen, whichever way the map is turned.
+		const corners = [[-width / 2, -height / 2], [width / 2, -height / 2], [-width / 2, height / 2 + below], [width / 2, height / 2 + below]]
+			.map(([x, y]) => spin(x ?? 0, y ?? 0, this.bearing));
+		const viewLeft = Math.floor(cx + Math.min(...corners.map((at) => at.x)) / tilePx);
+		const viewRight = Math.floor(cx + Math.max(...corners.map((at) => at.x)) / tilePx);
+		const viewTop = Math.floor(cy + Math.min(...corners.map((at) => at.y)) / tilePx);
+		const viewBottom = Math.floor(cy + Math.max(...corners.map((at) => at.y)) / tilePx);
+		/** A turned screen leaves empty corners in its box of tiles. Those are not asked for. */
+		const reaches = (x: number, y: number, spare: number): boolean => {
+			if (this.bearing === 0) return x >= viewLeft - spare && x <= viewRight + spare && y >= viewTop - spare && y <= viewBottom + spare;
+			const at = spin((x + 0.5 - cx) * tilePx, (y + 0.5 - cy) * tilePx, -this.bearing);
+			const room = tilePx * (Math.SQRT1_2 + spare);
+			return Math.abs(at.x) <= width / 2 + room && at.y >= -height / 2 - room && at.y <= height / 2 + below + room;
+		};
 		const needed = new Set<string>();
 		const visible = new Set<string>();
-		const box = homeBoxFromPoints(this.pins);
-		const viewLeft = Math.floor(cx - width / 2 / tilePx);
-		const viewRight = Math.floor(cx + width / 2 / tilePx);
-		const viewTop = Math.floor(cy - height / 2 / tilePx);
-		const viewBottom = Math.floor(cy + (height / 2 + below) / tilePx);
-		for (let x = left; x <= right; x += 1) {
-			for (let y = top; y <= bottom; y += 1) {
-				if (y < 0 || y >= scale) continue;
+		let box: ReturnType<typeof homeBoxFromPoints> | undefined;
+		for (let x = viewLeft - buffer; x <= viewRight + buffer; x += 1) {
+			for (let y = viewTop - buffer; y <= viewBottom + buffer; y += 1) {
+				if (y < 0 || y >= scale || !reaches(x, y, buffer)) continue;
 				const wrapped = ((x % scale) + scale) % scale;
 				const key = tileKey(z, wrapped, y);
 				needed.add(key);
-				if (x >= viewLeft && x <= viewRight && y >= viewTop && y <= viewBottom) visible.add(key);
+				if (reaches(x, y, 0)) visible.add(key);
 				let img = this.tileImgs.get(key);
-				const back = this.paintTileBack(stage, pins, key, z, wrapped, y);
 				if (!img) {
 					img = stage.ownerDocument.createElement('img');
 					img.className = 'rv-map-tile is-holding';
 					img.alt = '';
+					const home = tileIsHome(z, wrapped, y, box ??= homeBoxFromPoints(this.pins));
 					img.addEventListener('load', () => {
 						if (!img || img.naturalWidth <= 0) return;
 						this.tileRetries.delete(key);
@@ -804,55 +1013,96 @@ export class RvMapView extends ItemView {
 						img.classList.add('is-ready');
 						img.classList.remove('is-holding');
 						this.tileSrc.set(key, img.currentSrc || img.src);
-						this.tileIndex = noteViewedTile(this.tileIndex, {
-							z,
-							x: wrapped,
-							y,
-							home: tileIsHome(z, wrapped, y, box),
-						}, Date.now());
-						saveTileIndex(this.tileIndex);
-						this.settleFrame();
+						this.dropTileBack(key);
+						this.noteViewed({ z, x: wrapped, y, home });
+						this.queuePaint();
 					});
 					const src = `https://tile.openstreetmap.org/${z}/${wrapped}/${y}.png`;
 					img.addEventListener('error', () => { this.retryTile(key, src); });
 					img.src = src;
 					this.tileImgs.set(key, img);
-					stage.insertBefore(img, pins);
+					level.el.appendChild(img);
 				}
-				const leftPx = `${(x - cx) * tilePx + width / 2}px`;
-				const topPx = `${(y - cy) * tilePx + height / 2}px`;
-				const sizePx = `${tilePx}px`;
-				back.style.width = sizePx;
-				back.style.height = sizePx;
-				back.style.left = leftPx;
-				back.style.top = topPx;
-				img.style.width = sizePx;
-				img.style.height = sizePx;
-				img.style.left = leftPx;
-				img.style.top = topPx;
-				const holding = !tileReady(img);
-				img.classList.toggle('is-holding', holding);
-				if (holding && back.dataset.rvParent === '1') {
-					img.style.backgroundImage = back.style.backgroundImage;
-					img.style.backgroundPosition = back.style.backgroundPosition;
-					img.style.backgroundSize = back.style.backgroundSize;
-					img.style.backgroundRepeat = 'no-repeat';
-				}
+				const at = { x: (x - level.x) * TILE, y: (y - level.y) * TILE };
+				placeAt(img, at);
+				if (!tileReady(img)) placeAt(this.paintTileBack(level.el, key, z, wrapped, y), at);
 			}
 		}
 		const visibleReady = [...visible].every((key) => tileReady(this.tileImgs.get(key)));
-		this.syncTileSettle(stage, pins, width, height, z, cx, cy, tilePx, visibleReady);
 		stage.classList.toggle('is-map-unavailable', visible.size > 0 && ![...visible].some((key) => tileReady(this.tileImgs.get(key))) && [...visible].some((key) => this.tileImgs.get(key)?.dataset.rvFailed === '1'));
+		// Until then the last zoom stays under the new tiles.
 		if (!visibleReady) return;
 		for (const [key, img] of this.tileImgs) {
 			if (needed.has(key)) continue;
 			this.dropTileRetry(key);
 			img.remove();
 			this.tileImgs.delete(key);
-			const back = this.tileBacks.get(key);
-			back?.remove();
-			this.tileBacks.delete(key);
+			this.dropTileBack(key);
 		}
+		for (const [at, old] of this.levels) {
+			if (at === z) continue;
+			old.el.remove();
+			this.levels.delete(at);
+		}
+	}
+
+	/** The tiles of one whole zoom. The one in use is over the others. */
+	private levelAt(z: number, cx: number, cy: number): TileLevel | null {
+		const ground = this.ground;
+		if (!ground) return null;
+		const sitting = this.levels.get(z);
+		if (sitting && Math.abs(sitting.x - cx) < LEVEL_REACH && Math.abs(sitting.y - cy) < LEVEL_REACH) {
+			if (ground.lastElementChild !== sitting.el) ground.appendChild(sitting.el);
+			return sitting;
+		}
+		if (sitting) {
+			for (const [key, img] of this.tileImgs) {
+				if (img.parentElement !== sitting.el) continue;
+				this.dropTileRetry(key);
+				this.tileImgs.delete(key);
+				this.dropTileBack(key);
+			}
+			sitting.el.remove();
+		}
+		const el = ground.ownerDocument.createElement('div');
+		el.className = 'rv-map-level';
+		ground.appendChild(el);
+		const made = { el, x: Math.floor(cx), y: Math.floor(cy) };
+		this.levels.set(z, made);
+		return made;
+	}
+
+	/** Turn, size, and place every level around the middle of the visible map. */
+	private placeLevels(width: number, height: number): void {
+		const ground = this.ground;
+		if (!ground) return;
+		const turned = `translate(${width / 2}px, ${height / 2}px) rotate(${-this.bearing}deg)`;
+		if (ground.style.transform !== turned) ground.style.transform = turned;
+		for (const [z, level] of this.levels) {
+			const x = (level.x - lonToTileX(this.centerLon, z)) * TILE;
+			const y = (level.y - latToTileY(this.centerLat, z)) * TILE;
+			level.el.style.transform = `scale(${2 ** (this.zoom - z)}) translate(${x}px, ${y}px)`;
+		}
+	}
+
+	/** Viewed tiles are written down together. One write for each tile stopped a drag for a moment. */
+	private noteViewed(tile: { z: number; x: number; y: number; home: boolean }): void {
+		this.viewedTiles.push(tile);
+		const view = this.stage?.ownerDocument.defaultView;
+		if (!view) {
+			this.saveViewedTiles();
+			return;
+		}
+		if (!this.viewedTimer) this.viewedTimer = view.setTimeout(() => { this.saveViewedTiles(); }, 600);
+	}
+
+	private saveViewedTiles(): void {
+		if (this.viewedTimer) this.stage?.ownerDocument.defaultView?.clearTimeout(this.viewedTimer);
+		this.viewedTimer = 0;
+		if (this.viewedTiles.length === 0) return;
+		for (const tile of this.viewedTiles) this.tileIndex = noteViewedTile(this.tileIndex, tile, Date.now());
+		this.viewedTiles = [];
+		saveTileIndex(this.tileIndex);
 	}
 
 	/** A tile that failed is asked for again, a few times and further apart. After that it waits for the network. */
@@ -896,109 +1146,29 @@ export class RvMapView extends ItemView {
 	 * Parent art sits under the tile. `is-holding` hides the image, not this
 	 * layer, so a tile that has never loaded still covers the stage.
 	 */
-	private paintTileBack(stage: HTMLElement, pins: HTMLElement, key: string, z: number, x: number, y: number): HTMLElement {
-		let back = this.tileBacks.get(key);
-		if (!back?.isConnected) {
-			back = stage.ownerDocument.createElement('div');
+	private paintTileBack(level: HTMLElement, key: string, z: number, x: number, y: number): HTMLElement {
+		const kept = this.tileBacks.get(key);
+		// A nearer parent can only come from a tile that has loaded since.
+		if (kept?.el.isConnected && kept.seen === this.tileSrc.size) return kept.el;
+		const back = kept?.el.isConnected ? kept.el : level.ownerDocument.createElement('div');
+		if (!back.isConnected) {
 			back.className = 'rv-map-tile-back';
-			stage.insertBefore(back, pins);
-			this.tileBacks.set(key, back);
+			level.insertBefore(back, level.firstChild);
 		}
+		this.tileBacks.set(key, { el: back, seen: this.tileSrc.size });
 		const parent = ancestorTileBackground(z, x, y, this.tileSrc) ?? unloadedAncestorTile(z, x, y);
 		if (parent) {
-			const image = `url("${parent.url}")`;
 			back.dataset.rvParent = '1';
-			back.style.backgroundImage = image;
+			back.style.backgroundImage = `url("${parent.url}")`;
 			back.style.backgroundPosition = parent.position;
 			back.style.backgroundSize = parent.size;
-			back.style.backgroundRepeat = 'no-repeat';
 		}
 		return back;
 	}
 
-	/** Last complete frame stays under new tiles and slides with the pan until they load. */
-	private syncTileSettle(
-		stage: HTMLElement,
-		pins: HTMLElement,
-		width: number,
-		height: number,
-		z: number,
-		cx: number,
-		cy: number,
-		tilePx: number,
-		visibleReady: boolean,
-	): void {
-		if (!this.settleEl?.isConnected) {
-			const hold = stage.ownerDocument.createElement('div');
-			hold.className = 'rv-map-settle';
-			stage.insertBefore(hold, pins);
-			this.settleEl = hold;
-		}
-		const hold = this.settleEl;
-		if (!hold) return;
-		const dw = (width - this.settleW) / 2;
-		const dh = (height - this.settleH) / 2;
-		if (visibleReady) {
-			const key = `${tilePx}|${[...this.tileImgs].filter(([, img]) => tileReady(img)).map(([name]) => name).join()}`;
-			if (key === this.settleKey && this.settleZ === z) {
-				hold.style.transform = `translate(${(this.settleCx - cx) * tilePx + dw}px, ${(this.settleCy - cy) * tilePx + dh}px)`;
-				return;
-			}
-			this.settleKey = key;
-			this.settleW = width;
-			this.settleH = height;
-			hold.replaceChildren();
-			this.settleZ = z;
-			this.settleCx = cx;
-			this.settleCy = cy;
-			this.settleTile = tilePx;
-			for (const img of this.tileImgs.values()) {
-				if (!tileReady(img)) continue;
-				const clone = img.cloneNode(true);
-				if (clone instanceof HTMLElement) {
-					clone.classList.add('is-settle');
-					hold.appendChild(clone);
-				}
-			}
-			hold.style.transform = '';
-			return;
-		}
-		if (this.settleZ < 0) {
-			this.captureParentSettle(hold, z, cx, cy, tilePx);
-			return;
-		}
-		if (this.settleZ === z) {
-			const dx = (this.settleCx - cx) * tilePx + dw;
-			const dy = (this.settleCy - cy) * tilePx + dh;
-			hold.style.transform = `translate(${dx}px, ${dy}px)`;
-			return;
-		}
-		const scale = tilePx / Math.max(1, this.settleTile);
-		const dx = this.settleCx * this.settleTile - cx * tilePx;
-		const dy = this.settleCy * this.settleTile - cy * tilePx;
-		hold.style.transformOrigin = '0 0';
-		hold.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
-	}
-
-	/** Parent tiles fill the settle layer before any image has loaded, including the first pan. */
-	private captureParentSettle(hold: HTMLElement, z: number, cx: number, cy: number, tilePx: number): void {
-		hold.replaceChildren();
-		for (const back of this.tileBacks.values()) {
-			if (back.dataset.rvParent !== '1') continue;
-			const clone = back.cloneNode(true);
-			if (!(clone instanceof HTMLElement)) continue;
-			clone.classList.add('is-settle');
-			hold.appendChild(clone);
-		}
-		if (hold.childElementCount === 0) return;
-		this.settleKey = '';
-		this.settleW = this.stage?.clientWidth ?? 0;
-		this.settleH = this.stage ? this.stage.clientHeight - (this.isFullscreen() ? 0 : shellUnderPx(this.stage)) : 0;
-		this.settleZ = z;
-		this.settleCx = cx;
-		this.settleCy = cy;
-		this.settleTile = tilePx;
-		hold.style.transform = '';
+	private dropTileBack(key: string): void {
+		this.tileBacks.get(key)?.el.remove();
+		this.tileBacks.delete(key);
 	}
 
 	/** The pin button whose border box contains a viewport point. Used only when the element stack is unavailable. */
@@ -1032,16 +1202,18 @@ export class RvMapView extends ItemView {
 
 	/**
 	 * The pin element under the pointer. The event target wins, then the
-	 * topmost pin in the element stack (a card may cover it). A nearby pin
-	 * is never substituted.
+	 * topmost pin in the element stack. A card hides the pins under it from
+	 * every tap. A nearby pin is never substituted.
 	 */
 	private pinHitAt(clientX: number, clientY: number, target: EventTarget | null): { pin: MapPin; point: { x: number; y: number }; button: HTMLElement } | null {
 		const direct = target instanceof Element ? this.pinFromTarget(target) : null;
 		if (direct) return direct;
+		if (target instanceof Element && target.closest('.rv-map-card')) return null;
 		const view = this.stage?.ownerDocument.defaultView;
 		const stack = view?.document?.elementsFromPoint?.(clientX, clientY) ?? [];
 		for (const node of stack) {
 			if (!(node instanceof Element)) continue;
+			if (node.closest('.rv-map-card')) return null;
 			const hit = this.pinFromTarget(node);
 			if (hit) return hit;
 		}
@@ -1064,10 +1236,12 @@ export class RvMapView extends ItemView {
 		return tapZoomsStack(Math.floor(this.zoom), group?.length ?? 0);
 	}
 
-	private paintFanDot(layer: HTMLElement, point: { x: number; y: number }): void {
-		const dot = layer.createEl('span', { cls: 'rv-pin-fan-dot' });
-		dot.style.left = `${point.x}px`;
-		dot.style.top = `${point.y}px`;
+	private paintFanDots(layer: HTMLElement, points: readonly { x: number; y: number }[]): void {
+		while (this.fanDots.length > points.length) this.fanDots.pop()?.remove();
+		points.forEach((point, index) => {
+			const dot = this.fanDots[index] ??= layer.createEl('span', { cls: 'rv-pin-fan-dot' });
+			placeAt(dot, point);
+		});
 	}
 
 	private paintStacks(layer: HTMLElement, placed: { pin: MapPin; point: { x: number; y: number } }[]): void {
@@ -1081,29 +1255,73 @@ export class RvMapView extends ItemView {
 			snoozeEndMs: item.pin.snoozeEndMs ?? null,
 		}));
 		const groups = groupPinStacks(members);
+		const order: HTMLElement[] = [];
+		const gone = new Map(this.pinEls);
+		let fresh = false;
 		for (const group of groups) {
 			const drawn = pinsToDraw(group);
 			drawn.drawn.forEach((member, index) => {
 				const item = placed.find((entry) => entry.pin.path === member.path);
 				if (!item) return;
-				this.paintPin(layer, item.pin, item.point, placed, index === 0 ? drawn.label : null);
+				const count = index === 0 ? drawn.label : null;
+				const look = JSON.stringify([item.pin.color, item.pin.name, item.pin.glyph, item.pin.stateIcon, item.pin.snoozed === true, count]);
+				const kept = this.pinEls.get(item.pin.path);
+				let el = kept?.el;
+				if (!el || kept?.look !== look) {
+					if (el) this.takePin(el);
+					el = this.paintPin(layer, item.pin, item.point, count);
+					this.pinEls.set(item.pin.path, { el, look });
+					fresh = true;
+				}
+				gone.delete(item.pin.path);
+				order.push(el);
+				this.placePin(el, item.pin, item.point);
 			});
 		}
-		pinBadgeRings(layer);
+		for (const [path, kept] of gone) {
+			this.takePin(kept.el);
+			this.pinEls.delete(path);
+		}
+		// Pins of one urgency cover each other in this order.
+		let next = this.userDot?.parentElement === layer ? this.userDot.nextElementSibling : layer.firstElementChild;
+		for (const el of order) {
+			if (el === next) next = el.nextElementSibling;
+			else layer.insertBefore(el, next);
+		}
+		if (fresh) pinBadgeRings(layer);
+	}
+
+	private takePin(el: HTMLElement): void {
+		if (this.heldPins.has(el)) el.style.visibility = 'hidden';
+		else el.remove();
+	}
+
+	private dropHeldPins(): void {
+		for (const el of this.heldPins) if (el.style.visibility === 'hidden') el.remove();
+		this.heldPins.clear();
+	}
+
+	/** What can change on a pin that stays. */
+	private placePin(button: HTMLElement, pin: MapPin, point: { x: number; y: number }): void {
+		const selected = this.selectedPath === pin.path;
+		const snoozed = pin.snoozed === true || pin.stateIcon === 'moon';
+		placeAt(button, point);
+		button.classList.toggle('is-selected', selected);
+		button.classList.toggle('rv-pin-flash', this.flashPath === pin.path && Date.now() < this.flashUntil);
+		const z = String(pinUrgencyZ(pin.urgency, selected, snoozed, pin.snoozeEndMs ?? null));
+		if (button.style.zIndex !== z) button.style.zIndex = z;
 	}
 
 	private paintPin(
 		layer: HTMLElement,
 		pin: MapPin,
 		point: { x: number; y: number },
-		placed: { pin: MapPin; point: { x: number; y: number } }[],
 		count: string | null,
-	): void {
-		const selected = this.selectedPath === pin.path;
+	): HTMLElement {
 		const snoozed = pin.snoozed === true || pin.stateIcon === 'moon';
 		const ghost = pin.stateIcon != null && !snoozed;
 		const button = layer.createEl('button', {
-			cls: `rv-map-pin is-drop${ghost ? ' is-fresh' : ''}${snoozed ? ' is-snoozed' : ''}${selected ? ' is-selected' : ''}`,
+			cls: `rv-map-pin is-drop${ghost ? ' is-fresh' : ''}${snoozed ? ' is-snoozed' : ''}`,
 			attr: { type: 'button', 'aria-label': pin.name },
 		});
 		button.style.setProperty('--pin-color', pin.color);
@@ -1133,10 +1351,6 @@ export class RvMapView extends ItemView {
 			if (band) dot.style.color = autoInk(band);
 		}
 		button.dataset.rvPath = pin.path;
-		button.style.left = `${point.x}px`;
-		button.style.top = `${point.y}px`;
-		button.style.zIndex = String(pinUrgencyZ(pin.urgency, selected, snoozed, pin.snoozeEndMs ?? null));
-		if (this.flashPath === pin.path && Date.now() < this.flashUntil) button.addClass('rv-pin-flash');
 		button.addEventListener('pointerdown', (event) => {
 			if (event.button > 0) return;
 			button.dataset.rvX = String(event.clientX);
@@ -1144,6 +1358,7 @@ export class RvMapView extends ItemView {
 		});
 		const onTap = (event: PointerEvent | MouseEvent): void => {
 			if (event.button > 0) return;
+			if (this.moved && (event.type !== 'click' || event.detail > 0)) return;
 			if (event.type !== 'click') {
 				const downX = Number(button.dataset.rvX ?? event.clientX);
 				const downY = Number(button.dataset.rvY ?? event.clientY);
@@ -1157,6 +1372,7 @@ export class RvMapView extends ItemView {
 		};
 		button.addEventListener('pointerup', onTap);
 		button.addEventListener('click', onTap);
+		return button;
 	}
 
 	/** Mouse button 0 and touch (`button === -1`) both count. A second event for the same tap does not zoom twice. */
@@ -1200,7 +1416,7 @@ export class RvMapView extends ItemView {
 		if (this.isFullscreen()) {
 			this.popupPath = chosen.path;
 			this.popupPanned = false;
-			this.openCard(layer, chosen, spot);
+			this.openCard(chosen, spot);
 			button.addClass('is-selected');
 			return;
 		}
@@ -1227,23 +1443,23 @@ export class RvMapView extends ItemView {
 		return { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
 	}
 
-	private panPixels(dx: number, dy: number): void {
-		const scale = TILE * 2 ** this.zoom;
-		this.centerLon += (dx / scale) * 360;
-		const y = latToTileY(this.centerLat, this.zoom) - dy / TILE;
-		this.centerLat = tileYToLat(y, this.zoom);
-		this.paint();
-	}
-
-	private openCard(layer: HTMLElement, pin: MapPin, point: { x: number; y: number }): void {
-		layer.querySelectorAll('.rv-map-card').forEach((node) => node.remove());
+	private openCard(pin: MapPin, point: { x: number; y: number }): void {
+		const layer = this.cardLayer;
+		if (!layer) return;
+		const width = this.popupCardWidth();
+		const shown = this.cardShown;
+		if (shown?.path === pin.path && shown.width === width && shown.shell.isConnected) {
+			shown.place(point);
+			return;
+		}
+		layer.empty();
 		const shell = layer.createDiv('rv-map-card rv-locator-glancable');
 		const frame = this.visibleFrame();
 		const stageBox = {
 			width: this.stage?.clientWidth || frame.width,
 			height: this.stage?.clientHeight || frame.height,
 		};
-		const cardWidth = this.popupCardWidth();
+		const cardWidth = width;
 		const cardHeight = Math.min(320, Math.max(120, frame.height - 16));
 		shell.style.width = `${cardWidth}px`;
 		shell.style.minWidth = `${cardWidth}px`;
@@ -1255,7 +1471,6 @@ export class RvMapView extends ItemView {
 		}, stageBox, frame);
 		shell.style.left = `${Math.round(origin.left)}px`;
 		shell.style.top = `${Math.round(origin.top)}px`;
-		shell.style.zIndex = String(pinUrgencyZ(pin.urgency, true) + 1);
 		shell.addEventListener('click', (event) => {
 			// The pin's own tap ends in a click where the card has just appeared. It is not a tap on the card.
 			const stray = event.detail > 0 && !this.cardPressed;
@@ -1279,6 +1494,7 @@ export class RvMapView extends ItemView {
 			if (card instanceof HTMLElement) snapFlowBox(card, true);
 		};
 		placeShell();
+		let spot = point;
 		const nudge = (): void => {
 			const stage = this.stage;
 			if (!stage || !shell.isConnected) return;
@@ -1291,7 +1507,7 @@ export class RvMapView extends ItemView {
 			};
 			const limit = Math.max(80, nextFrame.height - 8);
 			if (rect.height > limit) shell.style.maxHeight = `${limit}px`;
-			const fitted = popupClearOfChrome({ x: point.x, y: point.y - 8 }, {
+			const fitted = popupClearOfChrome({ x: spot.x, y: spot.y - 8 }, {
 				width: rect.width,
 				height: Math.min(rect.height, limit),
 			}, nextStage, nextFrame);
@@ -1302,6 +1518,15 @@ export class RvMapView extends ItemView {
 		// Now, from the real height. Waiting a frame showed every repaint of the card in the wrong place first.
 		nudge();
 		if (typeof requestAnimationFrame === 'function') requestAnimationFrame(nudge);
+		this.cardShown = {
+			path: pin.path,
+			width,
+			shell,
+			place: (next) => {
+				spot = next;
+				nudge();
+			},
+		};
 	}
 
 	/**
@@ -1413,6 +1638,8 @@ export class RvMapView extends ItemView {
 		this.centerLat = average(lats);
 		this.centerLon = average(lons);
 		const span = Math.max(spread(lats), spread(lons));
+		this.stopTurn();
+		this.bearing = 0;
 		this.zoom = span < 0.02 ? 15 : span < 0.08 ? 13 : span < 0.3 ? 11 : span < 1 ? 9 : 6;
 		this.paint();
 	}
@@ -1448,11 +1675,79 @@ export class RvMapView extends ItemView {
 		cx: number,
 		cy: number,
 	): { x: number; y: number } {
-		return {
-			x: (lonToTileX(lon, this.zoom) - cx) * TILE + width / 2,
-			y: (latToTileY(lat, this.zoom) - cy) * TILE + height / 2,
-		};
+		const at = spin(lonToTileX(lon, this.zoom) * TILE - cx, latToTileY(lat, this.zoom) * TILE - cy, -this.bearing);
+		return { x: at.x + width / 2, y: at.y + height / 2 };
 	}
+}
+
+interface TileLevel {
+	el: HTMLElement;
+	/** The tile at its 0, 0. */
+	x: number;
+	y: number;
+}
+
+interface Pinch {
+	left: number;
+	top: number;
+	zoom: number;
+	span: number;
+	/** Of the line between the fingers, at the last move. */
+	angle: number;
+	/** Degrees clockwise since the second finger came down. */
+	spun: number;
+	turned: boolean;
+	from: number;
+	bearing: number;
+	/** What was between the fingers when they came down. */
+	ground: { x: number; y: number };
+}
+
+/** Turn a step on the screen into one on a map with this bearing. The other way with the bearing negated. */
+export function spin(x: number, y: number, bearing: number): { x: number; y: number } {
+	if (bearing === 0) return { x, y };
+	const angle = (bearing * Math.PI) / 180;
+	const cos = Math.cos(angle);
+	const sin = Math.sin(angle);
+	return { x: x * cos - y * sin, y: x * sin + y * cos };
+}
+
+/** -180 to 180. North is exactly 0. */
+export function wrapBearing(degrees: number): number {
+	const turned = ((degrees % 360) + 540) % 360 - 180;
+	return turned === 0 ? 0 : turned;
+}
+
+/** Degrees clockwise from one angle in radians to another, the short way. */
+function turnBetween(from: number, to: number): number {
+	return wrapBearing(((to - from) * 180) / Math.PI);
+}
+
+function clampZoom(zoom: number): number {
+	return Math.max(3, Math.min(18, zoom));
+}
+
+/** An element at a point of its layer. Written only when it moved. */
+function placeAt(el: HTMLElement, point: { x: number; y: number }): void {
+	const left = `${point.x}px`;
+	const top = `${point.y}px`;
+	if (el.style.left !== left) el.style.left = left;
+	if (el.style.top !== top) el.style.top = top;
+}
+
+/** A thin needle: a closed point for north, an open one for south. */
+function drawNeedle(button: HTMLElement): SVGSVGElement {
+	const ns = 'http://www.w3.org/2000/svg';
+	const svg = button.ownerDocument.createElementNS(ns, 'svg');
+	const look = { class: 'svg-icon', viewBox: '0 0 24 24', width: '24', height: '24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' };
+	for (const [name, value] of Object.entries(look)) svg.setAttribute(name, value);
+	for (const d of ['M12 2 16.7 13 H7.3 Z', 'M8.6 17 12 21.6 15.4 17']) {
+		const path = button.ownerDocument.createElementNS(ns, 'path');
+		path.setAttribute('d', d);
+		svg.appendChild(path);
+	}
+	button.appendChild(svg);
+	return svg;
 }
 
 /**
@@ -1541,12 +1836,6 @@ function bestRank(pins: readonly MapPin[]): number {
 	return best;
 }
 
-function rafOrNow(fn: () => void): number {
-	if (typeof requestAnimationFrame === 'function') return requestAnimationFrame(() => { fn(); });
-	fn();
-	return 0;
-}
-
 function average(values: number[]): number {
 	if (values.length === 0) return 0;
 	return values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -1582,12 +1871,11 @@ export function mountEmbeddedMap(
 	};
 }
 
-function pointerSpan(pointers: ReadonlyMap<number, { x: number; y: number }>): number {
-	const points = [...pointers.values()];
-	const a = points[0];
-	const b = points[1];
-	if (!a || !b) return 0;
-	return Math.hypot(a.x - b.x, a.y - b.y);
+/** The middle of two fingers, how far apart they are, and the angle from one to the other. */
+function fingerPair(pointers: ReadonlyMap<number, { x: number; y: number }>): { x: number; y: number; span: number; angle: number } | null {
+	const [a, b] = pointers.values();
+	if (!a || !b) return null;
+	return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, span: Math.hypot(a.x - b.x, a.y - b.y), angle: Math.atan2(b.y - a.y, b.x - a.x) };
 }
 
 function niceMeters(meters: number): number {
@@ -1602,4 +1890,8 @@ function niceMeters(meters: number): number {
 function tileYToLat(y: number, zoom: number): number {
 	const n = Math.PI - (2 * Math.PI * y) / 2 ** zoom;
 	return (180 / Math.PI) * Math.atan(Math.sinh(n));
+}
+
+function tileXToLon(x: number): number {
+	return (x - Math.floor(x)) * 360 - 180;
 }

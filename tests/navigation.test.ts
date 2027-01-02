@@ -673,9 +673,9 @@ describe('iPhone glass', () => {
 		assert.match(pressed, /transform: scale\(1\.1\);\s*transition-duration: 160ms;/);
 		assert.match(css, /body\.rv-iphone \.rv-nav button\.rv-nav-selector:is\(:active, \.is-pressed\) \{\s*transform: scale\(1\.06\);/);
 		assert.match(css, /button\.rv-nav-slot:is\(:active, \.is-pressed\) \{[^}]*transform: scale\(1\.04\);\s*transition-duration: 160ms;/);
-		assert.equal(css.match(/transition: transform 350ms var\(--rv-glass-spring\)/g)?.length, 2);
+		assert.equal(css.match(/transition: transform 350ms var\(--rv-glass-spring\)/g)?.length, 3);
 		const still = css.slice(css.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
-		assert.match(still, /\.rv-map-bar button:is\(:active, \.is-pressed\),\s*body\.rv-iphone \.rv-nav button:is\(\.rv-nav-selector, \.rv-nav-slot\):is\(:active, \.is-pressed\) \{\s*transform: none;/);
+		assert.match(still, /\.rv-map-bar button:is\(:active, \.is-pressed\),\s*body\.rv-iphone \.rv-nav button:is\(\.rv-nav-selector, \.rv-nav-files, \.rv-nav-slot\):is\(:active, \.is-pressed\) \{\s*transform: none;/);
 	});
 });
 

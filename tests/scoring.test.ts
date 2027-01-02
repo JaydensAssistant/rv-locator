@@ -88,14 +88,14 @@ describe('urgency', () => {
 		assert.deepEqual(urgencyMark(8, 4), { glyphs: '!!!', band: 3 });
 		assert.deepEqual(urgencyMark(8, 0), { glyphs: '—', band: 0 });
 		assert.equal(urgencyAccentColor(0), '#1f8a4c');
-		assert.equal(urgencyAccentColor(1), '#d6a100');
+		assert.equal(urgencyAccentColor(1), '#f2ae00');
 		assert.equal(urgencyAccentColor(2), '#e06a00');
 		assert.equal(urgencyAccentColor(3), '#d63c3c');
 		assert.equal(urgencyAccentColor(5), urgencyAccentColor(12));
 		assert.notEqual(urgencyAccentColor(0), urgencyAccentColor(1));
 		assert.notEqual(urgencyAccentColor(1), urgencyAccentColor(5));
 		assert.equal(urgencyAccentColor(2, 0), 'var(--text-faint)');
-		const purple = urgencyColorsFor('purple', defaultUrgencyColors());
+		const purple = urgencyColorsFor('aurora', defaultUrgencyColors());
 		assert.equal(urgencyAccentColor(0, 3, purple), purple[0]);
 		assert.equal(urgencyAccentColor(7, 3, purple), purple[3]);
 		assert.equal(urgencyAccentColor(7, 0, purple), 'var(--text-faint)');
@@ -104,21 +104,21 @@ describe('urgency', () => {
 	it('offers urgency palettes and keeps custom colors as hex', () => {
 		assert.deepEqual(urgencyColorsFor('default', ['#000000', '#000000', '#000000', '#000000']), [
 			'#1f8a4c',
-			'#d6a100',
+			'#f2ae00',
 			'#e06a00',
 			'#d63c3c',
 		]);
-		for (const id of ['pastel', 'purple', 'green', 'blue', 'pink', 'color-blind', 'sunset', 'accent'] as const) {
+		for (const id of ['default', 'pastel', 'color-blind', 'sunset', 'cotton-candy', 'aurora'] as const) {
 			assert.equal(URGENCY_PALETTES.some((palette) => palette.id === id), true, id);
 			assert.equal(urgencyColorsFor(id, defaultUrgencyColors()).length, 4);
 		}
 		const custom: [string, string, string, string] = ['#111111', '#222222', '#333333', '#444444'];
 		assert.deepEqual(urgencyColorsFor('custom', custom), custom);
-		assert.deepEqual(sanitizeUrgencyColors(['#ABCDEF', 'red', null]), ['#abcdef', '#d6a100', '#e06a00', '#d63c3c']);
+		assert.deepEqual(sanitizeUrgencyColors(['#ABCDEF', 'red', null]), ['#abcdef', '#f2ae00', '#e06a00', '#d63c3c']);
 		assert.equal(sanitizeUrgencyPalette('nope'), 'default');
-		assert.equal(sanitizeUrgencyPalette('pink'), 'pink');
-		assert.deepEqual(editableUrgencyColors('accent', custom), defaultUrgencyColors());
-		assert.deepEqual(editableUrgencyColors('blue', custom), urgencyColorsFor('blue', custom));
+		assert.equal(sanitizeUrgencyPalette('constructor'), 'default');
+		assert.equal(URGENCY_PALETTES.length, 6);
+		assert.deepEqual(editableUrgencyColors('aurora', custom), urgencyColorsFor('aurora', custom));
 		const merged = mergeSettings({});
 		assert.equal(merged.urgencyPalette, 'default');
 		assert.deepEqual(merged.urgencyCustomColors, defaultUrgencyColors());

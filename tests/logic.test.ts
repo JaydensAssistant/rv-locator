@@ -839,7 +839,7 @@ describe('settings', () => {
 		assert.equal(bad.testLongitude, -81.38);
 		assert.equal(OSM_ATTRIBUTION.includes('OpenStreetMap'), true);
 		assert.equal(GEOAPIFY_ATTRIBUTION, 'Powered by Geoapify');
-		assert.equal(PRIVACY_NOTICE, 'Addresses are sent to Geoapify to look up coordinates.');
+		assert.match(PRIVACY_NOTICE, /Geoapify.*OpenStreetMap.*never sent/);
 	});
 });
 

@@ -95,7 +95,7 @@ describe('RV-B58 one remembered map size', () => {
 		assert.equal(clampMapSplit(0.9), 0.72);
 		const main = source('src/main.ts');
 		const glance = source('src/glancable-view.ts');
-		assert.match(main, /rememberMapSplit\(start \+ delta\)/);
+		assert.match(main, /rememberMapSplit\(Math\.max\(floor, start \+ delta\)\)/);
 		assert.match(main, /commitMapSplit\(\)/);
 		assert.match(glance, /rememberMapSplit\(start \+ delta\)/);
 		assert.doesNotMatch(glance, /private hubMapRatio/);
@@ -271,12 +271,9 @@ describe('RV-B64 a card earth never lights', () => {
 
 describe('RV-B67 the hub accent is band 0', () => {
 	it('follows the palette, including a custom color, and leaves modal fallbacks', () => {
-		assert.equal(hubAccentColor('cotton-candy', ['#111', '#222', '#333', '#444']), '#14ac87');
+		assert.equal(hubAccentColor('cotton-candy', ['#111', '#222', '#333', '#444']), '#0597d1');
 		assert.equal(hubAccentColor('custom', ['#abcdef', '#222', '#333', '#444']), '#abcdef');
 		assert.equal(hubAccentColor('default', ['#111', '#222', '#333', '#444']), '#1f8a4c');
-		const mixed = hubAccentColor('accent', ['#111', '#222', '#333', '#444'], '#14ac87');
-		assert.match(mixed, /#14ac87/);
-		assert.doesNotMatch(mixed, /var\(--interactive-accent\)/);
 		const css = source('styles.css');
 		assert.match(css, /--interactive-accent:\s*var\(--rv-hub-accent\);/);
 		assert.match(css, /\.rv-may-cell\.is-may \{[^}]*var\(--rv-hub-accent\)/);

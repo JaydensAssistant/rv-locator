@@ -130,7 +130,7 @@ describe('RV-B44 general modal band', () => {
 	it('uses band 0 of the selected palette, including a custom palette', () => {
 		const fallback = defaultUrgencyColors();
 		assert.equal(generalModalAccent({ urgencyPalette: 'default', urgencyCustomColors: fallback }), '#1f8a4c');
-		assert.equal(generalModalAccent({ urgencyPalette: 'cotton-candy', urgencyCustomColors: fallback }), '#14ac87');
+		assert.equal(generalModalAccent({ urgencyPalette: 'cotton-candy', urgencyCustomColors: fallback }), '#0597d1');
 		assert.equal(generalModalAccent({
 			urgencyPalette: 'custom',
 			urgencyCustomColors: ['#14ac87', '#528fd3', '#9e62d1', '#cc2c77'],

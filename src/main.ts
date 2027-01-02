@@ -40,7 +40,7 @@ import { HubKeeper, type KeeperLeaf, type ViewMakers } from './hub-keeper';
 import { mountNewRvCover, waitForDashboard } from './new-rv-cover';
 import { activeLeafElement, HubOpenerList } from './hub-openers';
 import { shownHubStage } from './map-handoff';
-import { TIGHT_MAP_PX, copyShellBand, createMapShell, destroyMapShell, ensureMapSpacer, holdShellSize, markShellSide, mapRoomPx, matchShellToSlot, noteNeedsMapSlot, pickNoteMapHost, placeShellOver, removeMapSpacers, shellBandPx, showMapShell, sizeMapSpacer, trackGripDrag, visibleMapSpacer, writeShellBand, writeMapRoom, writeShellUnder } from './map-shell';
+import { TIGHT_MAP_PX, copyShellBand, mapFloorRatio, createMapShell, destroyMapShell, ensureMapSpacer, holdShellSize, markShellSide, mapRoomPx, matchShellToSlot, noteNeedsMapSlot, pickNoteMapHost, placeShellOver, removeMapSpacers, shellBandPx, showMapShell, sizeMapSpacer, trackGripDrag, visibleMapSpacer, writeShellBand, writeMapRoom, writeShellUnder } from './map-shell';
 import { hubReturnChoice, paintedHubLeaf } from './hub-open';
 import { householdLinkNames, hubLabel, hubOpenTarget, mergeHouseholdHubs, movedHubNote, moveHubLeft, DEFAULT_RETURN_HUB, RETURN_VISITS_BASE } from './hub-row';
 import { HubFileSuggestModal } from './hub-suggester';
@@ -53,7 +53,7 @@ import { pagePreviewDecision } from './page-preview';
 import { isBackupPath } from './backup-folder';
 import { BarPanel } from './bar-panel';
 import { pillIcons, readNavHistory, type NavHistory } from './nav-history';
-import { NAV_BAND_PX, NavSelector, dispatchNavTab, navGeometry, watchGlassPress, type NavState, type NavTabId } from './nav-selector';
+import { NAV_BAND_PX, NavSelector, dropStripPicture, fadeStripOut, dispatchNavTab, navGeometry, watchGlassPress, type NavState, type NavTabId } from './nav-selector';
 import { type LogNoteFacts } from './log-identity';
 import { FadeLog, FadeTimingsModal } from './fade-log';
 import { FadeFirst, HIDDEN_NAV_CLASS, keepBarsThroughPageJolt, ListScrollHide, NativeBars } from './native-bars';
@@ -103,7 +103,7 @@ import { hubAccentColor, urgencyColorsFor, urgencyInk } from './urgency-palette'
 import { CancelledError, RequestPacer } from './pacer';
 import { redactSecrets } from './redact';
 import { RVLocatorSettingTab } from './settings-tab';
-import { DEFAULT_SETTINGS, FRESH_VISIT_DAYS, attemptLogFullWidth, clampMapSplit, defaultNearbySort, loadNearbySort, mergeSettings, NEARBY_SORT_DEFAULT, sanitizeNearbySort, type CacheEntry, type GeocodeHit, type NearbySortPreference, type RVLocatorSettings, type StoredPluginData } from './types';
+import { DEFAULT_SETTINGS, FRESH_VISIT_DAYS, attemptLogFullWidth, MAP_SPLIT_MAX, clampMapSplit, defaultNearbySort, loadNearbySort, mergeSettings, NEARBY_SORT_DEFAULT, sanitizeNearbySort, type CacheEntry, type GeocodeHit, type NearbySortPreference, type RVLocatorSettings, type StoredPluginData } from './types';
 import { NearbyVanillaView } from './vanilla-view';
 
 function asKept(leaf: WorkspaceLeaf): KeeperLeaf {
@@ -588,6 +588,7 @@ export default class RVLocatorPlugin extends Plugin {
 			clearInkCache();
 			clearBadgeStrokeCache();
 			for (const callback of this.viewRefreshers) callback();
+			for (const canvas of this.mapCanvases) canvas.reloadPins?.();
 			this.repaintOpenUrgency();
 			window.requestAnimationFrame(() => this.repaintOpenUrgency());
 		}));
@@ -784,7 +785,7 @@ export default class RVLocatorPlugin extends Plugin {
 			this.hubControlTurn += 1;
 			this.barPanel.close();
 			return true;
-		});
+		}, () => { (this.app.workspace.leftSplit as unknown as { expand?(): void } | null)?.expand?.(); });
 		this.register(watchGlassPress(document));
 		this.watchListScroll();
 		// No button and no command. Whoever tunes the fade on a phone opens obsidian://rv-fade-timings.
@@ -833,7 +834,7 @@ export default class RVLocatorPlugin extends Plugin {
 			on: this.navSwitchedOn(),
 			accent: note && !fullMap
 				? this.noteBarAccent(this.barNotePath)
-				: hubAccentColor(this.settings.urgencyPalette, this.settings.urgencyCustomColors, this.themeAccent()),
+				: hubAccentColor(this.settings.urgencyPalette, this.settings.urgencyCustomColors),
 			offerNew: this.plusMenu?.offersCreate() !== true,
 		});
 	}
@@ -905,12 +906,7 @@ export default class RVLocatorPlugin extends Plugin {
 
 	/** Band 0 of the active palette. Hub chrome and the note bar read `--rv-hub-accent`. */
 	private paintHubAccent(): void {
-		const view = document.defaultView;
-		let theme = '';
-		if (view && document.body) {
-			try { theme = view.getComputedStyle(document.body).getPropertyValue('--interactive-accent'); } catch { theme = ''; }
-		}
-		const color = hubAccentColor(this.settings.urgencyPalette, this.settings.urgencyCustomColors, theme);
+		const color = hubAccentColor(this.settings.urgencyPalette, this.settings.urgencyCustomColors);
 		document.documentElement.style.setProperty('--rv-hub-accent', color);
 		document.body?.style.setProperty('--rv-hub-accent', color);
 		this.paintBarAccent();
@@ -931,19 +927,13 @@ export default class RVLocatorPlugin extends Plugin {
 		if (this.barSurfaceNow !== 'note') {
 			body?.classList.add('rv-hub-chrome');
 			body?.classList.remove('rv-note-chrome');
-			if (bar) paintSurfaceAccent(bar, 'hub', hubAccentColor(this.settings.urgencyPalette, this.settings.urgencyCustomColors, this.themeAccent()));
+			if (bar) paintSurfaceAccent(bar, 'hub', hubAccentColor(this.settings.urgencyPalette, this.settings.urgencyCustomColors));
 			return;
 		}
 		body?.classList.remove('rv-hub-chrome');
 		body?.classList.add('rv-note-chrome');
 		if (!bar) return;
 		paintSurfaceAccent(bar, 'note', this.noteBarAccent(this.barNotePath));
-	}
-
-	private themeAccent(): string {
-		const view = document.defaultView;
-		if (!view || !document.body) return '';
-		try { return view.getComputedStyle(document.body).getPropertyValue('--interactive-accent'); } catch { return ''; }
 	}
 
 	private noteBarAccent(path: string): string {
@@ -2379,6 +2369,8 @@ export default class RVLocatorPlugin extends Plugin {
 		this.repaintOpenUrgency();
 		window.requestAnimationFrame(() => this.repaintOpenUrgency());
 		for (const callback of this.viewRefreshers) callback();
+		// Pins and the card over them carry the same colors, distances, and lines.
+		for (const canvas of this.mapCanvases) canvas.reloadPins?.();
 		if (digestChanged) {
 			this.recolorOpenSuggestions();
 			await this.rewriteAllDigests();
@@ -3645,7 +3637,8 @@ export default class RVLocatorPlugin extends Plugin {
 	sharedMapBand(panePx: number, force = false): number {
 		const shell = this.mapShell?.root;
 		if (!shell) return 0;
-		return writeShellBand(shell, panePx, this.settings.mapSplitRatio, force);
+		const least = panePx * mapFloorRatio(panePx, shell.classList.contains('is-side'), MAP_SPLIT_MAX);
+		return writeShellBand(shell, panePx, this.settings.mapSplitRatio, force, least);
 	}
 
 	/** Keep the shell on the spacer. A spacer without a box leaves the last rect. */
@@ -3720,7 +3713,7 @@ export default class RVLocatorPlugin extends Plugin {
 		if (spacer) this.watchShellSpacer(spacer);
 		if (!placed) return;
 		writeShellUnder(shell, under);
-		shell.classList.toggle('is-tight', under > 0 && Number.parseFloat(shell.style.height) - under < TIGHT_MAP_PX);
+		shell.classList.toggle('is-tight', Number.parseFloat(shell.style.height) - under < TIGHT_MAP_PX);
 		// A map that only moved shows the same picture. Only a new size needs a repaint.
 		const box = `${shell.style.width}|${shell.style.height}|${under}`;
 		if (box === this.lastShellBox) return;
@@ -3921,10 +3914,21 @@ export default class RVLocatorPlugin extends Plugin {
 		if (!bar || !doc) return bar;
 		const sort = doc.createElement('div');
 		sort.className = 'rv-bar-sort rv-app-bar is-scroll';
+		dropStripPicture(doc);
 		bar.appendChild(sort);
 		bar.classList.add('is-sort-open');
 		this.syncNav();
 		return sort;
+	}
+
+	/** On the iPhone the strip leaves as the tray does. */
+	private fadeStrip(bar: HTMLElement): void {
+		if (this.navSelector) fadeStripOut(bar);
+	}
+
+	/** The X of the sort strip goes back to the tray the strip came from. Without one, closing is all. */
+	backToTray(): void {
+		this.navSelector?.showTray();
 	}
 
 	/** `owner` is a hub view repainting itself. It cannot close a panel that another view opened. */
@@ -3932,6 +3936,7 @@ export default class RVLocatorPlugin extends Plugin {
 		const bar = this.appBar;
 		if (!bar || (owner && this.barPanel.heldByOther('sort', owner))) return;
 		if (!bar.classList.contains('is-sort-open')) return;
+		this.fadeStrip(bar);
 		bar.classList.remove('is-sort-open');
 		bar.querySelector(':scope > .rv-bar-sort')?.remove();
 		this.syncNav();
@@ -3940,6 +3945,7 @@ export default class RVLocatorPlugin extends Plugin {
 	showBarSearch(slot: HTMLElement): void {
 		const bar = this.ensureAppBar();
 		this.closeBarSort();
+		dropStripPicture(bar.ownerDocument);
 		bar.classList.add('is-search-open');
 		if (slot.parentElement !== bar) bar.appendChild(slot);
 		this.syncNav();
@@ -3949,6 +3955,7 @@ export default class RVLocatorPlugin extends Plugin {
 		const bar = this.appBar;
 		if (!bar) return;
 		const was = bar.classList.contains('is-search-open');
+		if (was) this.fadeStrip(bar);
 		bar.classList.remove('is-search-open');
 		bar.querySelector(':scope > .rv-locator-search-slot')?.remove();
 		if (was) this.syncNav();
@@ -4101,12 +4108,33 @@ export default class RVLocatorPlugin extends Plugin {
 			const span = Math.max(1, mapPanePx(pane.closest<HTMLElement>('.workspace-leaf-content') ?? pane, side));
 			// From the size on screen, so the map stays under the finger from the first move.
 			const start = clampMapSplit(shellBandPx(shell) / span || this.settings.mapSplitRatio);
-			trackGripDrag(grip, event, (ev) => {
-				const delta = side ? (startX - ev.clientX) / span : (startY - ev.clientY) / span;
-				this.rememberMapSplit(start + delta);
+			const floor = mapFloorRatio(span, side, MAP_SPLIT_MAX);
+			const view = grip.ownerDocument.defaultView;
+			let last = event;
+			let frame = 0;
+			const apply = (): void => {
+				const delta = side ? (startX - last.clientX) / span : (startY - last.clientY) / span;
+				const before = this.settings.mapSplitRatio;
+				this.rememberMapSplit(Math.max(floor, start + delta));
+				if (this.settings.mapSplitRatio === before) return;
 				this.sharedMapBand(span, true);
 				this.syncShellSlots();
-			}, () => { this.commitMapSplit(); });
+			};
+			trackGripDrag(grip, event, (ev) => {
+				last = ev;
+				if (frame) return;
+				// The first move of a frame is drawn at once. More in the same frame are drawn together, before the screen is.
+				apply();
+				frame = view?.requestAnimationFrame?.(() => {
+					frame = 0;
+					apply();
+				}) ?? 0;
+			}, () => {
+				if (frame) view?.cancelAnimationFrame?.(frame);
+				frame = 0;
+				apply();
+				this.commitMapSplit();
+			});
 		});
 	}
 

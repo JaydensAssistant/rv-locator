@@ -24,6 +24,11 @@ export function shouldOpenOnboarding(seen: boolean, apiKey: string): boolean {
 	return !seen && apiKey.trim().length === 0;
 }
 
+/** The guide goes on from the area step once there is a home county. */
+export function canLeaveStep(step: OnboardingStep, homeCounties: readonly string[]): boolean {
+	return step !== 'area' || homeCounties.some((name) => name.trim() !== '');
+}
+
 /** The reminder stays down once there is a key, or once someone turned it off. */
 export function shouldRemindAboutKey(dismissed: boolean, apiKey: string): boolean {
 	return !dismissed && apiKey.trim().length === 0;
@@ -125,14 +130,15 @@ export class OnboardingModal extends Modal {
 			}
 		};
 		mark();
-		nameWithIcon(new Setting(body), 'map-pin', 'Home counties (optional)')
-			.setDesc('An address with one certain match here is saved without asking you.')
+		nameWithIcon(new Setting(body), 'map-pin', 'Home counties')
+			.setDesc('Add at least one. Address search looks here first, and one certain match is saved without asking you.')
 			.setClass('rv-onboarding-label');
 		renderCountyList(body, {
 			read: () => this.plugin.settings.homeCounties,
 			write: (next) => {
 				this.plugin.settings.homeCounties = next;
 				void this.plugin.saveSettings();
+				this.paintActions(this.contentEl);
 			},
 		}, { named: false });
 	}
@@ -150,6 +156,7 @@ export class OnboardingModal extends Modal {
 		contentEl.querySelector(':scope > .rv-modal-actions')?.remove();
 		const step = ONBOARDING_STEPS[this.at];
 		const last = this.at === ONBOARDING_STEPS.length - 1;
+		const wait = step !== undefined && !canLeaveStep(step.id, this.plugin.settings.homeCounties);
 		const skip = step?.id === 'key' && this.plugin.settings.geoapifyApiKey.trim() === '';
 		new Setting(contentEl)
 			.setClass('rv-modal-actions')
@@ -161,7 +168,9 @@ export class OnboardingModal extends Modal {
 			.addButton((button) => {
 				button.setButtonText(last ? 'Done' : this.at === 0 ? 'Get started' : skip ? 'Skip for now' : 'Next');
 				button.setCta();
+				button.setDisabled(wait);
 				button.onClick(() => {
+					if (wait) return;
 					if (!last) {
 						this.go(1);
 						return;

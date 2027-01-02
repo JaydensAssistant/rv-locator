@@ -39,7 +39,7 @@ Notes made before 1.4.0 are never rewritten for this. The buttons and notes boxe
 
 ## Look
 
-- **Urgency colors** (Settings → Urgency) pick a palette for Nearby cards: Traffic light (default), Pastel traffic light, Pastel purple, Pastel green, Pastel blue, Pastel pink, Color-blind safe, Sunset, or Theme accent. A strip beside the dropdown previews the four levels. Each level also has its own color picker, and changing one switches to Custom.
+- **Urgency colors** (Settings → Urgency) pick a palette for Nearby cards: Traffic light (default), Pastel traffic light, Color-blind safe, Sunset, Cotton Candy, or Aurora. A strip beside the dropdown previews the four levels. Each level also has its own color picker, and changing one switches to Custom.
 - **Settings** has four parts. Everyday: address lookup, home counties, the may-go-out schedule, distance, cards, and new notes. Lists: your own publications, media, and lessons. Urgency: colors and how fast it grows. Advanced: the Attempt Log suggester, the map cache, distance testing, and About. Reset on a tab never clears the API key or anything you entered.
 - On an Attempt Log line, only the calendar date is small. The weekday, the exact time, and the dash stay normal size. On the hour the time stays `4pm`. Log past visit starts at 10am, or at 10am yesterday before 10am.
 - **cssclass `rv-hide-note-title`** hides Obsidian’s note title on any note and pulls the content up. RV notes hide that title on their own. **cssclass `rv-hide-statusbar`** on a hub note hides the status bar (backlinks and properties); removing the class brings it back.
@@ -53,8 +53,15 @@ shasum -a 256 main.js styles.css manifest.json
 # manifest.json 82646b287f2db542d40567e44215a97ba8d441d79ce2a256acea758c6a41b71c
 ```
 
+## Privacy
+
+- **Geoapify** gets the addresses you type or look up, your home county names, and your API key. It can also get your phone’s position, so that nearby addresses come first. Your home counties are used instead when they are found.
+- **OpenStreetMap** gets requests for the map area on your screen.
+- **Your maps app** gets an address when you open it there.
+- **Names, notes, and visits** are never sent. Your key and the addresses you look up are saved in this vault, and sync with it if you sync plugin settings.
+
 ## Attribution
 
-Geocoding uses Geoapify (OpenStreetMap data). Addresses are sent to Geoapify. Powered by Geoapify.
+Geocoding uses Geoapify (OpenStreetMap data). Powered by Geoapify.
 
 Visit notes in older return visit notes follow the shape of [Meta Bind](https://github.com/mProjectsCode/obsidian-meta-bind-plugin) input fields: each box is bound by the key in its own `INPUT[textArea:…]` declaration, Reading view mounts a render child on that element, and Live Preview uses an editor widget for that line. Meta Bind is GPL-3.0. This plugin does not include Meta Bind source; the field is a separate implementation.

@@ -1,5 +1,5 @@
 import { Modal, Notice, PluginSettingTab, Setting, setIcon, type App } from 'obsidian';
-import { GEOAPIFY_ATTRIBUTION, NON_AFFILIATION_NOTICE, OSM_ATTRIBUTION, PRIVACY_NOTICE } from './constants';
+import { GEOAPIFY_ATTRIBUTION, NON_AFFILIATION_NOTICE, OSM_ATTRIBUTION, PRIVACY_FULL, PRIVACY_NOTICE } from './constants';
 import { deleteCustom, rememberCustom } from './catalog';
 import { generalModalAccent, iconizeModal, markModalTone, nameWithIcon } from './modal-chrome';
 import { HubFileSuggestModal } from './hub-suggester';
@@ -76,8 +76,7 @@ export class RVLocatorSettingTab extends PluginSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 		containerEl.addClass('rv-locator-settings');
-		const accent = generalModalAccent(this.plugin.settings);
-		containerEl.setCssProps({ '--rv-modal-accent': accent, '--rv-modal-ink': urgencyInk(accent) });
+		this.paintAccent();
 		this.paintSectionBar(containerEl);
 		const body = containerEl.createDiv('rv-locator-settings-body');
 		this.mountEl = body;
@@ -352,6 +351,12 @@ export class RVLocatorSettingTab extends PluginSettingTab {
 			});
 	}
 
+	/** This page wears the picked theme too, from the moment it is picked. */
+	private paintAccent(): void {
+		const accent = generalModalAccent(this.plugin.settings);
+		this.containerEl.setCssProps({ '--rv-modal-accent': accent, '--rv-modal-ink': urgencyInk(accent) });
+	}
+
 	private paintUrgency(containerEl: HTMLElement): void {
 		this.heading(containerEl, 'palette', 'Colors');
 		renderUrgencyPalette(
@@ -360,6 +365,7 @@ export class RVLocatorSettingTab extends PluginSettingTab {
 			async ({ palette, custom }) => {
 				this.plugin.settings.urgencyPalette = palette;
 				this.plugin.settings.urgencyCustomColors = custom;
+				this.paintAccent();
 				await this.plugin.saveSettings();
 			},
 		);
@@ -429,7 +435,7 @@ export class RVLocatorSettingTab extends PluginSettingTab {
 		this.heading(containerEl, 'info', 'About');
 		new Setting(containerEl)
 			.setName('Setup guide')
-			.setDesc('The short tour from the first start: your schedule, distance unit, and API key.')
+			.setDesc('The short tour from the first start: your schedule, distance unit, home counties, and API key.')
 			.addButton((button) => {
 				button.setButtonText('Open setup guide');
 				button.onClick(() => { this.plugin.openOnboarding(); });
@@ -439,7 +445,11 @@ export class RVLocatorSettingTab extends PluginSettingTab {
 		about.createEl('p', { cls: 'rv-locator-disclaimer', text: NON_AFFILIATION_NOTICE });
 		about.createEl('p', { text: `Map data ${OSM_ATTRIBUTION}` });
 		about.createEl('p', { text: GEOAPIFY_ATTRIBUTION });
-		about.createEl('p', { text: PRIVACY_NOTICE });
+		for (const [who, what] of PRIVACY_FULL) {
+			const line = about.createEl('p');
+			line.createEl('strong', { text: who });
+			line.appendText(` ${what}`);
+		}
 		const osm = about.createEl('p');
 		const osmLink = osm.createEl('a', {
 			text: 'OpenStreetMap copyright',

@@ -4,8 +4,10 @@ export const MAP_SHELL_CLASS = 'rv-map-shell';
 export const MAP_SPACER_CLASS = 'rv-map-spacer';
 
 const GRIP_PX = 3;
-/** Four 40px buttons with their usual gaps. Less map than this above the phone navigation packs them closer. */
-export const TIGHT_MAP_PX = 204;
+/** Five 40px buttons with their usual gaps. Less map than this above the phone navigation packs them closer. */
+export const TIGHT_MAP_PX = 252;
+/** Five buttons packed closer. A map under the page is never less than this above the phone navigation. */
+export const MAP_FLOOR_PX = 210;
 const MIN_BOX = 2;
 
 export interface MapShell {
@@ -100,6 +102,11 @@ export function trackGripDrag(grip: HTMLElement, start: PointerEvent, move: (eve
 	return stop;
 }
 
+/** The smallest share of the pane a map may take. A short pane keeps its largest share for the map instead. */
+export function mapFloorRatio(panePx: number, side: boolean, most: number): number {
+	return side || !(panePx > 0) ? 0 : Math.min(MAP_FLOOR_PX / panePx, most);
+}
+
 /** The one pixel band. Both custom properties stay equal. */
 export function shellBandPx(shell: HTMLElement): number {
 	const raw = shell.style.getPropertyValue('--rv-map-size').trim() || shell.style.getPropertyValue('--rv-note-map').trim();
@@ -111,11 +118,12 @@ export function shellBandPx(shell: HTMLElement): number {
  * Write the band from the pane and the saved ratio.
  * A later call keeps that pixel value. Drag passes `force` to replace it.
  * A pane of 0 does not invent a height, and nothing here reads the map's box.
+ * `least` is the smallest band that is written.
  */
-export function writeShellBand(shell: HTMLElement, panePx: number, ratio: number, force = false): number {
+export function writeShellBand(shell: HTMLElement, panePx: number, ratio: number, force = false, least = 0): number {
 	const current = shellBandPx(shell);
 	if (!force && current >= MIN_BOX) return current;
-	const computed = panePx > 0 && Number.isFinite(ratio) ? Math.round(panePx * ratio) : 0;
+	const computed = panePx > 0 && Number.isFinite(ratio) ? Math.max(Math.round(panePx * ratio), Math.round(least)) : 0;
 	const next = computed >= MIN_BOX ? computed : current;
 	if (next < MIN_BOX) return current;
 	const value = `${next}px`;
@@ -184,6 +192,7 @@ export function sizeMapSpacer(spacer: HTMLElement, bandPx: number, side: boolean
 		return;
 	}
 	if (bandPx < MIN_BOX || typeof spacer.style?.setProperty !== 'function') return;
+	copyShellBand(spacer, bandPx);
 	const span = `${bandPx + GRIP_PX}px`;
 	if (side) {
 		spacer.style.setProperty('flex', `0 0 ${span}`, 'important');
@@ -289,7 +298,8 @@ export function placeShellOver(shell: HTMLElement, spacer: HTMLElement | null, f
  * 0 when no map is under the page.
  */
 export function writeMapRoom(doc: Document, px: number): void {
-	const style = doc.body?.style;
+	// On the one element that reads it.
+	const style = (doc.querySelector<HTMLElement>('.app-container') ?? doc.body)?.style;
 	if (!style) return;
 	const value = px > 0 ? `${Math.round(px)}px` : '';
 	if (style.getPropertyValue('--rv-map-room') === value) return;

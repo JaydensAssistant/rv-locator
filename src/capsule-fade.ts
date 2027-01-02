@@ -2,9 +2,9 @@
  * The one fade of the navigation capsule, on every screen and for every reason.
  *
  * The iPhone app draws the buttons beside it natively, so the numbers are fitted
- * to screen recordings of those, not to Obsidian's stylesheet. Only opacity and
- * scale move. The browser can run both apart from the page, so a page that is
- * busy restyling itself cannot stall a fade that has started.
+ * to screen recordings of those, not to Obsidian's stylesheet. Only opacity, scale,
+ * and a blur of what is on the glass move. The browser can run all three apart from
+ * the page, so a page that is busy restyling itself cannot stall a fade that has started.
  */
 
 interface Leg { hold: number; left: number; beside: number; fade: number; easing: string; turn: string }
@@ -36,8 +36,17 @@ export const CAPSULE_SHOW: Leg = { hold: 75, left: 42, beside: 30, fade: 240, ea
 /** The size it has grown to when it is gone. The same number is in styles.css. */
 export const CAPSULE_AWAY_SCALE = 1.1;
 
+/**
+ * On the iPhone the icon blurs as it goes and the glass around it stays crisp. In the
+ * recording of 2026-12-31 the blur follows the fade: 1px when 81% is left, 2.3px at 53%,
+ * and 2.9px at 38%. That is about 4.8px for the whole way. This stays a little under it.
+ */
+export const GLYPH_AWAY_BLUR_PX = 4;
+
 export interface FadePlan {
 	keyframes: Keyframe[];
+	/** The same times for what is on the glass. */
+	glyphs: Keyframe[];
 	duration: number;
 	/** How long it stands still first. 0 for a turn. */
 	hold: number;
@@ -61,15 +70,19 @@ export function capsuleFade(away: boolean, from: { opacity: number; scale: numbe
 	const hold = turning ? 0 : wait;
 	const fade = Math.max(1, Math.round((leg.fade + wait - hold) * left));
 	const duration = hold + fade;
-	const start = { opacity: from.opacity, scale: String(from.scale) };
+	const easing = turning && wait ? leg.turn : leg.easing;
+	const frames = (start: Keyframe, last: Keyframe): Keyframe[] => [
+		...(hold ? [{ ...start, offset: 0 }] : []),
+		{ ...start, offset: hold / duration, easing },
+		{ ...last, offset: 1 },
+	];
+	// From what is on screen, so a fade that turns around keeps the blur it has.
+	const blur = (opacity: number): Keyframe => ({ filter: `blur(${Math.round((1 - opacity) * GLYPH_AWAY_BLUR_PX * 100) / 100}px)` });
 	return {
 		duration,
 		hold,
-		keyframes: [
-			...(hold ? [{ ...start, offset: 0 }] : []),
-			{ ...start, offset: hold / duration, easing: turning && wait ? leg.turn : leg.easing },
-			{ opacity: end.opacity, scale: String(end.scale), offset: 1 },
-		],
+		keyframes: frames({ opacity: from.opacity, scale: String(from.scale) }, { opacity: end.opacity, scale: String(end.scale) }),
+		glyphs: frames(blur(from.opacity), blur(end.opacity)),
 	};
 }
 
@@ -81,6 +94,8 @@ const CLOSE_MS = 2;
 
 export class CapsuleFade {
 	private running: Animation | null = null;
+	/** What fades with the capsule: the glyphs on the glass, and buttons elsewhere. Started together, so one clock fits all. */
+	private beside: Animation[] = [];
 	/** The running fade, when it has a hold that follows the native call. */
 	private held: { animation: Animation; hold: number; left: number } | null = null;
 	private frame = 0;
@@ -88,6 +103,7 @@ export class CapsuleFade {
 	constructor(
 		private readonly root: HTMLElement,
 		private readonly capsule: HTMLElement,
+		private readonly others: readonly HTMLElement[] = [],
 	) {}
 
 	/**
@@ -106,6 +122,11 @@ export class CapsuleFade {
 		// Without a fill the class's end state would show through for it: a flash.
 		const animation = this.capsule.animate(plan.keyframes, { duration: plan.duration, fill: 'both' });
 		this.running = animation;
+		const time = { duration: plan.duration, fill: 'both' as const };
+		for (const glass of [this.capsule, ...this.others]) {
+			if (glass !== this.capsule) this.beside.push(glass.animate(plan.keyframes, time));
+			for (const glyph of Array.from(glass.children)) this.beside.push(glyph.animate(plan.glyphs, time));
+		}
 		if (cue === 'ahead' && plan.hold) this.held = { animation, hold: plan.hold, left: (away ? CAPSULE_HIDE : CAPSULE_SHOW).left };
 		this.root.classList.add(FADING_CLASS);
 		const over = (): void => {
@@ -164,7 +185,8 @@ export class CapsuleFade {
 		// The page's clock stands still within a frame, so the time since then is not in it yet.
 		const clock = Number(this.capsule.ownerDocument.timeline?.currentTime ?? now);
 		// `currentTime`, not `startTime`: WebKit hands only the first on to a fade that already runs on screen.
-		animation.currentTime = Math.max(0, hold - (until - clock));
+		const at = Math.max(0, hold - (until - clock));
+		for (const one of [animation, ...this.beside]) one.currentTime = at;
 	}
 
 	/** What is on screen now, also halfway through a fade. */
@@ -182,6 +204,7 @@ export class CapsuleFade {
 		if (this.frame) this.capsule.ownerDocument.defaultView?.cancelAnimationFrame(this.frame);
 		this.frame = 0;
 		before?.cancel();
+		for (const one of this.beside.splice(0)) one.cancel();
 		this.root.classList.remove(FADING_CLASS);
 	}
 }

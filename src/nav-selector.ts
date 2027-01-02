@@ -183,7 +183,7 @@ export function nativeKeyboardPx(doc: Document): number {
 /** Sent on the window by the app, after it has written the height. */
 const KEYBOARD_EVENTS = ['keyboardWillShow', 'keyboardDidShow', 'keyboardWillHide', 'keyboardDidHide'] as const;
 
-const PRESSABLE = '.rv-nav-selector, .rv-nav-slot, .rv-map-bar button';
+const PRESSABLE = '.rv-nav-selector, .rv-nav-files, .rv-nav-slot, .rv-map-bar button';
 /** A quick tap still shows the whole growth, which takes 160ms in styles.css. */
 const PRESS_MS = 170;
 /** Long enough for the capsule to be gone. */
@@ -244,9 +244,66 @@ interface Parts {
 	scrim: HTMLElement;
 	tray: HTMLElement;
 	selector: HTMLElement;
+	files: HTMLElement;
 	fade: CapsuleFade;
 	icon: HTMLElement;
 	label: HTMLElement;
+}
+
+/** The mirror of the button Obsidian draws top right. Measured on a phone: 22 by 19, with a short bar inside. */
+function drawFilesIcon(button: HTMLElement): void {
+	const ns = 'http://www.w3.org/2000/svg';
+	const svg = button.ownerDocument.createElementNS(ns, 'svg');
+	svg.setAttribute('class', 'svg-icon');
+	svg.setAttribute('viewBox', '0 0 24 24');
+	svg.setAttribute('aria-hidden', 'true');
+	const parts: Array<[string, Record<string, string>]> = [
+		['rect', { x: '2.1', y: '3.3', width: '19.8', height: '17.4', rx: '4' }],
+		['path', { d: 'M6.2 7.4v9.2' }],
+	];
+	for (const [tag, look] of parts) {
+		const part = button.ownerDocument.createElementNS(ns, tag);
+		for (const [name, value] of Object.entries(look)) part.setAttribute(name, value);
+		svg.appendChild(part);
+	}
+	button.appendChild(svg);
+}
+
+const STRIP_OUT_MS = 180;
+
+/**
+ * Search and sort leave as the tray does. The strip itself is emptied and hidden
+ * at once, so what comes next never waits for it. A picture of it fades.
+ */
+export function fadeStripOut(bar: HTMLElement): void {
+	const view = bar.ownerDocument.defaultView;
+	dropStripPicture(bar.ownerDocument);
+	if (typeof bar.animate !== 'function' || view?.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true) return;
+	if (bar.getBoundingClientRect().height < 1) return;
+	const picture = bar.cloneNode(true) as HTMLElement;
+	picture.classList.add(PICTURE_CLASS);
+	picture.removeAttribute('id');
+	picture.setAttribute('aria-hidden', 'true');
+	picture.inert = true;
+	bar.after(picture);
+	const rows = picture.querySelectorAll('.rv-bar-sort');
+	bar.querySelectorAll('.rv-bar-sort').forEach((row, at) => { if (rows[at]) rows[at].scrollLeft = row.scrollLeft; });
+	const fields = picture.querySelectorAll('input');
+	bar.querySelectorAll('input').forEach((field, at) => { if (fields[at]) fields[at].value = field.value; });
+	const out = picture.animate([
+		{ transform: 'none', opacity: 1, easing: 'ease-in' },
+		{ opacity: 0, offset: 140 / STRIP_OUT_MS },
+		{ transform: 'translateY(10px) scale(0.94)', opacity: 0 },
+	], { duration: STRIP_OUT_MS, fill: 'forwards' });
+	const gone = (): void => { picture.remove(); };
+	out.finished.then(gone, gone);
+}
+
+const PICTURE_CLASS = 'rv-bar-leaving';
+
+/** Another strip is in its place now. */
+export function dropStripPicture(doc: Document): void {
+	doc.querySelectorAll(`.${PICTURE_CLASS}`).forEach((picture) => { picture.remove(); });
 }
 
 export class NavSelector {
@@ -276,6 +333,8 @@ export class NavSelector {
 		private readonly closed: (picked: NavTabId | null) => void = () => {},
 		/** Close the open search or sort panel. False when none was open. */
 		private readonly closePanel: () => boolean = () => false,
+		/** Open Obsidian's file navigation. */
+		private readonly openFiles: () => void = () => {},
 	) {}
 
 	/** Match the screen. Null takes everything away. Safe to call on every repaint. */
@@ -296,6 +355,7 @@ export class NavSelector {
 			parts.label.textContent = face.label;
 			parts.selector.setAttribute('aria-label', `${face.label}, navigation`);
 		}
+		parts.root.classList.toggle('has-files', state.surface === 'visit');
 		this.paintTray(parts, state);
 		this.schedule();
 	}
@@ -368,6 +428,11 @@ export class NavSelector {
 		return this.placed?.width ?? null;
 	}
 
+	/** The sort strip was closed with its X. The tray it came from is back. */
+	showTray(): void {
+		this.openTray();
+	}
+
 	isOpen(): boolean {
 		return this.open;
 	}
@@ -414,6 +479,16 @@ export class NavSelector {
 		const label = add(selector, 'span', 'rv-nav-label');
 		setIcon(add(selector, 'span', 'rv-nav-chevron'), 'chevron-up');
 
+		// Obsidian's own button for the files on the left is gone from a visit note. This one takes its place.
+		const files = add(root, 'button', 'rv-nav-files');
+		files.setAttribute('type', 'button');
+		files.setAttribute('aria-label', 'File navigation');
+		drawFilesIcon(files);
+		files.addEventListener('click', () => {
+			this.close();
+			this.openFiles();
+		});
+
 		// The scrim closes on click, not on press, so the same tap cannot reach what is under it.
 		scrim.addEventListener('click', () => this.close());
 		selector.addEventListener('click', () => {
@@ -423,7 +498,7 @@ export class NavSelector {
 		});
 		tray.addEventListener('keydown', (event) => this.moveFocus(event));
 
-		const parts = { root, scrim, tray, selector, fade: new CapsuleFade(root, selector), icon, label };
+		const parts = { root, scrim, tray, selector, files, fade: new CapsuleFade(root, selector, [files]), icon, label };
 		this.parts = parts;
 		root.classList.toggle('is-away', this.away);
 		writeShift(root, this.shift);

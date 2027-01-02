@@ -34,7 +34,7 @@ import { resolveStatus, sanitizeGender, statusIcon } from './status';
 import { ageCaption, ageYears, appendPersonMeta } from './person-meta';
 import { HubLead, embedSeat } from './hub-lead';
 import { paintGlanceFoot } from './glance-foot';
-import type { GlancableChromeFlags, GlancableLineId } from './types';
+import type { GlancableChromeFlags, GlancableLineId, RVLocatorSettings } from './types';
 
 /** Building time per slice. Half a frame leaves the other half to a scroll. */
 const FILL_SLICE_MS = 8;
@@ -1335,7 +1335,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 			snoozeDays: snoozed ? this.plugin.snoozeDaysLeftFor(row.path) : 0,
 			campaign: this.plugin.campaignMark(row.path),
 			age: ageCaption(readProperty(facts, 'Age'), readProperty(facts, 'Age Exact')),
-		})}\u001e${live.priority ?? ''}\u001f${live.status}\u001f${live.urgency ?? ''}\u001f${this.rowSnippet(row).map((part) => part.text).join('|')}`;
+		})}\u001e${cardLook(this.plugin.settings)}\u001e${live.priority ?? ''}\u001f${live.status}\u001f${live.urgency ?? ''}\u001f${this.rowSnippet(row).map((part) => part.text).join('|')}`;
 	}
 
 	/** Priority, status, and urgency from the pinned note, so a hub card repaints before Bases does. */
@@ -1495,9 +1495,8 @@ export class NearbyGlancableView extends NearbyBasesView {
 		parent.addClass('has-actions');
 		if (compactLines) {
 			parent.addClass('is-compact-mode');
-			const scale = Number(this.root.style.getPropertyValue('--rv-font-scale')) || 1;
-			const size = compactBadgePx(scale, this.plugin.settings.glancablePaddingY, compactLines, badges);
-			parent.style.setProperty('--rv-control-size', `${size}px`);
+			parent.dataset.rvLines = compactLines.join(' ');
+			this.sizeCardBadges(parent);
 		}
 		const actions = parent.createSpan('rv-locator-card-actions');
 		const urgencyLabel = urgencyTitle(urgency, priority);
@@ -1529,6 +1528,16 @@ export class NearbyGlancableView extends NearbyBasesView {
 				void this.plugin.openRoute(row.path);
 			});
 		}
+	}
+
+	/** Three circles have to fit the lines of their card, whatever the scale is now. */
+	private sizeCardBadges(card: HTMLElement): void {
+		const lines = card.dataset.rvLines;
+		if (lines === undefined) return;
+		const scale = Number(this.root.style.getPropertyValue('--rv-font-scale')) || 1;
+		const badges = Number(card.style.getPropertyValue('--rv-badge-count')) || 1;
+		const size = `${compactBadgePx(scale, this.plugin.settings.glancablePaddingY, lines.split(' ').filter(Boolean) as CompactLineKind[], badges)}px`;
+		if (card.style.getPropertyValue('--rv-control-size') !== size) card.style.setProperty('--rv-control-size', size);
 	}
 
 	private noteFrontmatter(path: string): Record<string, unknown> | null {
@@ -1753,6 +1762,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 	private applyDensity(): void {
 		const settings = this.plugin.settings;
 		const fitted = fittedFontScale(this.scrollEl?.clientWidth ?? 0, settings, settings.glancableFitCount);
+		const before = this.root.style.getPropertyValue('--rv-font-scale');
 		this.root.style.setProperty('--rv-pad-y', `${settings.glancablePaddingY}px`);
 		this.root.style.setProperty('--rv-pad-x', `${settings.glancablePaddingX}px`);
 		this.root.style.setProperty('--rv-font-scale', String(fitted));
@@ -1761,6 +1771,8 @@ export class NearbyGlancableView extends NearbyBasesView {
 			'--rv-line-max',
 			settings.glancableMaxLineChars > 0 ? `${settings.glancableMaxLineChars}ch` : '100%',
 		);
+		// A card that is kept still has the circles of the old scale.
+		if (before !== String(fitted)) for (const card of this.glanceCards()) this.sizeCardBadges(card);
 	}
 
 	/**
@@ -1858,8 +1870,14 @@ export class NearbyGlancableView extends NearbyBasesView {
 
 	private watchLayout(): void {
 		if (this.layoutObserver || typeof ResizeObserver === 'undefined') return;
+		let measured = '';
 		this.layoutObserver = new ResizeObserver(() => {
 			if (this.resting) return;
+			// Cards and columns follow the width. A dragged map only changes the height of the list.
+			const open = this.scrollEl.clientHeight > 0 && this.hubMapEl != null === this.plugin.hubMapOpen;
+			const box = `${this.scrollEl.clientWidth}|${this.scrollEl.offsetWidth}|${this.root.clientWidth}`;
+			if (open && box === measured) return;
+			measured = open ? box : '';
 			this.settleGlanceLayout();
 			this.syncHubMapMount();
 		});
@@ -1932,6 +1950,26 @@ export class NearbyGlancableView extends NearbyBasesView {
 		});
 	}
 
+}
+
+/** Every setting a card is drawn from. A card painted under other settings is out of date. The scale is not here: a kept card follows it. */
+export function cardLook(settings: RVLocatorSettings): string {
+	return JSON.stringify([
+		urgencyColorsFor(settings.urgencyPalette, settings.urgencyCustomColors),
+		settings.urgencyThresholdDays,
+		settings.glancableLines,
+		settings.glancablePaddingY,
+		settings.glancablePaddingX,
+		settings.glancableMaxLineChars,
+		settings.compactMode,
+		settings.splitCityLine,
+		settings.studyShowSpoke,
+		settings.studyShowAttempted,
+		settings.studyRatio,
+		settings.showCardReturnStatus,
+		settings.cardReturnFormat,
+		settings.distanceUnit,
+	]);
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -2225,14 +2263,19 @@ interface ActionRailRead {
  * and its height is a whole pixel that still centers the stack.
  */
 function snapActionsColumn(actions: HTMLElement): void {
-	actions.style.transform = '';
+	clearActionRail(actions);
 	const read = readActionRail(actions);
 	if (read) writeActionRail(actions, read);
 }
 
+/** A rail pinned for a taller or shorter card would hold its circles off the middle of this one. */
+function clearActionRail(actions: HTMLElement): void {
+	for (const name of ['transform', 'top', 'bottom', 'height', 'margin-left']) actions.style.removeProperty(name);
+}
+
 /** Clear every rail, read them in one layout, then write. */
 function snapActionRails(rails: readonly HTMLElement[]): void {
-	for (const actions of rails) actions.style.transform = '';
+	for (const actions of rails) clearActionRail(actions);
 	const reads = rails.map((actions) => readActionRail(actions));
 	for (let index = 0; index < rails.length; index += 1) {
 		const actions = rails[index];
