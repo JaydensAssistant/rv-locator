@@ -28,7 +28,7 @@ describe('the capsule closes what it opened', () => {
 		const panel = new BarPanel();
 		const campaign: string[] = [];
 		const nav = new NavSelector((id) => {
-			if (id === 'search' || id === 'sort') panel.open(id, nav, () => {});
+			if (id === 'filter' || id === 'sort') panel.open(id, nav, () => {});
 			if (id === 'campaign') campaign.push(id);
 		}, document, () => 3, (picked) => {
 			if (picked === null || picked !== panel.kind) panel.close();
@@ -37,7 +37,7 @@ describe('the capsule closes what it opened', () => {
 			panel.close();
 			return true;
 		});
-		const hub: NavState = { surface: 'hub', path: '', accent: '', offerNew: false };
+		const hub: NavState = { surface: 'hub', path: '', accent: '' };
 		nav.show(hub);
 		const press = (selector: string): void => { document.querySelector<HTMLElement>(selector)?.click(); };
 		return {
@@ -49,8 +49,8 @@ describe('the capsule closes what it opened', () => {
 		};
 	};
 
-	it('closed, tray, panel, closed, for search and for sort', () => {
-		for (const id of ['sort', 'search']) {
+	it('closed, tray, panel, closed, for filter and for sort', () => {
+		for (const id of ['sort', 'filter']) {
 			const { capsule, tab, state, end } = rig();
 			const seen = [state()];
 			const step = (act: () => void): void => { act(); seen.push(state()); };

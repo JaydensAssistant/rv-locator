@@ -1,8 +1,9 @@
 import { BasesView, HoverPopover, Keymap, Platform, setIcon, type BasesQueryResult, type HoverParent, type QueryController } from 'obsidian';
-import { nextPresetSort, sortDirectionArrow, sortPresetChipLabel, sortPresetShortLabel, SORT_PRESETS, type NearbyScope } from './active-layout';
+import { nextPresetSort, sortArrow, sortPresetChipLabel, sortPresetShortLabel, SORT_PRESETS, type NearbyScope } from './active-layout';
 import { refillKeepingFocus } from './keep-focus';
-import { applyControlSizedPills, equalizeSortPills, horizontalScrollDelta } from './sort-pills';
-import { GENDER_FILTER_LABEL, RETURN_SCOPE_LABEL, SNOOZE_FILTER_LABEL, nextCampaignListFilter, nextGenderFilter, nextReturnScope, nextSnoozeListFilter, type CampaignListFilter, type ReturnScope } from './status';
+import { equalizeSortPills } from './sort-pills';
+import { nextCampaignListFilter, nextGenderFilter, nextReturnScope, nextSnoozeListFilter, type CampaignListFilter, type FilterId, type ReturnScope } from './status';
+import { paintArrow, paintFilterStrip, paintSortStrip, sortPresetIcon, type StripKind } from './dock-strip';
 import { DISTANCE_COLUMN_ID, GEOAPIFY_ATTRIBUTION, HOVER_SOURCE, NON_AFFILIATION_NOTICE, OSM_ATTRIBUTION } from './constants';
 import { formatGlanceableCounter } from './dates';
 import { Notice } from 'obsidian';
@@ -15,9 +16,9 @@ import type RVLocatorPlugin from './main';
 import { heldGlanceColumns, heldGlanceGroups } from './glance-hold';
 import { hubCacheColumns } from './hub-cache';
 import { annotateRowScores } from './row-score';
-import { APP_TABS, appendAppSlot, dismissOpenMenus, keepMenuOnScreen } from './app-bar';
+import { APP_TABS, dismissOpenMenus } from './app-bar';
 import { hostIsHidden } from './hub-surface';
-import { ensureBarSpacer } from './bar-shell';
+import { BAR_SPACER_CLASS, ensureBarSpacer } from './bar-shell';
 import { armHoverTooltip } from './title-fit';
 import { cycleSort, sortRowsBy, type ActiveSort } from './sort';
 import type { BasesPropertyId } from 'obsidian';
@@ -39,8 +40,8 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	protected sortEl!: HTMLElement;
 	/** Glancable search sits in the sort bar and replaces the pills while it is open. */
 	protected searchSlot: HTMLElement | null = null;
-	private sortMenuOpen = false;
-	private sortSizeObserver: ResizeObserver | null = null;
+	/** What this view has in the strip: the sorts, the filters, or nothing. */
+	private openStrip: StripKind | null = null;
 	/** Sort chips live here so they can scroll without moving the New button. */
 	protected sortButtonsEl!: HTMLElement;
 	protected groups: GroupModel[] = [];
@@ -112,28 +113,31 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 		if (typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(deferOpenBookkeeping);
 		else deferOpenBookkeeping();
 		if (this.mode === 'glancable') {
-			const stopSort = this.plugin.registerHubSortOpener?.(this.root, () => {
-				const root = this.root;
-				if (!root?.isConnected || root.ownerDocument == null || hostIsHidden(root)) return false;
-				if (!this.chromeReady) this.ensureChrome();
-				if (!this.sortEl?.isConnected) return false;
-				this.closeGlanceSearch();
-				this.plugin.barPanel?.open('sort', this, () => this.closeSortMenu());
-				this.sortMenuOpen = true;
-				this.sortPaintStampSeen = '';
-				this.paintSortPresets();
-				return true;
-			});
+			const stopSort = this.plugin.registerHubSortOpener?.(this.root, () => this.showStrip('sort'));
+			const stopFilter = this.plugin.registerHubFilterOpener?.(this.root, () => this.showStrip('filter'));
+			if (typeof stopFilter === 'function') this.register(stopFilter);
 			this.dropSort = typeof stopSort === 'function' ? stopSort : null;
 			if (this.dropSort) this.register(this.dropSort);
 		}
+	}
+
+	private showStrip(kind: StripKind): boolean {
+		const root = this.root;
+		if (!root?.isConnected || root.ownerDocument == null || hostIsHidden(root)) return false;
+		if (!this.chromeReady) this.ensureChrome();
+		if (!this.sortEl?.isConnected) return false;
+		this.closeGlanceSearch();
+		this.plugin.barPanel?.open(kind, this, () => this.closeStrip());
+		this.openStrip = kind;
+		this.sortPaintStampSeen = '';
+		this.paintSortPresets();
+		return true;
 	}
 
 	override onunload(): void {
 		this.plugin.dropBarPanel?.(this);
 		this.dropSort?.();
 		this.dropSort = null;
-		this.releaseSortSize();
 		this.stopLiveUpdates();
 	}
 
@@ -182,7 +186,7 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 		}
 		const nodes = Array.from(bucket.childNodes);
 		const kept = nodes.length === 0 && this.mode === 'glancable' && !this.glanceDataSeen && live.querySelector('.rv-locator-card') != null;
-		if (!kept) live.replaceChildren(...nodes);
+		if (!kept) live.replaceChildren(...this.listHead(), ...nodes);
 		if (live.scrollTop !== top) live.scrollTop = top;
 		if (live.scrollLeft !== left) live.scrollLeft = left;
 		this.afterListSwap();
@@ -192,7 +196,9 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	private fillScrollInPlace(): void {
 		const top = this.scrollEl.scrollTop;
 		const left = this.scrollEl.scrollLeft;
+		const head = this.listHead();
 		this.scrollEl.empty();
+		for (const node of head) this.scrollEl.appendChild(node);
 		this.distanceEls.clear();
 		this.distanceRows.clear();
 		this.paintScrollContents();
@@ -215,6 +221,11 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 			this.root.removeClass('is-glance-pending');
 		}
 		this.paintListTail();
+	}
+
+	/** What stays at the top of the list through every repaint. It scrolls with the cards. */
+	protected listHead(): HTMLElement[] {
+		return [];
 	}
 
 	/** Glancable snaps cards and rings after the new list is in the live scroller. */
@@ -301,10 +312,11 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	/** Search and sort share one strip. Opening either one closes the other. */
 	protected closeGlanceSearch(): void {}
 
-	protected closeSortMenu(): void {
-		if (!this.sortMenuOpen) return;
-		this.sortMenuOpen = false;
-		this.plugin.barPanel?.closed('sort', this);
+	protected closeStrip(): void {
+		const kind = this.openStrip;
+		if (!kind) return;
+		this.openStrip = null;
+		this.plugin.barPanel?.closed(kind, this);
 		this.sortPaintStampSeen = '';
 		this.paintSortPresets();
 	}
@@ -538,7 +550,7 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 			scope: this.scope,
 			returnScope: this.mode === 'glancable' ? returnScope : undefined,
 			genderFilter: this.mode === 'glancable' ? this.plugin.settings.genderFilter : undefined,
-			campaignListFilter: this.mode === 'glancable' ? this.plugin.settings.campaignListFilter : undefined,
+			campaignListFilter: this.mode === 'glancable' ? this.campaignFilter() : undefined,
 			campaignMark: (path) => this.plugin.campaignMark(path),
 			noteValue: (file, name) => readProperty(this.plugin.noteFrontmatter(file.path), name),
 		});
@@ -714,17 +726,23 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 		return column?.id ?? property;
 	}
 
+	/** With no campaign on, nobody is covered or uncovered, so the filter keeps everyone. */
+	private campaignFilter(): CampaignListFilter {
+		return this.plugin.campaignFilterNow?.() ?? this.plugin.settings.campaignListFilter;
+	}
+
 	private sortPaintStamp(): string {
 		const settings = this.plugin.settings;
 		return [
 			this.localSort.property,
 			this.localSort.direction,
-			this.sortMenuOpen ? '1' : '0',
+			this.openStrip ?? '',
 			this.mode,
 			this.plugin.hubMapOpen ? '1' : '0',
 			settings.returnScope,
 			settings.genderFilter,
-			settings.campaignListFilter,
+			this.campaignFilter(),
+			this.plugin.campaignOn?.() === false ? '0' : '1',
 			settings.snoozeListFilter,
 		].join('|');
 	}
@@ -734,14 +752,19 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 		const stamp = this.sortPaintStamp();
 		const sortRow = this.root.ownerDocument?.querySelector('.rv-bar-shell > .rv-bar-sort');
 		if (stamp === this.sortPaintStampSeen && this.sortEl.querySelector('.rv-locator-sort-scroll, .rv-app-bar, .rv-bar-spacer')) {
-			if (!this.sortMenuOpen || sortRow) return;
+			if (!this.openStrip || sortRow) return;
 		}
 		this.sortPaintStampSeen = stamp;
-		this.releaseSortSize();
 		const savedScroll = this.sortButtonsEl?.scrollLeft ?? 0;
 		const search = this.searchSlot;
 		const searchHosted = search?.closest('.rv-bar-shell') instanceof HTMLElement;
 		const glancable = this.mode === 'glancable';
+		// The cards' list only keeps room for the bar here. Taking that out and putting it back restyles every card.
+		const seated = Array.from(this.sortEl.children);
+		if (glancable && seated.some((node) => node.classList.contains(BAR_SPACER_CLASS)) && seated.every((node) => node === search || node.classList.contains(BAR_SPACER_CLASS)) && (!search || searchHosted || seated.includes(search))) {
+			this.paintGlancableTabs();
+			return;
+		}
 		refillKeepingFocus(this.sortEl, searchHosted ? null : search, () => {
 		if (glancable) {
 			this.paintGlancableTabs();
@@ -765,13 +788,8 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 			const marks = button;
 			const icon = marks.createSpan('rv-sort-icon');
 			setIcon(icon, sortPresetIcon(preset.id));
-			if (active) {
-				button.addClass(current.direction === 'ASC' ? 'is-asc' : 'is-desc');
-				const arrow = marks.createSpan('rv-sort-arrow');
-				arrow.setAttr('aria-hidden', 'true');
-				setIcon(arrow, sortDirectionArrow(current.direction));
-			}
-			button.createSpan({ cls: 'rv-sort-label', text: sortPresetShortLabel(preset) });
+			const word = button.createSpan({ cls: 'rv-sort-label', text: sortPresetShortLabel(preset) });
+			if (active) paintArrow(word, sortArrow(preset, current.direction));
 			button.addEventListener('click', () => {
 				this.plugin.setNearbySort(nextPresetSort(this.localSort, preset));
 			});
@@ -781,36 +799,6 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 		if (search && search.parentElement !== this.sortEl) this.sortEl.appendChild(search);
 		});
 		if (this.sortButtonsEl) this.sortButtonsEl.scrollLeft = savedScroll;
-		if (glancable && this.sortMenuOpen) {
-			this.bindSortWheel(this.sortButtonsEl);
-			this.watchSortPillSize();
-		}
-	}
-
-	/** A vertical wheel scrolls the pill track. The track is only wider than the pane. */
-	private bindSortWheel(track: HTMLElement): void {
-		track.addEventListener('wheel', (event) => {
-			if (track.scrollWidth <= track.clientWidth) return;
-			const delta = horizontalScrollDelta(event.deltaX, event.deltaY, event.shiftKey);
-			if (!delta) return;
-			event.preventDefault();
-			track.scrollLeft += delta;
-		}, { passive: false });
-	}
-
-	private watchSortPillSize(): void {
-		const pills = this.sortButtonsEl.querySelector('.rv-locator-sort-pills');
-		if (!(pills instanceof HTMLElement)) return;
-		const apply = (): void => { applyControlSizedPills(this.sortEl, pills); };
-		apply();
-		if (typeof ResizeObserver !== 'function') return;
-		this.sortSizeObserver = new ResizeObserver(() => apply());
-		this.sortSizeObserver.observe(this.sortEl);
-	}
-
-	private releaseSortSize(): void {
-		this.sortSizeObserver?.disconnect();
-		this.sortSizeObserver = null;
 	}
 
 	protected paintSortExtras(): void {
@@ -820,7 +808,7 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	private paintGlancableTabs(): void {
 		if (!this.sortEl?.isConnected || this.sortEl.ownerDocument == null) return;
 		ensureBarSpacer(this.sortEl);
-		if (!this.sortMenuOpen) {
+		if (!this.openStrip) {
 			const file = this.plugin.app.workspace.getActiveFile?.();
 			if (file) this.plugin.syncAppBarFromActive();
 			else if (this.plugin.barIsHeld()) this.plugin.followAppBar();
@@ -830,76 +818,58 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 		}
 		const surface = this.plugin.barSurface();
 		const sortHere = surface === 'hub' || surface === 'base';
-		if (this.sortMenuOpen && sortHere) {
-			const bar = this.plugin.sortBarHost();
-			bar.replaceChildren();
-			this.sortButtonsEl = bar;
-			this.barSlot(bar, 'Close', 'x', false, () => {
-				this.closeSortMenu();
-				this.plugin.backToTray?.();
-			});
-			const order = ['urgency', 'distance', 'attempted', 'spoke', 'priority', 'met', 'city'];
-			const presets = SORT_PRESETS
-				.slice()
-				.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-			const current = this.localSort;
-			for (const preset of presets) {
-				const active = current.property.toLowerCase() === preset.property.toLowerCase();
-				this.barSlot(bar, sortPresetShortLabel(preset), sortPresetIcon(preset.id), active, () => {
-					this.plugin.setNearbySort(nextPresetSort(this.localSort, preset));
-					this.paintSortPresets();
+		const kind = this.openStrip;
+		if (kind && sortHere) {
+			const bar = this.plugin.sortBarHost(kind);
+			const close = (): void => { this.plugin.backToTray(() => { this.closeStrip(); }); };
+			if (kind === 'sort') {
+				this.sortButtonsEl = paintSortStrip(bar, this.localSort, {
+					pick: (preset) => {
+						this.plugin.setNearbySort(nextPresetSort(this.localSort, preset));
+						this.paintSortPresets();
+					},
+					close,
 				});
+				return;
 			}
-			bar.createDiv('rv-app-divider');
+			this.sortButtonsEl = bar;
 			const settings = this.plugin.settings;
-			const campaignLabel: Record<CampaignListFilter, string> = { all: 'All', uncovered: 'Uncovered', covered: 'Covered' };
-			this.barSlot(bar, SNOOZE_FILTER_LABEL[settings.snoozeListFilter], 'moon', settings.snoozeListFilter !== 'all', (event) => {
-				this.cycleFilter(event, () => { void this.plugin.setSnoozeListFilter(nextSnoozeListFilter(this.plugin.settings.snoozeListFilter)); });
-			}, settings.snoozeListFilter !== 'all', 'is-filter');
-			this.barSlot(bar, RETURN_SCOPE_LABEL[settings.returnScope], 'layers', settings.returnScope !== 'active', (event) => {
-				this.cycleFilter(event, () => { void this.plugin.setReturnScope(nextReturnScope(this.plugin.settings.returnScope)); });
-			}, settings.returnScope !== 'active', 'is-filter');
-			this.barSlot(bar, GENDER_FILTER_LABEL[settings.genderFilter], 'user', settings.genderFilter !== 'all', (event) => {
-				this.cycleFilter(event, () => { void this.plugin.setGenderFilter(nextGenderFilter(this.plugin.settings.genderFilter)); });
-			}, settings.genderFilter !== 'all', 'is-filter');
-			this.barSlot(bar, campaignLabel[settings.campaignListFilter], 'flag', settings.campaignListFilter !== 'all', (event) => {
-				this.cycleFilter(event, () => { void this.plugin.setCampaignListFilter(nextCampaignListFilter(this.plugin.settings.campaignListFilter)); });
-			}, settings.campaignListFilter !== 'all', 'is-filter');
+			paintFilterStrip(bar, {
+				status: settings.returnScope,
+				campaign: this.campaignFilter(),
+				snooze: settings.snoozeListFilter,
+				gender: settings.genderFilter,
+			}, {
+				cycle: (id) => { this.cycleFilter(id); },
+				idle: (id) => id === 'campaign' && this.plugin.campaignOn?.() === false,
+				reset: () => {
+					this.plugin.resetHubFilters();
+					this.paintSortPresets();
+				},
+				close,
+			});
 			return;
 		}
-		if (this.sortMenuOpen && !sortHere) {
-			this.sortMenuOpen = false;
-			this.plugin.barPanel?.closed('sort', this);
+		if (kind) {
+			this.openStrip = null;
+			this.plugin.barPanel?.closed(kind, this);
 		}
 		this.plugin.closeBarSort(this);
 	}
 
-	private barSlot(
-		bar: HTMLElement,
-		label: string,
-		icon: string,
-		on: boolean,
-		action: (event: MouseEvent) => void,
-		dot = false,
-		extra = '',
-	): void {
-		const button = appendAppSlot(bar, label, icon, { on, dot, extra });
-		button.addEventListener('click', (event) => {
-			event.preventDefault();
-			action(event);
-		});
-	}
-
-	/** One tap moves to the next saved value. The choice menu stays closed. */
-	private cycleFilter(event: MouseEvent, apply: () => void): void {
-		const slot = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-		if (slot && typeof slot.scrollIntoView === 'function') {
-			try { slot.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch { /* The slot is already on screen. */ }
-		}
-		dismissOpenMenus(event.view?.document ?? this.root.ownerDocument);
-		apply();
+	/** One tap moves that filter to its next value. */
+	private cycleFilter(id: FilterId): void {
+		const { plugin } = this;
+		const { settings } = plugin;
+		dismissOpenMenus(this.root.ownerDocument);
+		if (id === 'status') void plugin.setReturnScope(nextReturnScope(settings.returnScope));
+		else if (id === 'snooze') void plugin.setSnoozeListFilter(nextSnoozeListFilter(settings.snoozeListFilter));
+		else if (id === 'gender') void plugin.setGenderFilter(nextGenderFilter(settings.genderFilter));
+		else if (plugin.campaignOn?.() === false) {
+			new Notice('No campaign is on. Start one with Campaign, then filter by it.');
+			return;
+		} else void plugin.setCampaignListFilter(nextCampaignListFilter(settings.campaignListFilter));
 		this.paintSortPresets();
-		keepMenuOnScreen(slot);
 	}
 
 	private syncPositionSource(): void {
@@ -1036,6 +1006,13 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 	}
 
 	protected headerButton(parent: HTMLElement, column: ColumnModel, sample: RowModel | undefined): void {
+		if (column.id.toLowerCase() === 'note.city') {
+			// City is not a sort any more. Its column is only read.
+			const name = parent.createDiv('rv-locator-th-btn is-plain');
+			setIcon(name.createSpan('rv-locator-th-icon'), iconForColumn(column, sample?.sortKeys[column.id]));
+			name.createSpan({ cls: 'rv-locator-th-label', text: column.displayName });
+			return;
+		}
 		const direction = this.baseSortDirection(column.id);
 		const active = this.localSort?.property === column.id;
 		const button = parent.createEl('button', {
@@ -1140,17 +1117,4 @@ function replaceToken(raw: string, token: string, next: string): string {
 	const index = raw.indexOf(token);
 	if (index < 0) return next;
 	return raw.slice(0, index) + next + raw.slice(index + token.length);
-}
-
-function sortPresetIcon(id: string): string {
-	const icons: Record<string, string> = {
-		urgency: 'siren',
-		distance: 'ruler',
-		priority: 'gauge',
-		spoke: 'message-circle',
-		attempted: 'clock',
-		met: 'door-open',
-		city: 'building-2',
-	};
-	return icons[id] ?? 'arrow-up-down';
 }

@@ -4,14 +4,25 @@
 
 Not released. The version files still say 1.3.5.
 
+- iPhone: the tray is Hub, Filter, Sort, Campaign, and Map. Filter and Sort open in its place, in the same slots, with the same movement, and their Close brings it back.
+- Filter has four buttons: Status, Campaign, Snooze, and Gender. Each tap moves one to its next value. Hold Close to put them all back.
+- Sorts are Urgency, Near, Priority, Spoke, Attempt, and Met, each with an arrow for its direction. Up is the most urgent, nearest, highest, or most recent first. City is gone, and a list sorted by City opens on Near in the same direction.
+- The tray says what is in force: the sort and its arrow, a changed filter or how many are changed, and the campaign that is on.
+- Search is the first row of the list, and scrolls away with it. While there are words in it, the row shows them.
+- iPhone: the list and the map move while the tray, Sort, or Filter is open. A tap beside them only closes them.
+- Show all on the map comes as close as the pins allow, 12px from the edge, clear of the map buttons and the navigation. It keeps the map's direction.
+- iPhone: the button for the files is on hubs and bases too.
+- A hub list fades under the top of the screen, as a note does in Obsidian. On a computer it fades under the bar.
+- A date that cannot be read stays at the end of a sort in both directions.
+- With no campaign on, the Campaign filter no longer empties the list.
 - Hub search reads the notes too, archived ones included. Names come first, then notes that hold the words, with the line around the match on the card.
-- iPhone: search is one floating pill beside the round X that closes the keyboard, and that X now closes search as well.
+- iPhone: the open search is one floating pill beside the round X that closes the keyboard, and that X now closes search as well.
 - iPhone: typing in a note with the map open leaves the split where it is. The keyboard covers the map first.
 - Home counties are one field, like literature and media. Closed, it shows your first county and how many more there are. Open, your picks are checked on top and every state follows, and typing a state's name or its two letters brings up its counties.
 - iPhone: long partner names no longer cover the time of a visit. They take the line under it and end in an ellipsis when that is full. In the same way, cards keep the visit count beside a long name, and Visit Facts keeps the age beside each date.
 - Visit Facts lists (Literature, Media, Lessons, Taken) keep their columns however long they get. The arrow is left of the icon, the +N is inside the box and counts each title once, and search shows only in an open list.
-- Urgent is the first sort on a new install. A sort you picked is kept.
-- Pressing the navigation button closes whatever it opened: the tray, Sort, or Search.
+- Urgency is the first sort on a new install. A sort you picked is kept.
+- Pressing the navigation button closes whatever it opened: the tray, Filter, Sort, or Search.
 - Return visit is at the top of Obsidian's + menu, also where the iPhone app draws the menu upward from the + button.
 - The navigation button fades the same way on the hub and on the base, without the snap, and waits for Obsidian's own buttons so they go and come back together.
 - iPhone: hiding or showing the bars no longer makes the page redo every card, so it takes the same time on a short and a long hub.
@@ -42,7 +53,7 @@ Not released. The version files still say 1.3.5.
 - Moving between notes and the hub no longer slows down over time.
 - The New RV command is now called New return visit. Your hotkey for it still works. On desktop it also has a ribbon button.
 - On an iPhone, the map buttons are round. On a split map they stay inside the map.
-- On an iPhone, a button beside Obsidian's + replaces the bar on return visit screens. It opens Hub, Map, Search, Sort, and Campaign, and Obsidian's own buttons stay in view. Android, iPad, and desktop keep the bar.
+- On an iPhone, a button beside Obsidian's + replaces the bar on return visit screens. It opens Hub, Filter, Sort, Campaign, and Map, and Obsidian's own buttons stay in view. Android, iPad, and desktop keep the bar.
 - That button fills the space beside Obsidian's own buttons, and gets narrower when back or forward appears. This reads a part of Obsidian that is not documented for plugins. If an update changes it, the button stays narrow.
 - On an iPhone, the see-through buttons are closer to Obsidian's own. The navigation button, its tray, and the search and sort strip are lighter and more frosted, so they no longer look darker than Obsidian's buttons over a map, and their edge is lit the same on top and bottom. The map buttons use the same glass.
 - On an iPhone or iPad, Obsidian's + menu has Return visit. This uses a part of Obsidian that is not documented for plugins, so an Obsidian update may stop it. If that happens, New shows in RV Locator's own navigation.

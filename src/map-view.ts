@@ -6,11 +6,12 @@ import { paintGlanceFoot } from './glance-foot';
 import { appendBadge, mountUrgencyGlyph, pinBadgeRings, snapAbsoluteOrigin, snapFlowBox } from './glancable-view';
 import { cardReturnLead } from './schedule';
 import { contentBottom, measureBottomChrome, POPUP_MARGIN_PX, readSafeAreaBottom } from './chrome-inset';
-import { dropPath, groupPinStacks, latToTileY, layoutIdenticalPins, lonToTileX, mapPressIsClick, pinsToDraw, pinUrgencyZ, popupClearOfChrome, rankPinsFromRenderedList, tapZoomsStack, zoomToRevealPin, type MapPin } from './map-pins';
+import { dropPath, groupPinStacks, latToTileY, layoutIdenticalPins, lonToTileX, mapPressIsClick, pinsToDraw, pinUrgencyZ, popupClearOfChrome, rankPinsFromRenderedList, STACK_GROUP_PX, tapZoomsStack, zoomToRevealPin, type MapPin } from './map-pins';
 import { urgencyMark } from './scoring';
 import { homeBoxFromPoints, loadTileIndex, noteViewedTile, saveTileIndex, tileIsHome, tileKey, type TileRecord } from './tile-index';
 import { autoInk, paintUrgencyInk, parseCssColor, resolvePaintedColor } from './color-math';
 import { hostIsHidden } from './hub-surface';
+import { fitDrawn, type FitRoom } from './map-fit';
 import { shellUnderPx } from './map-shell';
 import { LivePosition } from './live-position';
 import { requestLocationFix } from './location-fix';
@@ -36,6 +37,8 @@ export interface MapHost {
 	/** Note/map split: open this RV in the note pane, not a new tab. */
 	openSplitNote?(path: string): void;
 	notifyMapCleared?(): void;
+	/** This pointerup only closed the dock. It is not a tap on the map. */
+	tookTap?(event: Event): boolean;
 	/** What a finger did to the map: moved it, used a pin or a button, or tapped plain map. */
 	hideSplitMap?(): void;
 	promptUrgencyMenu?(path: string, name: string, event: MouseEvent): void;
@@ -655,6 +658,10 @@ export class RvMapView extends ItemView {
 		stage.addEventListener('pointerup', (event) => {
 			lift(event);
 			if (pointers.size > 0) return;
+			if (this.host.tookTap?.(event)) {
+				forget();
+				return;
+			}
 			if (pinched || turn?.moved) {
 				forget();
 				return;
@@ -691,7 +698,7 @@ export class RvMapView extends ItemView {
 			lift(event);
 			const press = this.press;
 			this.press = null;
-			if (!press || pinched || turn?.moved || event.button > 0) return;
+			if (!press || pinched || turn?.moved || event.button > 0 || this.host.tookTap?.(event)) return;
 			if (!mapPressIsClick(event.clientX - press.x, event.clientY - press.y, 8)) return;
 			const hit = this.pinHitAt(event.clientX, event.clientY, event.target);
 			if (!hit || !this.pinLayer || !this.pinTapZooms(hit.pin)) return;
@@ -1627,21 +1634,56 @@ export class RvMapView extends ItemView {
 		slot.createSpan({ cls: 'rv-locator-slot-text', text });
 	}
 
+	/** Every pin, as close as they fit. The map keeps its direction. With no pins it goes to where the user is. */
 	private fitAll(): void {
-		const points = [
-			...this.pins.map((pin) => ({ lat: pin.lat, lon: pin.lon })),
-			...(this.user ? [this.user] : []),
-		];
-		if (points.length === 0) return;
-		const lats = points.map((point) => point.lat);
-		const lons = points.map((point) => point.lon);
-		this.centerLat = average(lats);
-		this.centerLon = average(lons);
-		const span = Math.max(spread(lats), spread(lons));
 		this.stopTurn();
-		this.bearing = 0;
-		this.zoom = span < 0.02 ? 15 : span < 0.08 ? 13 : span < 0.3 ? 11 : span < 1 ? 9 : 6;
+		const points = this.pins.map((pin) => ({
+			path: pin.path,
+			urgency: pin.urgency,
+			priority: pin.priority,
+			snoozed: pin.snoozed === true,
+			snoozeEndMs: pin.snoozeEndMs ?? null,
+			...spin(lonToTileX(pin.lon, 0) * TILE, latToTileY(pin.lat, 0) * TILE, -this.bearing),
+		}));
+		const fit = fitDrawn(points, this.fitRoom(), (zoom) => groupPinStacks(points, STACK_GROUP_PX / 2 ** zoom).flatMap((group) => pinsToDraw(group).drawn));
+		if (!fit) {
+			if (this.user) this.centerOnUser(this.user);
+			return;
+		}
+		const center = spin(fit.x, fit.y, this.bearing);
+		this.centerLon = tileXToLon(center.x / TILE);
+		this.centerLat = tileYToLat(center.y / TILE, 0);
+		this.zoom = fit.zoom;
+		// A card would cover some of them.
+		this.popupPath = null;
 		this.paint();
+	}
+
+	/** What of the map can be seen, and what floats over it. */
+	private fitRoom(): FitRoom {
+		const room: FitRoom = { width: this.viewW || 640, height: this.viewH || 480, top: 0, right: 0, bottom: 0, left: 0, stack: null };
+		const stage = this.stage;
+		const box = stage?.getBoundingClientRect();
+		const view = stage?.ownerDocument.defaultView;
+		if (!stage || !box || !view || box.width < 2) return room;
+		const style = view.getComputedStyle(stage.ownerDocument.body);
+		const safe = (edge: string): number => Number.parseFloat(style.getPropertyValue(`--safe-area-inset-${edge}`)) || 0;
+		room.top = Math.max(0, safe('top') - box.top);
+		room.left = Math.max(0, safe('left') - box.left);
+		room.right = Math.max(0, box.right - (view.innerWidth - safe('right')));
+		room.bottom = Math.max(0, box.top + room.height - (view.innerHeight - safe('bottom')));
+		for (const el of Array.from(stage.ownerDocument.querySelectorAll('.rv-nav-selector, .rv-bar-shell'))) {
+			// A full screen map on the iPhone has no capsule.
+			if (el.closest('.rv-nav.is-away') && this.isFullscreen()) continue;
+			const bar = el.getBoundingClientRect();
+			if (bar.width < 2 || bar.height < 2 || bar.right <= box.left || bar.left >= box.right) continue;
+			if ((bar.top + bar.bottom) / 2 < box.top + room.height / 2) room.top = Math.max(room.top, bar.bottom - box.top);
+			// Open strips come and go. The capsule is always there.
+			else if (!el.matches('.is-sort-open, .is-search-open')) room.bottom = Math.max(room.bottom, box.top + room.height - bar.top);
+		}
+		const buttons = (stage.closest('.rv-map') ?? stage.parentElement)?.querySelector('.rv-map-bar')?.getBoundingClientRect();
+		if (buttons && buttons.width > 1) room.stack = { left: buttons.left - box.left, top: buttons.top - box.top, right: buttons.right - box.left, bottom: buttons.bottom - box.top };
+		return room;
 	}
 
 	/** A tap centers on the held position at once, then on a new one when it lands. */
@@ -1834,16 +1876,6 @@ function bestRank(pins: readonly MapPin[]): number {
 		if (pin.rank < best) best = pin.rank;
 	}
 	return best;
-}
-
-function average(values: number[]): number {
-	if (values.length === 0) return 0;
-	return values.reduce((sum, value) => sum + value, 0) / values.length;
-}
-
-function spread(values: number[]): number {
-	if (values.length === 0) return 0;
-	return Math.max(...values) - Math.min(...values);
 }
 
 /** Phone hub stack. Obsidian mobile has no workspace splits. */

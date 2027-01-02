@@ -6,7 +6,8 @@ import { appendMetDateToFilename, rvNoteTitleFromIdentity } from '../src/note-na
 import { settingsGraphs } from '../src/settings-graphs';
 import { sortRowsBy } from '../src/sort';
 import { applyStatusPriority, matchesGenderFilter, matchesReturnScope, resolveStatus, statusForNewNote } from '../src/status';
-import { DEFAULT_SETTINGS } from '../src/types';
+import { DISTANCE_COLUMN_ID } from '../src/constants';
+import { DEFAULT_SETTINGS, loadNearbySort } from '../src/types';
 import { applyVisitFrontmatter } from '../src/visit-log';
 import { applyVisitChangeFrontmatter } from '../src/visit-editor';
 
@@ -111,15 +112,18 @@ describe('new note identity and card fit', () => {
 		assert.ok(larger > fitted);
 	});
 
-	it('orders cities by the nearest note when a position exists', () => {
-		const orlando = { name: 'o', lat: 28.54, lon: -81.38, sortKeys: { 'note.City': { kind: 'text' as const, value: 'Orlando' } } };
-		const miami = { name: 'm', lat: 25.76, lon: -80.19, sortKeys: { 'note.City': { kind: 'text' as const, value: 'Miami' } } };
-		const blank = { name: 'b', lat: null, lon: null, sortKeys: { 'note.City': { kind: 'empty' as const } } };
-		const fix = { lat: 28.5, lon: -81.4 };
-		const nearest = sortRowsBy([miami, blank, orlando], [{ property: 'note.City', direction: 'ASC' }], fix, 'note.Distance');
-		assert.deepEqual(nearest.map((row) => row.name), ['o', 'm', 'b']);
-		const alpha = sortRowsBy([orlando, blank, miami], [{ property: 'note.City', direction: 'ASC' }], null, 'note.Distance');
-		assert.deepEqual(alpha.map((row) => row.name), ['m', 'o', 'b']);
+	it('turns a saved City sort into Near, and keeps the direction', () => {
+		const city = (direction: 'ASC' | 'DESC') => ({ property: 'note.City', direction });
+		for (const from of ['ASC', 'DESC'] as const) assert.deepEqual(loadNearbySort(city(from), 'urgent'), { property: DISTANCE_COLUMN_ID, direction: from });
+		assert.deepEqual(loadNearbySort(city('ASC'), undefined), { property: DISTANCE_COLUMN_ID, direction: 'ASC' });
+	});
+
+	it('keeps a date nobody can read at the end, both ways', () => {
+		const row = (name: string, value: string | number) => ({ name, lat: null, lon: null, sortKeys: { 'note.Last Spoke': typeof value === 'number' ? { kind: 'date' as const, value } : { kind: 'text' as const, value } } });
+		const rows = [row('bad', 'last Tuesday'), row('new', 2000), row('old', 1000)];
+		const order = (direction: 'ASC' | 'DESC') => sortRowsBy(rows, [{ property: 'note.Last Spoke', direction }], null, 'note.Distance').map((one) => one.name);
+		assert.deepEqual(order('ASC'), ['old', 'new', 'bad']);
+		assert.deepEqual(order('DESC'), ['new', 'old', 'bad']);
 	});
 
 	it('labels both axes of every settings graph', () => {

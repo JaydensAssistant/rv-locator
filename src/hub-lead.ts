@@ -69,6 +69,11 @@ export class HubLead {
 		return true;
 	}
 
+	/** The copy that is at the top of this list now. */
+	head(list: HTMLElement): HTMLElement | null {
+		return this.el?.parentElement === list ? this.el : null;
+	}
+
 	release(): void {
 		this.watch?.disconnect();
 		this.watch = null;

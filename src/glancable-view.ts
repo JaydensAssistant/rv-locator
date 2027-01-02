@@ -45,6 +45,10 @@ const FILL_GROUP = 24;
 const LATE_EDIT_MS = 3000;
 /** Obsidian's round button ends 44px under the safe area, where the list starts. */
 const EMBED_CLEAR_PX = 100;
+const LIST_TOP_CLASS = 'is-list-top';
+const NOTE_TOP_CLASS = 'is-note-top';
+/** The same number is in styles.css. */
+const NOTE_TOP_ROOM_PX = 44;
 
 interface BuiltCard { path: string; index: number; fresh: HTMLElement }
 
@@ -89,7 +93,6 @@ export class NearbyGlancableView extends NearbyBasesView {
 	private hubFullscreenStop: (() => void) | null = null;
 	private hubFillNodes: HTMLElement[] = [];
 	private hiddenWatch: MutationObserver | null = null;
-	private dropSearch: (() => void) | null = null;
 
 	constructor(
 		controller: QueryController,
@@ -114,13 +117,6 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.markAppLeaf();
 		const dropLanding = this.plugin.registerHubLander?.(() => this.landArrival());
 		if (dropLanding) this.register(dropLanding);
-		const stopSearch = this.plugin.registerHubSearch?.(this.root, () => {
-			if (hostIsHidden(this.root)) return false;
-			this.openGlanceSearch();
-			return true;
-		});
-		this.dropSearch = typeof stopSearch === 'function' ? stopSearch : null;
-		if (this.dropSearch) this.register(this.dropSearch);
 		const pause = this.plugin.registerHubQuiesce?.(() => this.cancelScheduledFill());
 		if (typeof pause === 'function') this.register(pause);
 		const leave = this.plugin.registerHubLeave?.({
@@ -155,8 +151,6 @@ export class NearbyGlancableView extends NearbyBasesView {
 	}
 
 	override onunload(): void {
-		this.dropSearch?.();
-		this.dropSearch = null;
 		this.cancelScheduledFill();
 		this.stageEl?.querySelector(':scope > .rv-map-spacer')?.remove();
 		this.root.querySelector(':scope > .rv-map-spacer')?.remove();
@@ -204,15 +198,51 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.syncBasesChrome();
 		this.ensureSearchField();
 		this.syncHubMapMount();
-		if (!hostIsHidden(this.root) && this.plugin.takeHubSearch?.()) {
-			this.openGlanceSearch();
-		}
 	}
 
 	protected override afterChrome(): void {
 		this.ensureStage();
 		this.ensureHubScroller();
+		this.seatSearchRow();
 		this.syncHubMapMount();
+	}
+
+	private searchRow: HTMLElement | null = null;
+
+	protected override listHead(): HTMLElement[] {
+		const lead = this.scrollEl ? this.lead.head(this.scrollEl) : null;
+		const row = this.searchRow;
+		return [lead, row].filter((node): node is HTMLElement => node != null);
+	}
+
+	/** The way into search, over the first card. While there are words in the search it shows them. */
+	private seatSearchRow(): void {
+		const list = this.scrollEl;
+		if (!list || typeof list.prepend !== 'function' || !list.ownerDocument) return;
+		if (!this.searchRow) {
+			const head = list.ownerDocument.createElement('div');
+			head.className = 'rv-list-head';
+			const open = head.createEl('button', { cls: 'rv-list-search', attr: { type: 'button' } });
+			setIcon(open, 'search');
+			open.createSpan({ text: 'Search' });
+			open.addEventListener('click', () => { this.openGlanceSearch(); });
+			const add = head.createEl('button', { cls: 'rv-list-add', attr: { type: 'button', 'aria-label': 'New return visit' } });
+			setIcon(add, 'user-plus');
+			add.addEventListener('click', () => { void this.plugin.createNewRv(); });
+			this.searchRow = head;
+		}
+		const row = this.searchRow;
+		if (row.parentElement !== list) {
+			const lead = this.lead.head(list);
+			if (lead) lead.after(row);
+			else list.prepend(row);
+		}
+		const words = this.glanceQuery.trim();
+		const open = row.querySelector<HTMLElement>('.rv-list-search');
+		const text = open?.querySelector('span');
+		if (text && text.textContent !== (words || 'Search')) text.textContent = words || 'Search';
+		open?.classList.toggle('is-used', words !== '');
+		open?.setAttribute('aria-label', words ? `Search return visits, ${words}` : 'Search return visits');
 	}
 
 	protected override paintListTail(): void {
@@ -221,7 +251,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 	}
 
 	protected override openGlanceSearch(): void {
-		this.closeSortMenu();
+		this.closeStrip();
 		this.searchReplacesBar(true);
 		this.searchInput?.focus();
 	}
@@ -480,7 +510,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.resting = true;
 		this.cancelScheduledFill();
 		this.pauseLiveUpdates();
-		this.closeSortMenu();
+		this.closeStrip();
 		if (this.searchOpen) this.lendSearch(false);
 	}
 
@@ -815,6 +845,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 
 	/** Cards are in the live scroller. Measuring and pin rings wait for the next frame. */
 	protected override afterListSwap(): void {
+		this.seatSearchRow();
 		this.watchLayout();
 		this.scheduleGlanceFrame();
 		this.landArrival();
@@ -1078,6 +1109,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 			this.glanceQuery = input.value;
 			this.warmSearch();
 			this.renderBody();
+			this.seatSearchRow();
 		});
 		input.addEventListener('keydown', (event) => {
 			if (event.key !== 'Escape') return;
@@ -1098,6 +1130,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 			this.glanceQuery = '';
 			input.value = '';
 			this.renderBody();
+			this.seatSearchRow();
 			input.focus();
 		});
 	}
@@ -1106,6 +1139,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.glanceQuery = '';
 		if (this.searchInput) this.searchInput.value = '';
 		this.renderBody();
+		this.seatSearchRow();
 	}
 
 	/** Name, Gender, Status, Age, campaign coverage, and snooze. The note's own words are searched after these. */
@@ -1700,9 +1734,12 @@ export class NearbyGlancableView extends NearbyBasesView {
 		const page = embed.closest('.markdown-preview-view, .cm-scroller');
 		if (!(page instanceof HTMLElement)) return;
 		const at = page.getBoundingClientRect();
-		const seat = embedSeat(embed.getBoundingClientRect(), { left: at.left, right: at.right, top: at.top, scrollTop: page.scrollTop }, EMBED_CLEAR_PX);
+		// The room a note on top gets for the round buttons is not something above the list.
+		const room = this.topLeaf?.classList.contains(NOTE_TOP_CLASS) ? NOTE_TOP_ROOM_PX : 0;
+		const seat = embedSeat(embed.getBoundingClientRect(), { left: at.left, right: at.right, top: at.top + room, scrollTop: page.scrollTop }, EMBED_CLEAR_PX);
+		if (!hostIsHidden(this.root)) this.seatTop(seat.clear && !lead);
 		this.root.classList.toggle('is-in-margin', seat.margin);
-		this.root.classList.toggle('is-under-lead', lead || seat.clear);
+		this.root.classList.toggle('is-under-lead', seat.clear && !lead);
 	}
 
 	private bindHubHandle(handle: HTMLElement): void {
@@ -1901,11 +1938,28 @@ export class NearbyGlancableView extends NearbyBasesView {
 	private fillHubToFrame(): void {
 		this.clearHubFill();
 		fillHubFrame(this.root, this.hubFillNodes);
+		if (!hostIsHidden(this.root) && this.root.closest('.workspace-leaf-content[data-type="bases"]')) this.seatTop(false);
 	}
 
 	private clearHubFill(): void {
 		for (const node of this.hubFillNodes) node.classList.remove('rv-hub-fill');
 		this.hubFillNodes = [];
+		this.topLeaf?.classList.remove(LIST_TOP_CLASS, NOTE_TOP_CLASS);
+		this.topLeaf = null;
+	}
+
+	private topLeaf: HTMLElement | null = null;
+
+	/**
+	 * On a phone the list runs up under the clock and fades there, as a note does in Obsidian. When
+	 * the note holds something over the list, that is on top instead, and it clears the round buttons.
+	 */
+	private seatTop(noteOnTop: boolean): void {
+		const leaf = this.root.closest('.workspace-leaf-content');
+		if (!(leaf instanceof HTMLElement)) return;
+		this.topLeaf = leaf;
+		leaf.classList.toggle(LIST_TOP_CLASS, !noteOnTop);
+		leaf.classList.toggle(NOTE_TOP_CLASS, noteOnTop);
 	}
 
 	/**

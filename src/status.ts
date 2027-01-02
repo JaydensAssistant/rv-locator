@@ -16,13 +16,13 @@ export const GENDER_FILTER_ORDER: readonly GenderFilter[] = ['all', 'men', 'wome
 
 export const RETURN_SCOPE_LABEL: Record<ReturnScope, string> = {
 	active: 'Active',
-	rvs: 'RVs Only',
-	studies: 'Studies',
+	rvs: 'RV',
+	studies: 'Study',
 	archive: 'Archive',
 };
 
 export const GENDER_FILTER_LABEL: Record<GenderFilter, string> = {
-	all: 'Men+Women',
+	all: 'All',
 	men: 'Men',
 	women: 'Women',
 };
@@ -48,9 +48,9 @@ export function nextGenderFilter(current: GenderFilter): GenderFilter {
 export const CAMPAIGN_LIST_ORDER: readonly CampaignListFilter[] = ['all', 'uncovered', 'covered'];
 
 export const CAMPAIGN_LIST_LABEL: Record<CampaignListFilter, string> = {
-	all: 'Campaign',
-	uncovered: 'Campaign uncovered',
-	covered: 'Campaign covered',
+	all: 'All',
+	uncovered: 'Uncovered',
+	covered: 'Covered',
 };
 
 export function sanitizeCampaignListFilter(value: unknown): CampaignListFilter {
@@ -65,12 +65,12 @@ export function nextCampaignListFilter(current: CampaignListFilter): CampaignLis
 /** Glancable snooze cycle. Default shows snoozed and awake cards together. */
 export type SnoozeListFilter = 'all' | 'snoozed' | 'awake';
 
-export const SNOOZE_FILTER_ORDER: readonly SnoozeListFilter[] = ['all', 'snoozed', 'awake'];
+export const SNOOZE_FILTER_ORDER: readonly SnoozeListFilter[] = ['all', 'awake', 'snoozed'];
 
 export const SNOOZE_FILTER_LABEL: Record<SnoozeListFilter, string> = {
-	all: 'Snoozed + not',
-	snoozed: 'Snoozed only',
-	awake: 'Not snoozed',
+	all: 'All',
+	awake: 'Awake',
+	snoozed: 'Snoozed',
 };
 
 export function sanitizeSnoozeListFilter(value: unknown): SnoozeListFilter {
@@ -82,14 +82,55 @@ export function nextSnoozeListFilter(current: SnoozeListFilter): SnoozeListFilte
 	return SNOOZE_FILTER_ORDER[(index + 1) % SNOOZE_FILTER_ORDER.length] ?? 'all';
 }
 
-/** True when Campaign, Active, Men+Women, or Snooze is not the default list. */
+/** The four filters as they are now. */
+export interface FilterValues {
+	status: ReturnScope;
+	campaign: CampaignListFilter;
+	snooze: SnoozeListFilter;
+	gender: GenderFilter;
+}
+
+export type FilterId = keyof FilterValues;
+
+/** Tray order. The name is on the button until its filter is changed. */
+export const FILTERS: readonly { id: FilterId; name: string; icon: string }[] = [
+	{ id: 'status', name: 'Status', icon: 'layers' },
+	{ id: 'campaign', name: 'Campaign', icon: 'flag' },
+	{ id: 'snooze', name: 'Snooze', icon: 'moon' },
+	{ id: 'gender', name: 'Gender', icon: 'user' },
+];
+
+/** The value in one word, also for a default. */
+export function filterValue(id: FilterId, values: FilterValues): string {
+	if (id === 'status') return RETURN_SCOPE_LABEL[values.status];
+	if (id === 'campaign') return CAMPAIGN_LIST_LABEL[values.campaign];
+	if (id === 'snooze') return SNOOZE_FILTER_LABEL[values.snooze];
+	return GENDER_FILTER_LABEL[values.gender];
+}
+
+export function filterChanged(id: FilterId, values: FilterValues): boolean {
+	return values[id] !== (id === 'status' ? 'active' : 'all');
+}
+
+/**
+ * What the dock's Filter button says. One filter says its value, which reads
+ * alone. More than one says how many: any one value would pass for all of them.
+ */
+export function filterEcho(values: FilterValues): string | null {
+	const on = FILTERS.filter((filter) => filterChanged(filter.id, values));
+	const first = on[0];
+	if (!first) return null;
+	return on.length === 1 ? filterValue(first.id, values) : `${on.length} filters`;
+}
+
+/** True when Status, Campaign, Snooze, or Gender is not the default list. */
 export function filtersDifferFromDefault(
 	scope: ReturnScope,
 	gender: GenderFilter,
 	campaign: CampaignListFilter,
 	snooze: SnoozeListFilter = 'all',
 ): boolean {
-	return scope !== 'active' || gender !== 'all' || campaign !== 'all' || snooze !== 'all';
+	return filterEcho({ status: scope, campaign, snooze, gender }) !== null;
 }
 
 export function sanitizeStatus(value: unknown): RvStatus | null {
@@ -165,7 +206,7 @@ export function matchesReturnScope(scope: ReturnScope, status: unknown, priority
 	return resolved === 'Active' || resolved === 'Study';
 }
 
-/** A note with no gender stays in Men+Women only. */
+/** A note with no gender shows only while Gender is not set. */
 export function matchesGenderFilter(filter: GenderFilter, gender: unknown): boolean {
 	if (filter === 'all') return true;
 	const named = sanitizeGender(gender);

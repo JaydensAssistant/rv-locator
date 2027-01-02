@@ -104,7 +104,7 @@ export function pinLookForHub(property: string, scope: ReturnScope, gender: Gend
 	if (scope === 'studies' || scope === 'rvs' || scope === 'archive') return 'status';
 	const key = property.trim().toLowerCase();
 	if (key === 'note.priority') return 'priority';
-	if (key === 'note.last spoke' || key === 'note.last attempted' || key === 'note.met' || key === 'note.city') {
+	if (key === 'note.last spoke' || key === 'note.last attempted' || key === 'note.met') {
 		return 'heat';
 	}
 	return 'urgency';
@@ -116,7 +116,6 @@ export function heatModeForSort(property: string): MapShadeMode {
 	if (key === 'note.last spoke') return 'spoke';
 	if (key === 'note.last attempted') return 'attempted';
 	if (key === 'note.met') return 'met';
-	if (key === 'note.city') return 'city';
 	return 'urgency';
 }
 
@@ -509,7 +508,6 @@ function pinSortKeys(row: PinSortFacts, thresholds: PriorityDays): Record<string
 		'note.Last Spoke': olderDateKey(row.days),
 		'note.Last Attempted': olderDateKey(row.attemptedDays),
 		'note.Met': olderDateKey(row.metDays),
-		'note.City': row.city.trim() ? { kind: 'text', value: row.city.trim() } : { kind: 'empty' },
 		'file.name': { kind: 'text', value: row.name },
 	};
 }

@@ -58,12 +58,9 @@ export function sortRowsBy<T extends DistanceSortable>(
 ): T[] {
 	if (sorts.length === 0) return [...rows];
 	const copy = [...rows];
-	const cityNear = cityNearness(copy, fix);
 	copy.sort((a, b) => {
 		for (const sort of sorts) {
-			const diff = sort.property === 'note.City'
-				? compareCity(a, b, sort.direction, fix, cityNear)
-				: compareRow(a, b, sort, fix, distanceProperty);
+			const diff = compareRow(a, b, sort, fix, distanceProperty);
 			if (diff !== 0) return diff;
 		}
 		return 0;
@@ -71,47 +68,18 @@ export function sortRowsBy<T extends DistanceSortable>(
 	return copy;
 }
 
+/** Sorts that only understand dates, or only numbers. */
+const TYPED = new Set(['note.last spoke', 'note.last attempted', 'note.met', 'note.priority']);
+
 /**
- * With a position, cities are ordered by the nearest note in that city.
- * Without one, City is alphabetical. Empty cities sort last.
+ * A date or a priority nobody can read is the same as none: last in both
+ * directions. Left as text it compared as a word, and jumped to the top of one.
  */
-function compareCity(
-	a: DistanceSortable,
-	b: DistanceSortable,
-	direction: SortDirection,
-	fix: LatLon | null,
-	cityNear: Map<string, number>,
-): number {
-	const left = cityText(a);
-	const right = cityText(b);
-	if (!left && !right) return 0;
-	if (!left) return 1;
-	if (!right) return -1;
-	if (fix) {
-		const diff = (cityNear.get(left) ?? Number.POSITIVE_INFINITY) - (cityNear.get(right) ?? Number.POSITIVE_INFINITY);
-		if (diff !== 0) return direction === 'ASC' ? diff : -diff;
-	}
-	const name = left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
-	return direction === 'ASC' ? name : -name;
-}
-
-function cityNearness(rows: readonly DistanceSortable[], fix: LatLon | null): Map<string, number> {
-	const nearest = new Map<string, number>();
-	if (!fix) return nearest;
-	for (const row of rows) {
-		const city = cityText(row);
-		const meters = metersOf(row, fix);
-		if (!city || meters == null) continue;
-		const previous = nearest.get(city);
-		if (previous == null || meters < previous) nearest.set(city, meters);
-	}
-	return nearest;
-}
-
-function cityText(row: DistanceSortable): string {
-	const key = row.sortKeys['note.City'];
-	if (!key || key.kind === 'empty') return '';
-	return displayOf(key).trim();
+function readable(key: Sortable | undefined, property: string): Sortable {
+	if (!key) return { kind: 'empty' };
+	if (key.kind !== 'text' || !TYPED.has(property.toLowerCase())) return key;
+	const text = key.value.trim();
+	return property.toLowerCase() === 'note.priority' && text && Number.isFinite(Number(text)) ? { kind: 'number', value: Number(text) } : { kind: 'empty' };
 }
 
 function compareRow(
@@ -139,9 +107,7 @@ function compareRow(
 			sort.direction,
 		);
 	}
-	const left = a.sortKeys[sort.property] ?? { kind: 'empty' as const };
-	const right = b.sortKeys[sort.property] ?? { kind: 'empty' as const };
-	return compareSortable(left, right, sort.direction);
+	return compareSortable(readable(a.sortKeys[sort.property], sort.property), readable(b.sortKeys[sort.property], sort.property), sort.direction);
 }
 
 /**

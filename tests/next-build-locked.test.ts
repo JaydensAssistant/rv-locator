@@ -140,7 +140,7 @@ describe('locked next build', () => {
 		assert.deepEqual(kept, ['Eve Carter']);
 		const view = source('src/glancable-view.ts');
 		const field = view.slice(view.indexOf('private ensureSearchField'), view.indexOf('private clearSearch'));
-		assert.match(field, /addEventListener\('input', \(\) => \{\s*this\.glanceQuery = input\.value;\s*this\.warmSearch\(\);\s*this\.renderBody\(\);\s*\}\)/);
+		assert.match(field, /addEventListener\('input', \(\) => \{\s*this\.glanceQuery = input\.value;\s*this\.warmSearch\(\);\s*this\.renderBody\(\);\s*this\.seatSearchRow\(\);\s*\}\)/);
 		assert.equal(field.includes('isTrusted'), false);
 		assert.equal(GLANCE_MATCH_SCOPE, 'all');
 		const daypart = glanceRecordFromNote({

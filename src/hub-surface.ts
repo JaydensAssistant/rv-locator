@@ -116,6 +116,8 @@ export function concealHubList(root: ParentNode | null | undefined): void {
 	root.querySelectorAll('.rv-hub-fill').forEach((node) => {
 		if (node instanceof HTMLElement) node.classList.remove('rv-hub-fill');
 	});
+	const leaf = isElement(root as Element) ? (root as HTMLElement).closest('.workspace-leaf-content') : null;
+	leaf?.classList.remove('is-list-top', 'is-note-top');
 	root.querySelectorAll('.rv-locator-glancable').forEach((node) => {
 		if (node instanceof HTMLElement) node.setAttribute('hidden', '');
 	});

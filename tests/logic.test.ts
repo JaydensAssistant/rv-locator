@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { ACTIVE_SORT, NEARBY_COLUMN_ORDER, SORT_PRESETS, hubListIncludesActive, matchesActiveRvFilter, matchesNearbyScope, nextPresetSort, parsePriority, preferredSortDirection, resolveNearbyOrder, shouldUseActiveSort, sortDirectionArrow, sortPresetChipLabel, sortPresetShortLabel, visiblePropertyText } from '../src/active-layout';
+import { ACTIVE_SORT, NEARBY_COLUMN_ORDER, SORT_PRESETS, hubListIncludesActive, matchesActiveRvFilter, matchesNearbyScope, nextPresetSort, parsePriority, preferredSortDirection, resolveNearbyOrder, shouldUseActiveSort, sortArrow, sortPresetChipLabel, sortPresetShortLabel, visiblePropertyText } from '../src/active-layout';
 import { abbreviateAddress, addressChevronLabels, addressesMatchOneForOne, buildGeocodeUrl, formatSpecificAddress, googleMapsAddressLink, mapsSearchQuery, normalizeAddress, parseGeocodeBody, recentAddresses, refreshBodyMapLink } from '../src/address';
 import { createCompanionPromptGate } from '../src/companion-prompt';
 import { appendCompanionTaken, companionChoices, companionFrontmatterBlock, companionRecency, formatStoredCompanion, matchingCompanion, recentCompanionNames, RECENT_COMPANION_LIMIT, stabilizeCompanionFrontmatter } from '../src/companions';
@@ -406,22 +406,22 @@ describe('distance and dates', () => {
 			'spoke',
 			'attempted',
 			'met',
-			'city',
 		]);
 		assert.deepEqual(
 			SORT_PRESETS.map((preset) => sortPresetChipLabel(preset, null)),
-			['Urgency · high', 'Nearest', 'Priority · high', 'Spoke · oldest', 'Attempted · oldest', 'Met · newest', 'City · nearest'],
+			['Urgency, most urgent first', 'Near, nearest first', 'Priority, highest first', 'Spoke, longest ago first', 'Attempt, longest ago first', 'Met, most recent first'],
 		);
 		assert.deepEqual(
 			SORT_PRESETS.map((preset) => sortPresetChipLabel(preset, preset.defaultDirection === 'ASC' ? 'DESC' : 'ASC')),
-			['Urgency · low', 'Furthest', 'Priority · low', 'Spoke · newest', 'Attempted · newest', 'Met · oldest', 'City · furthest'],
+			['Urgency, least urgent first', 'Near, farthest first', 'Priority, lowest first', 'Spoke, most recent first', 'Attempt, most recent first', 'Met, longest ago first'],
 		);
 		assert.deepEqual(
 			SORT_PRESETS.map((preset) => sortPresetShortLabel(preset)),
-			['Urgent', 'Near', 'Priority', 'Oldest', 'Tries', 'Met', 'City'],
+			['Urgency', 'Near', 'Priority', 'Spoke', 'Attempt', 'Met'],
 		);
-		assert.equal(sortDirectionArrow('ASC'), 'arrow-up');
-		assert.equal(sortDirectionArrow('DESC'), 'arrow-down');
+		// Up is always the most of the word: most urgent, nearest, highest, most recent.
+		assert.deepEqual(SORT_PRESETS.map((preset) => sortArrow(preset, preset.defaultDirection)), ['arrow-up', 'arrow-up', 'arrow-up', 'arrow-down', 'arrow-down', 'arrow-up']);
+		for (const preset of SORT_PRESETS) assert.notEqual(sortArrow(preset, 'ASC'), sortArrow(preset, 'DESC'));
 		const cased = resolveNearbyOrder([], ['note.priority', 'note.address']);
 		assert.ok(cased.includes('note.priority'));
 		assert.ok(cased.includes('note.address'));
@@ -526,9 +526,9 @@ describe('distance and dates', () => {
 		assert.equal(met.defaultDirection, 'DESC');
 		assert.equal(spoke.defaultDirection, 'ASC');
 		assert.equal(attempted.defaultDirection, 'ASC');
-		assert.equal(sortPresetChipLabel(met, null), 'Met · newest');
-		assert.equal(sortPresetChipLabel(met, 'DESC'), 'Met · newest');
-		assert.equal(sortPresetChipLabel(met, 'ASC'), 'Met · oldest');
+		assert.equal(sortPresetChipLabel(met, null), 'Met, most recent first');
+		assert.equal(sortPresetChipLabel(met, 'DESC'), 'Met, most recent first');
+		assert.equal(sortPresetChipLabel(met, 'ASC'), 'Met, longest ago first');
 		assert.deepEqual(nextPresetSort(null, met), { property: 'note.Met', direction: 'DESC' });
 		assert.deepEqual(
 			nextPresetSort({ property: 'note.Met', direction: 'DESC' }, met),

@@ -19,6 +19,22 @@ const body = (name: string): string => {
 	return main.slice(start, main.indexOf('\n\t}\n', start));
 };
 
+/** A finger down and up on `el`, with the click the browser makes of it. */
+function tapOn(window: Window & typeof globalThis, el: Element, slide = 0): boolean {
+	const send = (type: string, x: number): void => {
+		el.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { isPrimary: true, pointerId: 1, button: 0, clientX: x, clientY: 200 }));
+	};
+	let clicked = false;
+	const heard = (): void => { clicked = true; };
+	el.addEventListener('click', heard);
+	send('pointerdown', 100);
+	if (slide) send('pointermove', 100 + slide);
+	send('pointerup', 100 + slide);
+	if (Math.abs(slide) <= 10) (el as HTMLElement).click();
+	el.removeEventListener('click', heard);
+	return clicked;
+}
+
 describe('backup copies of return visits', () => {
 	it('knows a folder of copies at any level, and leaves other folders alone', () => {
 		for (const path of ['Admin/Backups/hub-rollout-2026-12-28/Notes/Ann.md', 'backup/Ann.md', 'Notes/BACKUP/Ann.md', '.trash/Ann.md', '_Trash/Ann.md', 'Back-ups/Ann.md', 'Archive/backup 2026-12-28/Ann.md', 'Backup (2)/Ann.md']) {
@@ -76,7 +92,7 @@ describe('one panel in the strip', () => {
 		Object.defineProperty(window, 'innerWidth', { value: 430, configurable: true });
 		const closed: (string | null)[] = [];
 		const nav = new NavSelector(() => {}, document as unknown as Document, () => 3, (picked) => { closed.push(picked); });
-		const hub: NavState = { surface: 'hub', path: '', on: ['sort'], accent: '', offerNew: false };
+		const hub: NavState = { surface: 'hub', path: '', on: ['sort'], accent: '' };
 		nav.show(hub);
 		const click = (sel: string): void => { document.querySelector<HTMLElement>(sel)?.click(); };
 		click('.rv-nav-selector');
@@ -84,7 +100,7 @@ describe('one panel in the strip', () => {
 		assert.equal(document.querySelector('[data-rv-tab="sort"]')?.classList.contains('is-on'), true);
 		click('.rv-nav-selector');
 		click('.rv-nav-selector');
-		click('.rv-nav-scrim');
+		tapOn(window as never, document.body);
 		click('.rv-nav-selector');
 		document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
 		click('.rv-nav-selector');
@@ -104,7 +120,7 @@ describe('the strip and the iPhone keyboard', () => {
 		const document = window.document as unknown as Document;
 		Object.defineProperty(window, 'innerWidth', { value: 430, configurable: true });
 		const nav = new NavSelector(() => {}, document, () => 3);
-		nav.show({ surface: 'hub', path: '', accent: '', offerNew: false });
+		nav.show({ surface: 'hub', path: '', accent: '' });
 		const strip = (): string => document.body.style.getPropertyValue('--rv-nav-strip');
 		const frame = (): Promise<void> => new Promise((resolve) => { window.requestAnimationFrame(() => { resolve(); }); });
 		assert.equal(strip(), '88px');
@@ -284,7 +300,7 @@ describe('the capsule fades before the page is restyled', () => {
 	it('leaves with a fade when the page is gone, and stays if it comes right back', async () => {
 		const { window } = new JSDOM('<body></body>', { pretendToBeVisual: true });
 		const nav = new NavSelector(() => {}, window.document as unknown as Document, () => 3);
-		const hub: NavState = { surface: 'hub', path: '', accent: '', offerNew: false };
+		const hub: NavState = { surface: 'hub', path: '', accent: '' };
 		const root = (): Element | null => window.document.querySelector('.rv-nav');
 		nav.show(hub);
 		const first = root();

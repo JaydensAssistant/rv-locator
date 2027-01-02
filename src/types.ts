@@ -168,7 +168,7 @@ export type PriorityBand = 1 | 2 | 3 | 4 | 5;
 
 export type PriorityDays = Record<PriorityBand, number>;
 
-export const SORT_CHIP_IDS = ['distance', 'priority', 'spoke', 'attempted', 'met', 'city', 'urgency'] as const;
+export const SORT_CHIP_IDS = ['distance', 'priority', 'spoke', 'attempted', 'met', 'urgency'] as const;
 
 export type SortChipId = (typeof SORT_CHIP_IDS)[number];
 
@@ -358,19 +358,32 @@ export const NEARBY_SORT_DEFAULT = 'urgent';
  * from a pick, so it moves to Urgent once. Any other saved sort was picked.
  */
 export function loadNearbySort(value: unknown, savedDefault: unknown): NearbySortPreference {
+	const saved = savedSort(value);
+	// City is checked before it becomes Near, or an older vault's City would look like the old default.
+	if (saved && isCitySort(saved.property)) return sanitizeNearbySort(saved);
 	const sort = sanitizeNearbySort(value);
 	const oldDefault = sort.property === DISTANCE_COLUMN_ID && sort.direction === 'ASC';
 	return oldDefault && savedDefault !== NEARBY_SORT_DEFAULT ? defaultNearbySort() : sort;
 }
 
-export function sanitizeNearbySort(value: unknown): NearbySortPreference {
-	if (!value || typeof value !== 'object') return defaultNearbySort();
+/** City put the nearest town first, so it becomes Near, and its reverse becomes farthest first. */
+function isCitySort(property: string): boolean {
+	return /^(?:note\.)?city$/i.test(property);
+}
+
+function savedSort(value: unknown): NearbySortPreference | null {
+	if (!value || typeof value !== 'object') return null;
 	const raw = value as { property?: unknown; direction?: unknown };
 	const property = typeof raw.property === 'string' ? raw.property.trim() : '';
-	// The Ideality sort is gone. A vault left on it opens on Urgent.
-	if (!property || property.toLowerCase() === 'rv-locator.ideality') return defaultNearbySort();
-	if (raw.direction !== 'ASC' && raw.direction !== 'DESC') return defaultNearbySort();
+	if (!property || (raw.direction !== 'ASC' && raw.direction !== 'DESC')) return null;
 	return { property, direction: raw.direction };
+}
+
+export function sanitizeNearbySort(value: unknown): NearbySortPreference {
+	const saved = savedSort(value);
+	// The Ideality sort is gone. A vault left on it opens on Urgency.
+	if (!saved || saved.property.toLowerCase() === 'rv-locator.ideality') return defaultNearbySort();
+	return isCitySort(saved.property) ? { property: DISTANCE_COLUMN_ID, direction: saved.direction } : saved;
 }
 
 export interface GeocodeHit {

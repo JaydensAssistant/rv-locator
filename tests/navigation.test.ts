@@ -8,7 +8,7 @@ import { revealHubCard } from '../src/hub-layout';
 import { applyListPlace, readListPlace } from '../src/list-place';
 import { placeShellOver, shellUnderPx, writeShellUnder } from '../src/map-shell';
 import { pillIcons, readNavHistory } from '../src/nav-history';
-import { NAV_BAND_PX, NavSelector, dispatchNavTab, keyboardInset, navContent, navGeometry, navHighlight, navTabs, watchGlassPress, type NavState, type NavSurface, type NavTabId } from '../src/nav-selector';
+import { NAV_BAND_PX, NavSelector, dispatchNavTab, keyboardInset, navContent, navGeometry, navHighlight, NAV_TABS, watchGlassPress, type NavState, type NavSurface, type NavTabId } from '../src/nav-selector';
 import { keepNotePlace } from '../src/reading-anchor';
 import { PlusMenuHook } from '../src/plus-menu';
 import { resetSettingsTab } from '../src/settings-reset';
@@ -54,6 +54,22 @@ function inheritedBar(menu: () => unknown = () => new FakeMenu()): Bar {
 		createNewMenu(): unknown { return menu(); }
 	}
 	return new Native() as unknown as Bar;
+}
+
+/** A finger down and up on `el`, with the click the browser makes of it. */
+function tapOn(window: Window & typeof globalThis, el: Element, slide = 0): boolean {
+	const send = (type: string, x: number): void => {
+		el.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { isPrimary: true, pointerId: 1, button: 0, clientX: x, clientY: 200 }));
+	};
+	let clicked = false;
+	const heard = (): void => { clicked = true; };
+	el.addEventListener('click', heard);
+	send('pointerdown', 100);
+	if (slide) send('pointermove', 100 + slide);
+	send('pointerup', 100 + slide);
+	if (Math.abs(slide) <= 10) (el as HTMLElement).click();
+	el.removeEventListener('click', heard);
+	return clicked;
 }
 
 describe('plus menu hook', () => {
@@ -220,11 +236,8 @@ describe('plus menu hook', () => {
 });
 
 describe('New has exactly one home', () => {
-	const slots = (offerNew: boolean): string[] => navTabs(offerNew).map((tab) => tab.id);
-
-	it('puts New in the tray only when the + menu cannot create', () => {
-		assert.deepEqual(slots(false), ['hub', 'map', 'search', 'sort', 'campaign']);
-		assert.deepEqual(slots(true), ['hub', 'map', 'search', 'sort', 'campaign', 'new']);
+	it('leaves the dock at five, and says when the + menu cannot create', () => {
+		assert.deepEqual(NAV_TABS.map((tab) => tab.id), ['hub', 'filter', 'sort', 'campaign', 'map']);
 		const bar = inheritedBar();
 		const { hook, state } = setup(bar);
 		assert.equal(hook.offersCreate(), false);
@@ -238,7 +251,7 @@ describe('New has exactly one home', () => {
 		assert.equal(missing.offersCreate(), false);
 	});
 
-	it('gives New back to the tray when a menu comes out without the item, and takes it again later', () => {
+	it('gives New back to the list when a menu comes out without the item, and takes it again later', () => {
 		let menu: unknown = undefined;
 		let changes = 0;
 		const bar = inheritedBar(() => menu);
@@ -266,17 +279,16 @@ describe('navigation tray actions', () => {
 			openHubWith: (control, note) => { calls.push(`${control} ${note}`); },
 			toggleMap: (note) => { calls.push(`map ${note}`); },
 			openCampaign: () => { calls.push('campaign'); },
-			createNew: () => { calls.push('new'); },
 		});
 		return calls;
 	};
 
 	it('acts in place on the hub and goes through the hub from a visit', () => {
 		assert.deepEqual(run('hub', 'hub'), ['hub ']);
-		assert.deepEqual(run('search', 'hub'), ['search ']);
+		assert.deepEqual(run('filter', 'hub'), ['filter ']);
 		assert.deepEqual(run('map', 'hub'), ['map ']);
 		assert.deepEqual(run('hub', 'visit', 'A.md'), ['hub A.md']);
-		assert.deepEqual(run('search', 'visit', 'A.md'), ['search A.md']);
+		assert.deepEqual(run('filter', 'visit', 'A.md'), ['filter A.md']);
 		assert.deepEqual(run('sort', 'visit', 'A.md'), ['sort A.md']);
 		assert.deepEqual(run('map', 'visit', 'A.md'), ['map A.md']);
 	});
@@ -287,15 +299,13 @@ describe('navigation tray actions', () => {
 		assert.deepEqual(run('sort', 'map'), ['leave', 'sort ']);
 		assert.deepEqual(run('map', 'map', 'A.md'), ['leave', 'map A.md']);
 		assert.deepEqual(run('campaign', 'map'), ['campaign']);
-		assert.deepEqual(run('new', 'map'), ['new']);
 	});
 
 	it('lights where you are, and what is switched on there', () => {
-		assert.deepEqual((['hub', 'map', 'visit'] as const).map((surface) => navHighlight(surface)), [['hub'], [], []]);
-		assert.deepEqual(navHighlight('hub', ['map']), ['hub']);
-		assert.deepEqual(navHighlight('hub', ['search']), ['hub', 'search']);
-		assert.deepEqual(navHighlight('visit', ['map']), []);
-		assert.deepEqual(navHighlight('map', ['map', 'sort']), ['sort']);
+		assert.deepEqual((['hub', 'map', 'visit'] as const).map((surface) => navHighlight(surface)), [['hub'], ['map'], []]);
+		assert.deepEqual(navHighlight('hub', ['map']), ['hub', 'map'], 'both ends of the dock');
+		assert.deepEqual(navHighlight('hub', ['filter']), ['hub', 'filter']);
+		assert.deepEqual(navHighlight('visit', ['map']), ['map']);
 	});
 });
 
@@ -399,8 +409,8 @@ describe('navigation capsule and tray', () => {
 		assert.ok(el);
 		el.getBoundingClientRect = () => ({ left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => ({}) });
 	};
-	const visit: NavState = { surface: 'visit', path: 'A.md', accent: '#d63c3c', offerNew: false };
-	const hub: NavState = { surface: 'hub', path: '', accent: '#1f8a4c', offerNew: false };
+	const visit: NavState = { surface: 'visit', path: 'A.md', accent: '#d63c3c' };
+	const hub: NavState = { surface: 'hub', path: '', accent: '#1f8a4c' };
 
 	/** What Jayden's phone reported: a hidden five button row whose + ends at x=260 and starts at y=842. */
 	const misleading = '<div class="mobile-navbar"><button id="back"></button><button id="forward"></button><button id="add"><svg class="svg-icon lucide-plus"></svg></button><button id="tabs"></button><button id="menu"></button></div>';
@@ -537,8 +547,12 @@ describe('navigation capsule and tray', () => {
 			assert.equal(nav.isOpen(), true);
 		};
 		open();
-		document.querySelector<HTMLElement>('.rv-nav-scrim')?.click();
+		assert.equal(document.querySelector('.rv-nav-scrim'), null, 'nothing lies over the page');
+		assert.equal(tapOn(window as never, document.body, 40), false);
+		assert.equal(nav.isOpen(), true, 'a drag goes to the list and closes nothing');
+		assert.equal(tapOn(window as never, document.body, 8), false, 'what is under the tap does not hear it');
 		assert.equal(nav.isOpen(), false);
+		assert.equal(tapOn(window as never, document.body), true, 'the next tap is the page\'s own');
 		open();
 		document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 		assert.equal(nav.isOpen(), false);
@@ -558,17 +572,22 @@ describe('navigation capsule and tray', () => {
 		window.close();
 	});
 
-	it('adds and drops the New slot while it is on screen', () => {
+	it('says in the dock which sort and filters are in force, and keeps the names for a screen reader', () => {
 		const window = phone();
 		const { document } = window;
 		const nav = new NavSelector(() => {}, document);
-		const count = (): number => document.querySelectorAll('.rv-nav-slot').length;
 		nav.show(hub);
-		assert.equal(count(), 5);
-		nav.show({ ...hub, offerNew: true });
-		assert.equal(count(), 6);
+		const words = (): string[] => [...document.querySelectorAll('.rv-nav-slot')].map((slot) => slot.textContent ?? '');
+		const slots = [...document.querySelectorAll('.rv-nav-slot')];
+		assert.deepEqual(words(), ['Hub', 'Filter', 'Sort', 'Campaign', 'Map']);
+		nav.show({ ...hub, echo: { filter: { label: 'Archive' }, sort: { label: 'Urgency', arrow: 'arrow-up', spoken: 'Urgency, most urgent first' } } });
+		assert.deepEqual(words(), ['Hub', 'Archive', 'Urgency', 'Campaign', 'Map']);
+		assert.equal(slots[2]?.getAttribute('aria-label'), 'Sort, Urgency, most urgent first');
+		assert.equal(document.querySelectorAll('.rv-nav-slot .rv-dock-arrow').length, 1);
 		nav.show(hub);
-		assert.equal(count(), 5);
+		assert.deepEqual(words(), ['Hub', 'Filter', 'Sort', 'Campaign', 'Map']);
+		assert.deepEqual([...document.querySelectorAll('.rv-nav-slot')], slots, 'the same five buttons');
+		assert.equal(document.querySelector('.rv-dock-arrow'), null);
 		nav.destroy();
 		window.close();
 	});
@@ -672,7 +691,7 @@ describe('iPhone glass', () => {
 		const pressed = /body\.rv-iphone \.rv-map-bar button:is\(:active, \.is-pressed\),[^{]*\{([^}]*)\}/.exec(css)?.[1] ?? '';
 		assert.match(pressed, /transform: scale\(1\.1\);\s*transition-duration: 160ms;/);
 		assert.match(css, /body\.rv-iphone \.rv-nav button\.rv-nav-selector:is\(:active, \.is-pressed\) \{\s*transform: scale\(1\.06\);/);
-		assert.match(css, /button\.rv-nav-slot:is\(:active, \.is-pressed\) \{[^}]*transform: scale\(1\.04\);\s*transition-duration: 160ms;/);
+		assert.match(css, /button\.rv-nav-slot:is\(:active, \.is-pressed\),[^{]*\{[^}]*transform: scale\(1\.04\);\s*transition-duration: 160ms;/);
 		assert.equal(css.match(/transition: transform 350ms var\(--rv-glass-spring\)/g)?.length, 3);
 		const still = css.slice(css.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
 		assert.match(still, /\.rv-map-bar button:is\(:active, \.is-pressed\),\s*body\.rv-iphone \.rv-nav button:is\(\.rv-nav-selector, \.rv-nav-files, \.rv-nav-slot\):is\(:active, \.is-pressed\) \{\s*transform: none;/);

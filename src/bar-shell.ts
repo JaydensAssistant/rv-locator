@@ -1,5 +1,5 @@
 import { setIcon, type IconName } from 'obsidian';
-import { APP_TABS, leadTab, type BarSurface } from './app-bar';
+import { APP_TABS, FILTER_ICON, leadTab, type BarSurface } from './app-bar';
 
 /** One tab bar, owned by the plugin, outside every view. */
 export const BAR_SHELL_CLASS = 'rv-bar-shell';
@@ -11,11 +11,11 @@ const MIN_BOX = 2;
 export interface BarTabHost {
 	openHub(path: string): void;
 	openSearch(path: string): void;
-	openHubSearch(): void;
 	openCampaign(): void;
 	toggleMap(path: string): void;
 	createNew(): void;
 	openSort(): void;
+	openFilter(): void;
 }
 
 function ownerDoc(node: unknown): Document | null {
@@ -63,6 +63,13 @@ export function paintBarLead(bar: HTMLElement, surface: BarSurface): void {
 	const lead = leadTab(surface);
 	const slot = bar.querySelector('.rv-bar-tab-hub');
 	if (slot instanceof HTMLElement) paintBarSlot(slot, lead.label, lead.icon);
+	// A list has its search at its own top, so the bar has the filters. In a note this is still Find.
+	const second = bar.querySelector('.rv-bar-tab-search');
+	const find = APP_TABS.find((tab) => tab.id === 'search');
+	if (second instanceof HTMLElement && find) {
+		if (surface === 'note') paintBarSlot(second, find.label, find.icon);
+		else paintBarSlot(second, 'Filter', FILTER_ICON);
+	}
 	bar.dataset.rvSurface = surface;
 	bar.classList.toggle('is-note', surface === 'note');
 	bar.classList.remove('is-away');
@@ -130,7 +137,7 @@ export function dispatchBarTab(id: string, surface: BarSurface, path: string, ho
 	}
 	if (id === 'search') {
 		if (surface === 'note') host.openSearch(path);
-		else host.openHubSearch();
+		else host.openFilter();
 		return;
 	}
 	if (id === 'campaign') host.openCampaign();

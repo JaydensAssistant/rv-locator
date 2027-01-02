@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { cardLook } from '../src/glancable-view';
 import { JSDOM } from 'jsdom';
 import { capsuleFade, CapsuleFade, GLYPH_AWAY_BLUR_PX } from '../src/capsule-fade';
-import { NavSelector, fadeStripOut, type NavState } from '../src/nav-selector';
+import { NavSelector, fadeStripOut, springStripIn, type NavState } from '../src/nav-selector';
 import { canLeaveStep } from '../src/onboarding';
 import { PRIVACY_FULL, PRIVACY_NOTICE } from '../src/constants';
 import { MAP_FLOOR_PX, TIGHT_MAP_PX, mapFloorRatio } from '../src/map-shell';
@@ -232,15 +232,17 @@ describe('A map that turns', () => {
 		assert.ok(Math.hypot(after.x - before.x, after.y - before.y) * 256 * 2 ** at.map.zoom < 0.5);
 	});
 
-	it('the compass points north, Show all does too, and a new map starts north up', () => {
+	it('the compass points north, Show all keeps the direction, and a new map starts north up', () => {
 		const at = openMap();
 		turnFingers(at, 90);
 		assert.notEqual(at.map.bearing, 0);
 		at.root.querySelector<HTMLElement>('.rv-map-compass')!.click();
 		assert.equal(at.map.bearing, 0);
 		turnFingers(at, 90);
+		const turned = at.map.bearing;
 		at.root.querySelector<HTMLElement>('[aria-label="Show all"]')!.click();
-		assert.equal(at.map.bearing, 0);
+		assert.notEqual(turned, 0);
+		assert.equal(at.map.bearing, turned);
 		assert.equal(openMap().map.bearing, 0);
 		assert.deepEqual([...at.root.querySelectorAll('.rv-map-bar button')].map((button) => button.getAttribute('aria-label')), ['Full screen', 'Point north', 'My location', 'Show all', 'Hide map']);
 		assert.doesNotMatch(source('src/types.ts'), /bearing/i, 'nothing is saved');
@@ -300,11 +302,11 @@ describe('The grip', () => {
 	});
 });
 
-describe('the button for the files, on a visit note', () => {
+describe('the button for the files', () => {
 	const phone = (): JSDOM['window'] => new JSDOM('<!DOCTYPE html><html><body class="is-phone rv-iphone"></body></html>', { pretendToBeVisual: true }).window;
 	const state = (surface: NavState['surface']): NavState => ({ surface, path: 'A.md', file: null } as unknown as NavState);
 
-	it('is there on a visit note only, and opens the files', () => {
+	it('is there on a visit note, a hub, and a base, not over a full screen map, and opens the files', () => {
 		const { document } = phone();
 		let opened = 0;
 		const nav = new NavSelector(() => {}, document as unknown as Document, () => 3, () => {}, () => false, () => { opened += 1; });
@@ -316,7 +318,12 @@ describe('the button for the files, on a visit note', () => {
 		button.click();
 		assert.equal(opened, 1);
 		nav.show(state('hub'));
+		assert.equal(root?.classList.contains('has-files'), true);
+		nav.show(state('map'));
 		assert.equal(root?.classList.contains('has-files'), false);
+		nav.show(state('visit'));
+		assert.equal(root?.classList.contains('has-files'), true);
+		assert.equal(document.querySelectorAll('.rv-nav-files').length, 1);
 		nav.destroy();
 	});
 
@@ -393,10 +400,14 @@ describe('the sort strip leaves as the tray does', () => {
 		assert.equal(doc.querySelector('.rv-bar-leaving'), null);
 	});
 
-	it('goes at once with Reduce Motion', () => {
+	it('only fades with Reduce Motion, as the tray does', () => {
 		const { doc, bar } = strip(true);
+		const frames: Keyframe[][] = [];
+		(doc.defaultView as unknown as { HTMLElement: { prototype: { animate: unknown } } }).HTMLElement.prototype.animate = (next: Keyframe[]) => { frames.push(next); return { finished: new Promise(() => {}) }; };
+		springStripIn(bar);
 		fadeStripOut(bar);
-		assert.equal(doc.querySelector('.rv-bar-leaving'), null);
+		assert.equal(frames.length, 2);
+		assert.ok(frames.flat().every((frame) => frame.transform === undefined || frame.transform === 'none'));
 	});
 });
 

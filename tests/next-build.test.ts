@@ -74,8 +74,9 @@ describe('next build helpers', () => {
 	it('treats snooze as a real list filter and highlights when it is on', () => {
 		assert.equal(filtersDifferFromDefault('active', 'all', 'all'), false);
 		assert.equal(filtersDifferFromDefault('active', 'all', 'all', 'snoozed'), true);
-		assert.equal(nextSnoozeListFilter('all'), 'snoozed');
-		assert.equal(nextSnoozeListFilter('awake'), 'all');
+		assert.equal(nextSnoozeListFilter('all'), 'awake');
+		assert.equal(nextSnoozeListFilter('awake'), 'snoozed');
+		assert.equal(nextSnoozeListFilter('snoozed'), 'all');
 	});
 
 	it('ships the dashboard, ribbon, toast, and reading rules', () => {

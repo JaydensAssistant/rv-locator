@@ -1,4 +1,4 @@
-export type BarPanelKind = 'search' | 'sort';
+export type BarPanelKind = 'search' | 'sort' | 'filter';
 
 interface OpenPanel {
 	kind: BarPanelKind;
@@ -7,7 +7,7 @@ interface OpenPanel {
 }
 
 /**
- * The one panel in the strip: search, sort, or nothing. The strip, the hub view,
+ * The one panel in the strip: search, sort, filter, or nothing. The strip, the hub view,
  * and the tray each used to remember this for themselves and could disagree.
  */
 export class BarPanel {

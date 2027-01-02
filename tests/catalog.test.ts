@@ -303,13 +303,11 @@ describe('map pin state and shade', () => {
 
 	it('shades every sort except nearness inside the palette', () => {
 		const rows = [
-			{ priority: 1, spokeDays: 1, attemptedDays: 2, metDays: 9, city: 'Austin' },
-			{ priority: 5, spokeDays: 40, attemptedDays: 3, metDays: 1, city: 'Zion' },
+			{ priority: 1, spokeDays: 1, attemptedDays: 2, metDays: 9 },
+			{ priority: 5, spokeDays: 40, attemptedDays: 3, metDays: 1 },
 		];
 		assert.deepEqual(shadeHeats('urgency', rows), [0, 0]);
 		assert.deepEqual(shadeHeats('priority', rows), [0, 1]);
-		assert.equal(shadeHeats('city', rows)[0], 0);
-		assert.equal(shadeHeats('city', rows)[1], 1);
 		assert.equal(interpolatePalette(0, ['#000000', '#ffffff']), '#000000');
 		assert.equal(interpolatePalette(1, ['#000000', '#ffffff']), '#ffffff');
 		assert.equal(equalPillWidth([12, 40, 18]), 40);

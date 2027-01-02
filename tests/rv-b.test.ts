@@ -7,6 +7,7 @@ import { nextPresetSort, SORT_PRESETS } from '../src/active-layout';
 import { DISTANCE_COLUMN_ID, URGENCY_COLUMN_ID } from '../src/constants';
 import { annotateRowScores } from '../src/row-score';
 import { sortRowsBy } from '../src/sort';
+import { FILTERS, filterEcho, filterValue } from '../src/status';
 import { clearGlanceHold, heldGlanceGroups, rememberGlanceGroups } from '../src/glance-hold';
 import { NewRvIdentityModal, type NewRvIdentity } from '../src/new-rv-modal';
 import { clearBadgeStrokeCache, NearbyGlancableView, pinBadgeStroke } from '../src/glancable-view';
@@ -654,12 +655,12 @@ describe('RV-B3 hub click blank', () => {
 	it('keeps the Urgency list on the saved direction', async () => {
 		clearGlanceHold();
 		const urgent = SORT_PRESETS.find((preset) => preset.id === 'urgency');
-		const city = SORT_PRESETS.find((preset) => preset.id === 'city');
-		assert.ok(urgent && city);
-		const afterCity = nextPresetSort({ property: urgent.property, direction: 'DESC' }, city);
-		assert.equal(afterCity.property, city.property);
-		assert.equal(afterCity.direction, 'ASC');
-		const afterUrgent = nextPresetSort(afterCity, urgent);
+		const near = SORT_PRESETS.find((preset) => preset.id === 'distance');
+		assert.ok(urgent && near);
+		const afterNear = nextPresetSort({ property: urgent.property, direction: 'DESC' }, near);
+		assert.equal(afterNear.property, near.property);
+		assert.equal(afterNear.direction, 'ASC');
+		const afterUrgent = nextPresetSort(afterNear, urgent);
 		assert.equal(afterUrgent.property, urgent.property);
 		assert.equal(afterUrgent.direction, 'DESC');
 		const flipped = nextPresetSort(afterUrgent, urgent);
@@ -2220,7 +2221,7 @@ describe('RV-273 filter buttons cycle', () => {
 	it('steps Snoozed, Scope, Gender, and Campaign without a menu', () => {
 		const doc = window.document;
 		const bar = doc.createElement('div');
-		bar.className = 'rv-bar-sort rv-app-bar is-scroll';
+		bar.className = 'rv-bar-sort rv-app-bar';
 		const settings = {
 			...DEFAULT_SETTINGS,
 			distanceTest: true,
@@ -2244,39 +2245,28 @@ describe('RV-273 filter buttons cycle', () => {
 		const host = doc.createElement('div');
 		doc.body.append(host, bar);
 		const view = new NearbyGlancableView({} as QueryController, host, plugin) as NearbyGlancableView & {
-			sortMenuOpen: boolean;
+			openStrip: string | null;
 			ensureChrome(): void;
 			paintSortPresets(): void;
 		};
 		view.ensureChrome();
-		view.sortMenuOpen = true;
+		view.openStrip = 'filter';
 		view.paintSortPresets();
-		const labelOf = (name: string) => [...bar.querySelectorAll('.rv-app-slot')].find((slot) => slot.querySelector('.rv-app-label')?.textContent === name) as HTMLButtonElement | undefined;
-		assert.equal(labelOf('City')?.classList.contains('is-filter'), false);
-		assert.equal(labelOf('Snoozed + not')?.classList.contains('is-on'), false);
-		labelOf('Snoozed + not')?.click();
-		assert.equal(settings.snoozeListFilter, 'snoozed');
-		assert.equal(labelOf('Snoozed only')?.classList.contains('is-on'), true);
-		assert.equal(labelOf('Snoozed only')?.classList.contains('has-dot'), true);
-		labelOf('Snoozed only')?.click();
-		assert.equal(labelOf('Not snoozed')?.textContent !== undefined, true);
-		labelOf('Not snoozed')?.click();
-		assert.equal(settings.snoozeListFilter, 'all');
-		labelOf('Active')?.click();
-		assert.equal(settings.returnScope, 'rvs');
-		assert.equal(labelOf('RVs Only')?.classList.contains('is-on'), true);
-		labelOf('Men+Women')?.click();
-		assert.equal(settings.genderFilter, 'men');
-		assert.equal(labelOf('Men')?.classList.contains('has-dot'), true);
-		labelOf('All')?.click();
-		assert.equal(settings.campaignListFilter, 'uncovered');
-		assert.equal(labelOf('Uncovered')?.classList.contains('is-on'), true);
+		const slots = () => [...bar.querySelectorAll<HTMLButtonElement>('.rv-app-slot')];
+		const words = () => slots().map((slot) => `${slot.textContent}${slot.classList.contains('is-on') ? '*' : ''}`);
+		const press = (id: string) => { bar.querySelector<HTMLButtonElement>(`[data-rv-filter="${id}"]`)?.click(); return words(); };
+		const first = slots();
+		assert.deepEqual(words(), ['Close', 'Status', 'Campaign', 'Snooze', 'Gender']);
+		assert.deepEqual([press('status')[1], press('status')[1], press('status')[1], press('status')[1]], ['RV*', 'Study*', 'Archive*', 'Status']);
+		assert.deepEqual([press('snooze')[3], press('snooze')[3], press('snooze')[3]], ['Awake*', 'Snoozed*', 'Snooze']);
+		assert.deepEqual([press('gender')[4], press('gender')[4], press('gender')[4]], ['Men*', 'Women*', 'Gender']);
+		assert.deepEqual([press('campaign')[2], press('campaign')[2], press('campaign')[2]], ['Uncovered*', 'Covered*', 'Campaign']);
+		assert.deepEqual(slots(), first, 'a tap changes the word, never the button');
+		assert.equal(view.openStrip, 'filter', 'it stays open for the next one');
+		assert.equal(bar.querySelector('.has-dot'), null);
 		assert.equal(doc.querySelector('.menu'), null);
 		assert.equal(calls.includes('sort'), false);
-		assert.match(calls.join(','), /snooze:snoozed/);
 		assert.doesNotMatch(source('src/nearby-view.ts'), /openChoiceMenu|new Menu\(/);
-		assert.match(source('src/nearby-view.ts'), /keepMenuOnScreen/);
-		assert.match(source('src/nearby-view.ts'), /scrollIntoView/);
 		host.remove();
 		bar.remove();
 		clearGlanceHold();
@@ -2326,7 +2316,7 @@ describe('RV-279 Sort on the base', () => {
 		const sort = shell.querySelector(':scope > .rv-bar-sort');
 		assert.ok(sort instanceof window.HTMLElement);
 		const labels = [...sort.querySelectorAll('.rv-app-label')].map((el) => el.textContent);
-		assert.deepEqual(labels.slice(0, 8), ['Close', 'Urgent', 'Near', 'Tries', 'Oldest', 'Priority', 'Met', 'City']);
+		assert.deepEqual(labels, ['Close', 'Urgency', 'Near', 'Priority', 'Spoke', 'Attempt', 'Met']);
 		assert.match(source('src/nearby-view.ts'), /surface === 'hub' \|\| surface === 'base'/);
 		assert.match(source('src/main.ts'), /if \(surface === 'note'\) this\.closeBarSort\(\);/);
 		host.remove();
@@ -2336,23 +2326,16 @@ describe('RV-279 Sort on the base', () => {
 });
 
 describe('RV-274 filter labels name the current value', () => {
-	it('uses the menu labels and lets a long one size to its text', () => {
-		const css = source('styles.css');
-		assert.match(css, /\.rv-app-bar\.is-scroll > \.rv-app-slot\.is-filter \{[^}]*width:\s*max-content/);
-		assert.match(css, /\.rv-app-bar\.is-scroll > \.rv-app-slot\.is-filter \.rv-app-label \{[^}]*max-width:\s*none/);
-		const nearby = source('src/nearby-view.ts');
-		const row = nearby.slice(nearby.indexOf("bar.createDiv('rv-app-divider')"), nearby.indexOf('private cycleFilter'));
-		assert.match(row, /SNOOZE_FILTER_LABEL\[settings\.snoozeListFilter\]/);
-		assert.match(row, /RETURN_SCOPE_LABEL\[settings\.returnScope\]/);
-		assert.match(row, /GENDER_FILTER_LABEL\[settings\.genderFilter\]/);
-		assert.match(row, /campaignLabel\[settings\.campaignListFilter\]/);
-		assert.match(row, /uncovered: 'Uncovered'/);
-		assert.match(row, /'is-filter'/);
-		assert.match(source('src/status.ts'), /all: 'Snoozed \+ not'/);
-		assert.match(source('src/status.ts'), /snoozed: 'Snoozed only'/);
-		assert.match(source('src/status.ts'), /awake: 'Not snoozed'/);
-		assert.match(source('src/status.ts'), /rvs: 'RVs Only'/);
-		assert.match(source('src/status.ts'), /men: 'Men'/);
+	it('is one word each, and the category while nothing is changed', () => {
+		const settings = { status: 'active', campaign: 'all', snooze: 'all', gender: 'all' } as const;
+		for (const filter of FILTERS) {
+			assert.match(filter.name, /^\S+$/);
+			assert.match(filterValue(filter.id, settings), /^\S+$/);
+		}
+		assert.equal(filterEcho(settings), null, 'the dock says Filter');
+		assert.equal(filterEcho({ ...settings, status: 'archive' }), 'Archive');
+		assert.equal(filterEcho({ ...settings, gender: 'women' }), 'Women');
+		assert.equal(filterEcho({ ...settings, status: 'archive', snooze: 'awake' }), '2 filters');
 	});
 });
 
@@ -2364,7 +2347,6 @@ describe('RV-B99 hub search uses the visible view', () => {
 		globalThis.Node = window.Node;
 		clearGlanceHold();
 		const doc = window.document;
-		const searchOpeners = new HubOpenerList();
 		const sortOpeners = new HubOpenerList();
 		const sortOpened: string[] = [];
 		const bar = doc.createElement('div');
@@ -2374,7 +2356,6 @@ describe('RV-B99 hub search uses the visible view', () => {
 		doc.body.append(leaf, bar);
 		const plugin = glancePlugin({ refresh: null }, {
 			glanceSurfacePath: (root: HTMLElement) => root.parentElement?.getAttribute('data-hub-key') ?? '',
-			registerHubSearch: (root: HTMLElement, open: () => boolean) => searchOpeners.register(root, open),
 			registerHubSortOpener: (root: HTMLElement, open: () => boolean) => sortOpeners.register(root, () => {
 				sortOpened.push(root.parentElement?.getAttribute('data-hub-key') ?? '');
 				return open();
@@ -2417,11 +2398,11 @@ describe('RV-B99 hub search uses the visible view', () => {
 		assert.equal(hostIsHidden(zeroRoot), true);
 		assert.equal(hostIsHidden(hiddenHost.querySelector('.rv-locator-glancable') as HTMLElement), true);
 		assert.equal(hostIsHidden(liveRoot), false);
-		assert.equal(searchOpeners.size, 4);
 		assert.equal(sortOpeners.ask(leaf), true);
 		assert.deepEqual(sortOpened, ['live']);
 		assert.equal(sortOpeners.size, 3);
-		assert.equal(searchOpeners.ask(leaf), true);
+		assert.equal(liveHost.querySelectorAll('.rv-list-search').length, 1);
+		liveHost.querySelector<HTMLElement>('.rv-list-search')?.click();
 		const input = bar.querySelector('input');
 		assert.ok(input instanceof window.HTMLInputElement);
 		assert.equal(input.closest('.rv-locator-glancable'), null);
@@ -2431,11 +2412,14 @@ describe('RV-B99 hub search uses the visible view', () => {
 		assert.deepEqual(names(staleHost), ['People/Stale.md', 'People/Old.md', 'People/Gone.md']);
 		assert.deepEqual(names(zeroHost), ['People/Zero.md', 'People/Zed.md', 'People/Zip.md']);
 		assert.deepEqual(names(hiddenHost), ['People/Hidden.md', 'People/Hush.md', 'People/Hue.md']);
-		assert.equal(searchOpeners.size, 3);
+		assert.equal(liveHost.querySelector('.rv-list-search')?.textContent, 'Ada', 'the row shows the words in force');
+		assert.equal(liveHost.querySelector('.rv-locator-scroll')?.firstElementChild?.className, 'rv-list-head', 'over the cards, through a repaint');
+		input.value = '';
+		input.dispatchEvent(new window.Event('input', { bubbles: true }));
+		assert.equal(liveHost.querySelector('.rv-list-search')?.textContent, 'Search');
+		assert.equal(liveHost.querySelectorAll('.rv-list-head').length, 1);
 		live.onunload();
 		void stale;
-		assert.equal(searchOpeners.size, 2);
-		assert.equal(searchOpeners.ask(leaf), false);
 		const plain = doc.createElement('div');
 		doc.body.append(plain);
 		assert.equal(hostIsHidden(plain), false);
@@ -2444,10 +2428,7 @@ describe('RV-B99 hub search uses the visible view', () => {
 		const detached = doc.createElement('div');
 		assert.equal(hostIsHidden(detached), true);
 		const main = source('src/main.ts');
-		assert.match(main, /hubSearchOpeners\.ask\(activeLeafElement/);
 		assert.match(main, /hubSortOpeners\.ask\(activeLeafElement/);
-		assert.doesNotMatch(main, /for \(const open of this\.hubSearchOpeners\)/);
-		assert.match(source('src/glancable-view.ts'), /this\.dropSearch\?\.\(\)/);
 		assert.match(source('src/nearby-view.ts'), /this\.dropSort\?\.\(\)/);
 		plain.remove();
 		zeroHost.remove();

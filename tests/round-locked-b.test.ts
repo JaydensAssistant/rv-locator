@@ -374,8 +374,7 @@ describe('RV-254 the tab bar', () => {
 		assert.match(bar, /label: 'New', icon: 'plus'/);
 		assert.match(nearby, /APP_TABS/);
 		assert.match(source('src/note-hub-bar.ts'), /APP_TABS/);
-		assert.match(nearby, /door-open/);
-		assert.match(nearby, /'urgency', 'distance', 'attempted', 'spoke', 'priority', 'met', 'city'/);
+		assert.match(source('src/dock-strip.ts'), /door-open/);
 		assert.match(css, /\.rv-app-bar > \.rv-app-slot/);
 		assert.match(css, /text-overflow:\s*clip/);
 		assert.match(css, /\.rv-note-hub-bar \{[^}]*--interactive-accent:\s*var\(--rv-urgency-accent/);
@@ -513,7 +512,7 @@ describe('the hub, bases, and note bars share one geometry', () => {
 		assert.equal(bar.querySelector('.rv-bar-tab-hub .rv-app-label')?.textContent, 'Sort');
 		assert.equal(bar.querySelector('.rv-bar-tab-hub')?.getAttribute('aria-label'), 'Sort');
 		const rest = [...bar.querySelectorAll('.rv-app-slot')].slice(1).map((slot) => slot.getAttribute('aria-label'));
-		assert.deepEqual(rest, ['Search', 'Campaign', 'Map', 'New']);
+		assert.deepEqual(rest, ['Filter', 'Campaign', 'Map', 'New']);
 		assert.equal(createBarShell(dom.window.document.body), bar);
 		assert.match(source('src/bar-shell.ts'), /for \(const tab of APP_TABS\)/);
 		assert.match(css, /html\.theme-light \.workspace-leaf-content\.is-rv-app > \.view-header :is\(/);
@@ -521,8 +520,7 @@ describe('the hub, bases, and note bars share one geometry', () => {
 		assert.equal(hubUsesStackedMap(false, 0, false, 390), true);
 		assert.equal(hubUsesStackedMap(false, 0), false);
 		assert.match(source('src/glancable-view.ts'), /if \(specified < STROKE_TARGET_PX\) resolved = '2px'/);
-		assert.match(source('src/nearby-view.ts'), /scrollIntoView/);
-		assert.match(source('src/nearby-view.ts'), /keepMenuOnScreen/);
+		assert.match(source('src/dock-strip.ts'), /scrollToShow\(/);
 		assert.match(source('src/main.ts'), /keepMenuOnScreen/);
 		assert.match(source('src/home-base.ts'), /Keep the user's spelling/);
 		assert.match(css, /\.rv-locator-view\.is-hub-map\.is-stacked \.rv-hub-map > \.rv-map-stage \{[^}]*min-height:\s*120px !important/);

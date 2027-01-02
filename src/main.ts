@@ -1,6 +1,6 @@
 import type { EditorView } from '@codemirror/view';
 import { MarkdownView, Modal, Notice, Platform, Plugin, TFile, WorkspaceLeaf, getFrontMatterInfo, parseYaml, setIcon, type App, type HoverParent, type IconName, type OpenViewState, type QueryController, type ViewState } from 'obsidian';
-import { nextPresetSort, sortPresetChipLabel, SORT_PRESETS, type NearbyScope } from './active-layout';
+import { nextPresetSort, presetOf, sortArrow, sortPresetChipLabel, SORT_PRESETS, type NearbyScope } from './active-layout';
 import { addressesMatchOneForOne, bindAddressDirections, buildAutocompleteUrl, buildCountySuggestUrl, countyPlaceCacheKey, directionsUrl, normalizeAddress, openExternalUrl, parseGeocodeBody, readCountyPlaceId, recentAddresses, refreshBodyMapLink, type GeocodeBias } from './address';
 import { ADDRESS_SUGGEST_HOME_RADIUS_M, type SuggestFetchResult } from './address-suggest';
 import { collapseAttemptLog, decorateAttemptLog, DIGEST_POLISH_VERSION, upsertAttemptDigest } from './attempt-digest';
@@ -53,7 +53,8 @@ import { pagePreviewDecision } from './page-preview';
 import { isBackupPath } from './backup-folder';
 import { BarPanel } from './bar-panel';
 import { pillIcons, readNavHistory, type NavHistory } from './nav-history';
-import { NAV_BAND_PX, NavSelector, dropStripPicture, fadeStripOut, dispatchNavTab, navGeometry, watchGlassPress, type NavState, type NavTabId } from './nav-selector';
+import type { StripKind } from './dock-strip';
+import { NAV_BAND_PX, NavSelector, fadeStripOut, springStripIn, dispatchNavTab, navGeometry, watchGlassPress, type DockEcho, type NavState, type NavTabId } from './nav-selector';
 import { type LogNoteFacts } from './log-identity';
 import { FadeLog, FadeTimingsModal } from './fade-log';
 import { FadeFirst, HIDDEN_NAV_CLASS, keepBarsThroughPageJolt, ListScrollHide, NativeBars } from './native-bars';
@@ -70,7 +71,7 @@ import { buildMapPins, earthIsOn, heatModeForSort, orderByHubSort, pinLookForHub
 import { shadeHeats } from './map-shade';
 import { EditAttributesModal, NewRvIdentityModal, type NewRvIdentity } from './new-rv-modal';
 import { PrioritySliderModal } from './priority-modal';
-import { applyStatusPriority, resolveStatus, sanitizeCampaignListFilter, sanitizeGender, sanitizeGenderFilter, sanitizeReturnScope, sanitizeSnoozeListFilter, statusForNewNote, type CampaignListFilter, type GenderFilter, type ReturnScope, type RvStatus, type SnoozeListFilter } from './status';
+import { applyStatusPriority, filterEcho, resolveStatus, sanitizeCampaignListFilter, sanitizeGender, sanitizeGenderFilter, sanitizeReturnScope, sanitizeSnoozeListFilter, statusForNewNote, type CampaignListFilter, type GenderFilter, type ReturnScope, type RvStatus, type SnoozeListFilter } from './status';
 import { fitNotesBox, fitNotesBoxes, isNotesBox } from './notes-autosize';
 import { clearVisitNoteCaches, installVisitNoteRelease, mountVisitNotesInSection, noteValuesFromFrontmatter, releaseClosedVisitNotes, releaseVisitNoteCaret, setActiveVisitNote } from './visit-notes-field';
 import { applyExternalVisitNotes, bindVisitNoteFlush } from './visit-notes-store';
@@ -785,7 +786,7 @@ export default class RVLocatorPlugin extends Plugin {
 			this.hubControlTurn += 1;
 			this.barPanel.close();
 			return true;
-		}, () => { (this.app.workspace.leftSplit as unknown as { expand?(): void } | null)?.expand?.(); });
+		}, () => { (this.app.workspace.leftSplit as unknown as { expand?(): void } | null)?.expand?.(); }, () => this.panelYields());
 		this.register(watchGlassPress(document));
 		this.watchListScroll();
 		// No button and no command. Whoever tunes the fade on a phone opens obsidian://rv-fade-timings.
@@ -811,10 +812,11 @@ export default class RVLocatorPlugin extends Plugin {
 	}
 
 	/**
-	 * The capsule shows exactly where the bar would. The tray offers New only
-	 * when the + menu cannot. The bar always offers it, because it covers the +.
+	 * The capsule shows exactly where the bar would. The dock has five buttons and
+	 * no New: when the + menu cannot start a return visit, the top of the list can.
 	 */
 	private syncNav(): void {
+		document.body?.classList.toggle('rv-list-new', this.phoneNavOn() && this.plusMenu?.offersCreate() !== true);
 		const nav = this.navSelector;
 		if (!nav) return;
 		const bar = this.appBar;
@@ -835,17 +837,50 @@ export default class RVLocatorPlugin extends Plugin {
 			accent: note && !fullMap
 				? this.noteBarAccent(this.barNotePath)
 				: hubAccentColor(this.settings.urgencyPalette, this.settings.urgencyCustomColors),
-			offerNew: this.plusMenu?.offersCreate() !== true,
+			echo: this.dockEcho(),
 		});
 	}
 
 	/** What is open on this screen. Read fresh each time, so it cannot go stale. */
 	private navSwitchedOn(): NavTabId[] {
 		const on: NavTabId[] = [];
-		const bar = this.appBar?.classList;
-		if (bar?.contains('is-search-open')) on.push('search');
-		if (bar?.contains('is-sort-open')) on.push('sort');
+		if (this.hubMapOpen || this.noteMapOpen) on.push('map');
+		const { kind } = this.barPanel;
+		if (kind === 'sort' || kind === 'filter') on.push(kind);
 		return on;
+	}
+
+	/**
+	 * Filter, Sort, and Campaign say what is in force. There is always a sort, so
+	 * Sort always says it. A list sorted by a column with no button says Sort.
+	 */
+	private dockEcho(): Partial<Record<NavTabId, DockEcho>> {
+		const echo: Partial<Record<NavTabId, DockEcho>> = {};
+		const filter = filterEcho({
+			status: this.settings.returnScope,
+			campaign: this.campaignFilterNow(),
+			snooze: this.settings.snoozeListFilter,
+			gender: this.settings.genderFilter,
+		});
+		if (filter) echo.filter = { label: filter };
+		const { direction } = this.nearbySort;
+		const preset = presetOf(this.nearbySort);
+		if (preset) echo.sort = { label: preset.short, arrow: sortArrow(preset, direction), spoken: sortPresetChipLabel(preset, direction) };
+		if (this.campaign && this.campaignOn()) echo.campaign = { label: this.campaign.name };
+		return echo;
+	}
+
+	/** Sort, Filter, and an empty search close on a tap beside them and leave with the capsule. Found cards keep their search. */
+	private panelYields(): boolean {
+		const { kind } = this.barPanel;
+		if (!kind) return false;
+		if (kind !== 'search') return true;
+		return !this.appBar?.querySelector<HTMLInputElement>(':scope > .rv-locator-search-slot input, :scope > * input')?.value.trim();
+	}
+
+	/** For the map, which hears of a tap before any click. */
+	tookTap(event: Event): boolean {
+		return this.navSelector?.tookTap(event) === true;
 	}
 
 	private onNavTab(id: NavTabId, state: NavState): void {
@@ -856,19 +891,18 @@ export default class RVLocatorPlugin extends Plugin {
 			openHubWith: (control, path) => { this.openHubWith(control, path); },
 			toggleMap: (path) => { void this.openMapSoon(path || undefined); },
 			openCampaign: () => { this.openCampaignModal(); },
-			createNew: () => { void this.createNewRv(); },
 		});
 	}
 
-	/** Search or sort on the hub. From a note, this waits until that hub is on screen. */
-	private openHubWith(control: 'search' | 'sort', path: string): void {
+	/** The filters or the sorts on the hub. From a note, this waits until that hub is on screen. */
+	private openHubWith(control: 'filter' | 'sort', path: string): void {
 		const turn = this.hubControlTurn;
 		const until = Date.now() + HUB_CONTROL_WAIT_MS;
 		if (path) this.openNoteHub(path);
 		const attempt = (): void => {
 			if (this.unloaded || turn !== this.hubControlTurn) return;
 			const landed = this.barSurfaceNow !== 'note' && !this.barIsHeld();
-			const openers = control === 'search' ? this.hubSearchOpeners : this.hubSortOpeners;
+			const openers = control === 'filter' ? this.hubFilterOpeners : this.hubSortOpeners;
 			if (landed && openers.ask(activeLeafElement(this.app.workspace, document))) return;
 			if (Date.now() < until) window.requestAnimationFrame(attempt);
 		};
@@ -1099,20 +1133,6 @@ export default class RVLocatorPlugin extends Plugin {
 		if (next == null) return;
 		this.settings.hubNotePath = next;
 		void this.persist();
-	}
-
-	registerHubSearch(root: HTMLElement, open: () => boolean): () => void {
-		return this.hubSearchOpeners.register(root, open);
-	}
-
-	private askHubSearch(): boolean {
-		return this.hubSearchOpeners.ask(activeLeafElement(this.app.workspace, document));
-	}
-
-	takeHubSearch(): boolean {
-		if (!this.pendingHubSearch) return false;
-		this.pendingHubSearch = false;
-		return true;
 	}
 
 	/** Hub notes, RV notes, and a base opened on its own hide the phone navbar. */
@@ -2017,7 +2037,7 @@ export default class RVLocatorPlugin extends Plugin {
 
 	onunload(): void {
 		this.unloaded = true;
-		this.navSelector?.destroy();
+		this.navSelector?.dispose();
 		this.plusMenu?.destroy();
 		if (this.chromeFrame != null && typeof window.cancelAnimationFrame === 'function') {
 			window.cancelAnimationFrame(this.chromeFrame);
@@ -2246,7 +2266,7 @@ export default class RVLocatorPlugin extends Plugin {
 		const model = hubGroupsFromCache(files, {
 			returnScope: this.settings.returnScope,
 			genderFilter: this.settings.genderFilter,
-			campaignListFilter: this.settings.campaignListFilter,
+			campaignListFilter: this.campaignFilterNow(),
 			campaignMark: (path) => this.campaignMark(path),
 			addressProperty: this.settings.addressProperty,
 			locationProperty: this.settings.locationProperty,
@@ -3189,8 +3209,6 @@ export default class RVLocatorPlugin extends Plugin {
 	private noteMapHandle: { destroy(): void; applyRenderedOrder(paths: readonly string[]): void; invalidateSize(): void } | null = null;
 	private mapSplitDirty = false;
 	private mapSplitWatchers = new Set<() => void>();
-	private hubSearchOpeners = new HubOpenerList();
-	private pendingHubSearch = false;
 
 	/** The size last dragged on a hub, a base, or a note. */
 	mapSplitRatio(): number {
@@ -3882,8 +3900,8 @@ export default class RVLocatorPlugin extends Plugin {
 		const kind = this.barPanel.heldBy(owner) ? this.barPanel.kind : null;
 		if (!kind) return;
 		this.barPanel.closed(kind, owner);
-		if (kind === 'sort') this.closeBarSort();
-		else this.closeBarSearch();
+		if (kind === 'search') this.closeBarSearch();
+		else this.closeBarSort();
 	}
 
 	private hubSortOpeners = new HubOpenerList();
@@ -3891,6 +3909,16 @@ export default class RVLocatorPlugin extends Plugin {
 	/** The hub view that is on screen right now. Resolved when Sort is tapped. */
 	registerHubSortOpener(root: HTMLElement, open: () => boolean): () => void {
 		return this.hubSortOpeners.register(root, open);
+	}
+
+	private hubFilterOpeners = new HubOpenerList();
+
+	registerHubFilterOpener(root: HTMLElement, open: () => boolean): () => void {
+		return this.hubFilterOpeners.register(root, open);
+	}
+
+	private openBarFilter(): void {
+		if (this.barSurfaceNow !== 'note') this.hubFilterOpeners.ask(activeLeafElement(this.app.workspace, document));
 	}
 
 	private openBarSort(): void {
@@ -3901,40 +3929,51 @@ export default class RVLocatorPlugin extends Plugin {
 		}
 	}
 
-	/** The sort row lives in the shell. The five tabs stay underneath it. */
-	sortBarHost(): HTMLElement {
+	/** The sorts and the filters live in the shell. The five tabs stay underneath them. */
+	sortBarHost(kind: StripKind = 'sort'): HTMLElement {
 		const bar = this.ensureAppBar();
 		const doc = bar?.ownerDocument;
-		const found = bar?.querySelector(':scope > .rv-bar-sort');
-		if (found instanceof HTMLElement) {
-			bar.classList.add('is-sort-open');
-			this.syncNav();
-			return found;
-		}
 		if (!bar || !doc) return bar;
-		const sort = doc.createElement('div');
-		sort.className = 'rv-bar-sort rv-app-bar is-scroll';
-		dropStripPicture(doc);
-		bar.appendChild(sort);
+		const found = bar.querySelector(':scope > .rv-bar-sort');
+		const sort = found instanceof HTMLElement ? found : doc.createElement('div');
+		const arriving = !bar.classList.contains('is-sort-open');
+		if (sort !== found) {
+			sort.className = 'rv-bar-sort rv-app-bar';
+			bar.appendChild(sort);
+		}
+		sort.classList.toggle('is-filter', kind === 'filter');
 		bar.classList.add('is-sort-open');
+		if (arriving) this.springStrip(bar);
 		this.syncNav();
 		return sort;
 	}
 
-	/** On the iPhone the strip leaves as the tray does. */
-	private fadeStrip(bar: HTMLElement): void {
-		if (this.navSelector) fadeStripOut(bar);
+	/** On the iPhone the strip arrives and leaves as the tray does. */
+	private springStrip(bar: HTMLElement): void {
+		if (this.navSelector) springStripIn(bar);
 	}
 
-	/** The X of the sort strip goes back to the tray the strip came from. Without one, closing is all. */
-	backToTray(): void {
+	private stripToTray = false;
+
+	private fadeStrip(bar: HTMLElement): void {
+		if (this.navSelector) fadeStripOut(bar, this.stripToTray);
+	}
+
+	/** The X of a strip goes back to the tray it came from. Without one, closing is all. */
+	backToTray(close: () => void = () => {}): void {
+		this.stripToTray = this.navSelector != null;
+		try {
+			close();
+		} finally {
+			this.stripToTray = false;
+		}
 		this.navSelector?.showTray();
 	}
 
 	/** `owner` is a hub view repainting itself. It cannot close a panel that another view opened. */
 	closeBarSort(owner?: object): void {
 		const bar = this.appBar;
-		if (!bar || (owner && this.barPanel.heldByOther('sort', owner))) return;
+		if (!bar || (owner && (this.barPanel.heldByOther('sort', owner) || this.barPanel.heldByOther('filter', owner)))) return;
 		if (!bar.classList.contains('is-sort-open')) return;
 		this.fadeStrip(bar);
 		bar.classList.remove('is-sort-open');
@@ -3945,9 +3984,10 @@ export default class RVLocatorPlugin extends Plugin {
 	showBarSearch(slot: HTMLElement): void {
 		const bar = this.ensureAppBar();
 		this.closeBarSort();
-		dropStripPicture(bar.ownerDocument);
+		const arriving = !bar.classList.contains('is-search-open');
 		bar.classList.add('is-search-open');
 		if (slot.parentElement !== bar) bar.appendChild(slot);
+		if (arriving) this.springStrip(bar);
 		this.syncNav();
 	}
 
@@ -4043,11 +4083,11 @@ export default class RVLocatorPlugin extends Plugin {
 		const host: BarTabHost = {
 			openHub: (note) => { this.openNoteHub(note || path); },
 			openSearch: (note) => { this.openNoteFindFor(note || path); },
-			openHubSearch: () => { this.askHubSearch(); },
 			openCampaign: () => { this.openCampaignModal(); },
 			toggleMap: (note) => { void this.openMapSoon(surface === 'note' ? (note || path) : undefined); },
 			createNew: () => { void this.createNewRv(); },
 			openSort: () => { this.openBarSort(); },
+			openFilter: () => { this.openBarFilter(); },
 		};
 		dispatchBarTab(id, surface, path, host);
 	}
@@ -4611,8 +4651,19 @@ export default class RVLocatorPlugin extends Plugin {
 			this.campaign = next ? sanitizeCampaign({ ...next, covered: next.covered }) : null;
 			void this.persist().then(() => {
 				for (const callback of this.viewRefreshers) callback();
+				// The dock names the campaign.
+				this.syncNav();
 			});
 		}, onNote ? this.buttonAccent(this.barNotePath) : generalModalAccent(this.settings), onNote ? 'rv' : 'general').open();
+	}
+
+	campaignOn(): boolean {
+		return campaignIsActive(this.campaign);
+	}
+
+	/** With no campaign on, nobody is covered or uncovered. The filter would empty the list, so it does nothing. */
+	campaignFilterNow(): CampaignListFilter {
+		return this.campaignOn() ? this.settings.campaignListFilter : 'all';
 	}
 
 	/** `covered` or `open` while a campaign is active. Null when there is no active campaign. */

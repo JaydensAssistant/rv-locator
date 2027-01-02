@@ -1,8 +1,10 @@
 import { setIcon, type IconName } from 'obsidian';
-import { SORT_ICON } from './app-bar';
+import { FILTER_ICON, SORT_ICON } from './app-bar';
 import { CAPSULE_HIDE, CapsuleFade, type FadeCue } from './capsule-fade';
 import { NATIVE_ROW_TOP_PX } from './chrome-inset';
+import { paintArrow } from './dock-strip';
 import { MAX_ICONS } from './nav-history';
+import { OutsideTap } from './outside-tap';
 import { writeShift } from './phone-chrome';
 
 /**
@@ -16,18 +18,25 @@ import { writeShift } from './phone-chrome';
  */
 
 export type NavSurface = 'hub' | 'visit' | 'map';
-export type NavTabId = 'hub' | 'map' | 'search' | 'sort' | 'campaign' | 'new';
+export type NavTabId = 'hub' | 'filter' | 'sort' | 'campaign' | 'map';
+
+/** What a dock button says instead of its name, and what it reads out. */
+export interface DockEcho {
+	label: string;
+	arrow?: 'arrow-up' | 'arrow-down';
+	spoken?: string;
+}
 
 export interface NavState {
 	surface: NavSurface;
 	/** The RV note this screen came from. Empty on the hub. */
 	path: string;
-	/** Switched on under this screen: search, sort. */
+	/** Switched on under this screen: an open map, filter, sort. */
 	on?: readonly NavTabId[];
 	/** The surface's urgency color. */
 	accent: string;
-	/** True when Obsidian's + menu cannot start a return visit. */
-	offerNew: boolean;
+	/** Filter, Sort, and Campaign say what is in force. Without one a button says its name. */
+	echo?: Partial<Record<NavTabId, DockEcho>>;
 }
 
 export interface NavTabHost {
@@ -35,23 +44,22 @@ export interface NavTabHost {
 	leaveFullMap(): void;
 	/** The path is the note this came from. Empty means a hub or a base is already on screen. */
 	openHub(path: string): void;
-	/** Show search or sort on the hub. A path means the hub has to open first. */
-	openHubWith(control: 'search' | 'sort', path: string): void;
+	/** Show the filters or the sorts on the hub. A path means the hub has to open first. */
+	openHubWith(control: 'filter' | 'sort', path: string): void;
 	toggleMap(path: string): void;
 	openCampaign(): void;
-	createNew(): void;
 }
 
 interface NavTab { id: NavTabId; label: string; icon: IconName }
 
-const TABS: readonly NavTab[] = [
+/** Five, and no sixth. Hub and Map can both be lit, so they are at the two ends. */
+export const NAV_TABS: readonly NavTab[] = [
 	{ id: 'hub', label: 'Hub', icon: 'house' },
-	{ id: 'map', label: 'Map', icon: 'earth' },
-	{ id: 'search', label: 'Search', icon: 'search' },
+	{ id: 'filter', label: 'Filter', icon: FILTER_ICON },
 	{ id: 'sort', label: 'Sort', icon: SORT_ICON },
 	{ id: 'campaign', label: 'Campaign', icon: 'flag' },
+	{ id: 'map', label: 'Map', icon: 'earth' },
 ];
-const NEW_TAB: NavTab = { id: 'new', label: 'New', icon: 'user-plus' };
 
 const FACE: Record<NavSurface, { label: string; icon: IconName }> = {
 	hub: { label: 'Hub', icon: 'house' },
@@ -59,28 +67,15 @@ const FACE: Record<NavSurface, { label: string; icon: IconName }> = {
 	map: { label: 'Map', icon: 'earth' },
 };
 
-/** Five slots. New joins them only when the + menu does not have it. */
-export function navTabs(offerNew: boolean): readonly NavTab[] {
-	return offerNew ? [...TABS, NEW_TAB] : TABS;
-}
-
-/**
- * Where you are, plus search or sort when it is open. Map never lights: an open
- * map is plain to see. A visit is not one of the slots.
- */
+/** Where you are, plus the map while one is open. A visit is not one of the slots. */
 export function navHighlight(surface: NavSurface, on: readonly NavTabId[] = []): NavTabId[] {
-	const lit = navTabs(true).map((tab) => tab.id);
-	return lit.filter((id) => id !== 'map' && (id === surface || on.includes(id)));
+	return NAV_TABS.map((tab) => tab.id).filter((id) => id === surface || on.includes(id));
 }
 
 export function dispatchNavTab(id: NavTabId, state: Pick<NavState, 'surface' | 'path'>, host: NavTabHost): void {
 	const { surface, path } = state;
 	if (id === 'campaign') {
 		host.openCampaign();
-		return;
-	}
-	if (id === 'new') {
-		host.createNew();
 		return;
 	}
 	// The rest act on the screen under a full screen map.
@@ -183,7 +178,7 @@ export function nativeKeyboardPx(doc: Document): number {
 /** Sent on the window by the app, after it has written the height. */
 const KEYBOARD_EVENTS = ['keyboardWillShow', 'keyboardDidShow', 'keyboardWillHide', 'keyboardDidHide'] as const;
 
-const PRESSABLE = '.rv-nav-selector, .rv-nav-files, .rv-nav-slot, .rv-map-bar button';
+const PRESSABLE = '.rv-nav-selector, .rv-nav-files, .rv-nav-slot, .rv-bar-sort .rv-app-slot, .rv-map-bar button';
 /** A quick tap still shows the whole growth, which takes 160ms in styles.css. */
 const PRESS_MS = 170;
 /** Long enough for the capsule to be gone. */
@@ -226,7 +221,13 @@ export function watchGlassPress(doc: Document): () => void {
 }
 
 const OPEN_CLASS = 'rv-nav-open';
+/** The tray gives its place to a strip, or a strip to the tray: it fades where it is. */
+const HANDOFF_CLASS = 'is-handoff';
+/** Timed in styles.css too. */
+const HANDOFF_MS = 100;
 const TRAY_ID = 'rv-nav-tray';
+/** A tap on any of these is not a tap beside the dock. */
+const OURS = '.rv-nav-tray, .rv-nav-selector, .rv-nav-files, .rv-bar-shell';
 const BODY_VARS = ['--rv-nav-band', '--rv-nav-side', '--rv-nav-strip', '--rv-nav-strip-right'] as const;
 /**
  * The round X that the app floats over the keyboard to close it: 44 across, 8 from
@@ -241,7 +242,6 @@ const MOTION = ['is-shrinking', 'is-growing'] as const;
 
 interface Parts {
 	root: HTMLElement;
-	scrim: HTMLElement;
 	tray: HTMLElement;
 	selector: HTMLElement;
 	files: HTMLElement;
@@ -270,15 +270,49 @@ function drawFilesIcon(button: HTMLElement): void {
 }
 
 const STRIP_OUT_MS = 180;
+/** The same numbers as the tray's, in styles.css. */
+const STRIP_IN = { move: 340, show: 120, spring: 'cubic-bezier(0.34, 1.56, 0.64, 1)', from: 'translateY(10px) scale(0.94)' };
+const STRIP_ANIMATION = 'rv-strip-in';
+
+function stillMotion(doc: Document): boolean {
+	return doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+}
+
+/** Where a strip is on screen now, also halfway through an animation. */
+function stripNow(el: HTMLElement): { transform: string; opacity: string } {
+	const style = el.ownerDocument.defaultView?.getComputedStyle(el);
+	return { transform: style?.transform || 'none', opacity: style?.opacity || '1' };
+}
 
 /**
- * Search and sort leave as the tray does. The strip itself is emptied and hidden
- * at once, so what comes next never waits for it. A picture of it fades.
+ * Search, sort, and filter arrive as the tray does. It is the glass itself that
+ * moves, so the blur behind it stays. It takes taps from the first frame. One
+ * that is still leaving turns around where it is.
  */
-export function fadeStripOut(bar: HTMLElement): void {
-	const view = bar.ownerDocument.defaultView;
-	dropStripPicture(bar.ownerDocument);
-	if (typeof bar.animate !== 'function' || view?.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true) return;
+export function springStripIn(bar: HTMLElement): void {
+	const { ownerDocument: doc } = bar;
+	const leaving = doc.querySelector<HTMLElement>(`.${PICTURE_CLASS}`);
+	const from = leaving ? stripNow(leaving) : { transform: STRIP_IN.from, opacity: '0' };
+	dropStripPicture(doc);
+	if (typeof bar.animate !== 'function') return;
+	for (const old of bar.getAnimations?.() ?? []) if (old.id === STRIP_ANIMATION) old.cancel();
+	bar.animate([{ opacity: from.opacity }, { opacity: 1 }], { id: STRIP_ANIMATION, duration: STRIP_IN.show, easing: 'ease-out' });
+	if (stillMotion(doc)) return;
+	bar.animate([{ transform: from.transform }, { transform: 'none' }], { id: STRIP_ANIMATION, duration: STRIP_IN.move, easing: STRIP_IN.spring });
+}
+
+/**
+ * Search, sort, and filter leave as the tray does, from wherever they are. The
+ * strip itself is emptied and hidden at once, so what comes next never waits for
+ * it. A picture of it fades. With `inPlace` the tray is coming back in the same
+ * place, and the picture fades there.
+ */
+export function fadeStripOut(bar: HTMLElement, inPlace = false): void {
+	const { ownerDocument: doc } = bar;
+	const now = stripNow(bar);
+	dropStripPicture(doc);
+	for (const old of bar.getAnimations?.() ?? []) if (old.id === STRIP_ANIMATION) old.cancel();
+	if (typeof bar.animate !== 'function') return;
 	if (bar.getBoundingClientRect().height < 1) return;
 	const picture = bar.cloneNode(true) as HTMLElement;
 	picture.classList.add(PICTURE_CLASS);
@@ -286,15 +320,18 @@ export function fadeStripOut(bar: HTMLElement): void {
 	picture.setAttribute('aria-hidden', 'true');
 	picture.inert = true;
 	bar.after(picture);
-	const rows = picture.querySelectorAll('.rv-bar-sort');
-	bar.querySelectorAll('.rv-bar-sort').forEach((row, at) => { if (rows[at]) rows[at].scrollLeft = row.scrollLeft; });
+	const rows = picture.querySelectorAll('.rv-bar-sort, .rv-strip-scroll');
+	bar.querySelectorAll('.rv-bar-sort, .rv-strip-scroll').forEach((row, at) => { if (rows[at]) rows[at].scrollLeft = row.scrollLeft; });
 	const fields = picture.querySelectorAll('input');
 	bar.querySelectorAll('input').forEach((field, at) => { if (fields[at]) fields[at].value = field.value; });
-	const out = picture.animate([
-		{ transform: 'none', opacity: 1, easing: 'ease-in' },
-		{ opacity: 0, offset: 140 / STRIP_OUT_MS },
-		{ transform: 'translateY(10px) scale(0.94)', opacity: 0 },
-	], { duration: STRIP_OUT_MS, fill: 'forwards' });
+	const still = inPlace || stillMotion(doc);
+	const out = still
+		? picture.animate([{ ...now }, { transform: now.transform, opacity: 0 }], { duration: inPlace ? HANDOFF_MS : STRIP_OUT_MS, easing: 'ease-in', fill: 'forwards' })
+		: picture.animate([
+			{ ...now, easing: 'ease-in' },
+			{ opacity: 0, offset: 140 / STRIP_OUT_MS },
+			{ transform: STRIP_IN.from, opacity: 0 },
+		], { duration: STRIP_OUT_MS, fill: 'forwards' });
 	const gone = (): void => { picture.remove(); };
 	out.finished.then(gone, gone);
 }
@@ -310,7 +347,6 @@ export class NavSelector {
 	private parts: Parts | null = null;
 	private state: NavState | null = null;
 	private open = false;
-	private slotKey = '';
 	private away = false;
 	private shift = 0;
 	/** Timer of a fade out that ends in removal. 0 when none. */
@@ -335,7 +371,33 @@ export class NavSelector {
 		private readonly closePanel: () => boolean = () => false,
 		/** Open Obsidian's file navigation. */
 		private readonly openFiles: () => void = () => {},
-	) {}
+		/** A panel is open that a tap beside it, or the capsule leaving, should close. A search with words in it is not. */
+		private readonly panelYields: () => boolean = () => false,
+	) {
+		this.outside = new OutsideTap(
+			doc,
+			(target) => (this.open || this.panelYields()) && !target?.closest(OURS),
+			() => {
+				if (this.open) this.close();
+				else this.closePanel();
+			},
+		);
+		// From the start, so a map that opens later hears of a tap after this does.
+		this.outside.start();
+	}
+
+	private readonly outside: OutsideTap;
+
+	/** For good, when the plugin stops. */
+	dispose(): void {
+		this.destroy();
+		this.outside.end();
+	}
+
+	/** This pointerup only closed the dock. Whatever is under it stays as it is. */
+	tookTap(event: Event): boolean {
+		return this.outside.took(event);
+	}
 
 	/** Match the screen. Null takes everything away. Safe to call on every repaint. */
 	show(state: NavState | null): void {
@@ -355,7 +417,8 @@ export class NavSelector {
 			parts.label.textContent = face.label;
 			parts.selector.setAttribute('aria-label', `${face.label}, navigation`);
 		}
-		parts.root.classList.toggle('has-files', state.surface === 'visit');
+		// A full screen map has the whole screen. Everywhere else Obsidian's own button is missing.
+		parts.root.classList.toggle('has-files', state.surface !== 'map');
 		this.paintTray(parts, state);
 		this.schedule();
 	}
@@ -397,7 +460,10 @@ export class NavSelector {
 	setAway(away: boolean, cue: FadeCue = 'alone'): Promise<void> {
 		if (this.away === away) return Promise.resolve();
 		this.away = away;
-		if (away) this.close();
+		if (away) {
+			this.close();
+			if (this.panelYields()) this.closePanel();
+		}
 		return this.paintAway(away || this.leaving !== 0, cue);
 	}
 
@@ -433,6 +499,12 @@ export class NavSelector {
 		this.openTray();
 	}
 
+	private handOff(root: HTMLElement): void {
+		root.classList.add(HANDOFF_CLASS);
+		// Gone by then. Without the class it goes back, unseen, to where the next opening starts.
+		this.doc.defaultView?.setTimeout(() => { root.classList.remove(HANDOFF_CLASS); }, HANDOFF_MS + 40);
+	}
+
 	isOpen(): boolean {
 		return this.open;
 	}
@@ -449,7 +521,6 @@ export class NavSelector {
 		this.state = null;
 		this.placed = null;
 		this.settled = false;
-		this.slotKey = '';
 		for (const name of BODY_VARS) this.doc.body?.style.removeProperty(name);
 	}
 
@@ -464,8 +535,6 @@ export class NavSelector {
 		};
 		const root = add(doc.body, 'div', 'rv-nav');
 		root.dataset.ignoreSwipe = 'true';
-		const scrim = add(root, 'div', 'rv-nav-scrim');
-		scrim.setAttribute('aria-hidden', 'true');
 		const tray = add(root, 'div', 'rv-nav-tray');
 		tray.id = TRAY_ID;
 		tray.setAttribute('role', 'menu');
@@ -479,7 +548,7 @@ export class NavSelector {
 		const label = add(selector, 'span', 'rv-nav-label');
 		setIcon(add(selector, 'span', 'rv-nav-chevron'), 'chevron-up');
 
-		// Obsidian's own button for the files on the left is gone from a visit note. This one takes its place.
+		// Obsidian's own button for the files on the left is gone from our screens. This one takes its place.
 		const files = add(root, 'button', 'rv-nav-files');
 		files.setAttribute('type', 'button');
 		files.setAttribute('aria-label', 'File navigation');
@@ -489,8 +558,6 @@ export class NavSelector {
 			this.openFiles();
 		});
 
-		// The scrim closes on click, not on press, so the same tap cannot reach what is under it.
-		scrim.addEventListener('click', () => this.close());
 		selector.addEventListener('click', () => {
 			// Anything the capsule opened, it closes. Only from nothing open does it open the tray.
 			if (this.open) this.close();
@@ -498,7 +565,7 @@ export class NavSelector {
 		});
 		tray.addEventListener('keydown', (event) => this.moveFocus(event));
 
-		const parts = { root, scrim, tray, selector, files, fade: new CapsuleFade(root, selector, [files]), icon, label };
+		const parts = { root, tray, selector, files, fade: new CapsuleFade(root, selector, [files]), icon, label };
 		this.parts = parts;
 		root.classList.toggle('is-away', this.away);
 		writeShift(root, this.shift);
@@ -508,12 +575,8 @@ export class NavSelector {
 	}
 
 	private paintTray(parts: Parts, state: NavState): void {
-		const tabs = navTabs(state.offerNew);
-		const key = tabs.map((tab) => tab.id).join();
-		if (key !== this.slotKey) {
-			this.slotKey = key;
-			parts.tray.replaceChildren();
-			for (const tab of tabs) {
+		if (!parts.tray.firstElementChild) {
+			for (const tab of NAV_TABS) {
 				const slot = this.doc.createElement('button');
 				slot.type = 'button';
 				slot.className = 'rv-nav-slot';
@@ -521,7 +584,7 @@ export class NavSelector {
 				slot.setAttribute('role', 'menuitem');
 				setIcon(slot, tab.icon);
 				const text = this.doc.createElement('span');
-				text.textContent = tab.label;
+				text.className = 'rv-nav-word';
 				slot.appendChild(text);
 				slot.addEventListener('click', () => {
 					const now = this.state;
@@ -531,6 +594,7 @@ export class NavSelector {
 				parts.tray.appendChild(slot);
 			}
 		}
+		for (const tab of NAV_TABS) this.paintWord(parts.tray, tab, state.echo?.[tab.id] ?? null);
 		const lit = navHighlight(state.surface, state.on);
 		for (const slot of this.slots()) {
 			const id = slot.dataset.rvTab;
@@ -543,6 +607,19 @@ export class NavSelector {
 		else parts.tray.style.removeProperty('--rv-nav-accent');
 	}
 
+	private paintWord(tray: HTMLElement, tab: NavTab, echo: DockEcho | null): void {
+		const slot = tray.querySelector<HTMLElement>(`[data-rv-tab="${tab.id}"]`);
+		const text = slot?.querySelector<HTMLElement>('.rv-nav-word');
+		if (!slot || !text) return;
+		const word = echo?.label ?? tab.label;
+		if (text.dataset.rvWord !== word) {
+			text.dataset.rvWord = word;
+			text.textContent = word;
+		}
+		paintArrow(text, echo?.arrow ?? null);
+		slot.setAttribute('aria-label', echo ? `${tab.label}, ${echo.spoken ?? echo.label}` : tab.label);
+	}
+
 	private slots(): HTMLElement[] {
 		return Array.from(this.parts?.tray.querySelectorAll<HTMLElement>('.rv-nav-slot') ?? []);
 	}
@@ -552,6 +629,7 @@ export class NavSelector {
 		if (!parts || this.open || this.away) return;
 		this.layout();
 		this.open = true;
+		parts.root.classList.remove(HANDOFF_CLASS);
 		parts.root.classList.add('is-open');
 		this.doc.body.classList.add(OPEN_CLASS);
 		parts.selector.setAttribute('aria-expanded', 'true');
@@ -568,6 +646,8 @@ export class NavSelector {
 		const parts = this.parts;
 		if (parts) {
 			parts.root.classList.remove('is-open');
+			// Filter and Sort open in the same place. The tray does not sink away under them.
+			if (picked === 'filter' || picked === 'sort') this.handOff(parts.root);
 			parts.selector.setAttribute('aria-expanded', 'false');
 			if (refocus) parts.selector.focus({ preventScroll: true });
 			else (this.slots().find((slot) => slot === this.doc.activeElement))?.blur();

@@ -12,6 +12,7 @@ export const APP_TABS: readonly { id: string; label: string; icon: IconName }[] 
 
 /** The icon the sort row uses when a preset has none of its own. */
 export const SORT_ICON: IconName = 'arrow-up-down';
+export const FILTER_ICON: IconName = 'sliders-horizontal';
 
 export type BarSurface = 'hub' | 'base' | 'note';
 

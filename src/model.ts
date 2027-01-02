@@ -284,10 +284,6 @@ function rowFromEntry(
 			|| isConfiguredDateId(sort.property, settings);
 		sortKeys[sort.property] = sortableFromValue(value, null, datetime);
 	}
-	if (!sortKeys['note.City']) {
-		const city = displayCity(storedCity, addressText);
-		sortKeys['note.City'] = city ? { kind: 'text', value: city } : { kind: 'empty' };
-	}
 
 	return {
 		path: entry.file.path,

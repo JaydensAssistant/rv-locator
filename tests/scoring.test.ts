@@ -826,7 +826,7 @@ describe('settings defaults', () => {
 		assert.equal(settings.glancableLines.visits, true);
 		assert.deepEqual(
 			SORT_PRESETS.map((preset) => preset.id),
-			['urgency', 'distance', 'priority', 'spoke', 'attempted', 'met', 'city'],
+			['urgency', 'distance', 'priority', 'spoke', 'attempted', 'met'],
 		);
 		const old = mergeSettings({ sortChips: { ideality: true }, territorySpanMiles: 30, idealityFloorDays: { 5: 9 }, homeLikelihoodEnabled: true } as never);
 		for (const key of ['sortChips', 'territorySpanMiles', 'idealityFloorDays', 'homeLikelihoodEnabled']) assert.equal(key in old, false, `${key} is gone`);

@@ -7149,6 +7149,87 @@ body.rv-iphone .rv-locator-view.is-under-lead:not(.is-map-fullscreen) .rv-locato
 	padding-top: 6px;
 }
 
+/* The list runs up to the top of the screen and fades there, as a note does in Obsidian: a quarter
+   at the edge, whole 12px under the round buttons, which is where the list rests. The room for the
+   clock and the buttons is inside the list, so it leaves with it. */
+html body.is-phone .workspace-leaf .workspace-leaf-content.is-rv-app.is-list-top {
+	--rv-scroll-top: 0px;
+	--rv-list-fade: calc(var(--rv-hub-top) + 6px);
+}
+
+html body.is-phone .workspace-leaf > .workspace-leaf-content.is-rv-app.is-list-top::before {
+	content: none;
+}
+
+html body.is-phone .workspace-leaf-content.is-list-top .rv-locator-glancable:not(.is-map-fullscreen) .rv-locator-scroll {
+	padding-top: calc(var(--rv-hub-top) + 6px);
+	-webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--view-top-fade-opacity, 0.25)) 0%, #000 var(--rv-list-fade));
+	mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--view-top-fade-opacity, 0.25)) 0%, #000 var(--rv-list-fade));
+}
+
+html body.is-phone.rv-iphone .workspace-leaf .workspace-leaf-content.is-rv-app.is-list-top {
+	--rv-list-fade: calc(var(--rv-hub-top) + 50px);
+}
+
+html body.is-phone.rv-iphone .workspace-leaf-content.is-list-top .rv-locator-glancable:not(.is-map-fullscreen) .rv-locator-scroll {
+	padding-top: calc(var(--rv-hub-top) + 50px);
+}
+
+/* The paragraph that holds the list keeps its margin once the row above it has moved into the list. */
+html body.is-phone .workspace-leaf-content.is-list-top .rv-locator-full-base p:has(> .rv-hub-fill) {
+	margin-top: 0;
+}
+
+/* The editor keeps the note's first empty line over the list, so there the fade starts from nothing. */
+html body.is-phone .workspace-leaf .workspace-leaf-content.is-list-top .cm-editor .rv-locator-glancable {
+	--view-top-fade-opacity: 0;
+}
+
+/* With the bars away Obsidian fades a note over the clock only. */
+html body.is-phone.rv-iphone.is-hidden-nav .workspace-leaf-content.is-list-top .rv-locator-glancable:not(.is-map-fullscreen) .rv-locator-scroll {
+	-webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--view-top-fade-opacity, 0.25)) 0%, #000 env(safe-area-inset-top, 0px));
+	mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--view-top-fade-opacity, 0.25)) 0%, #000 env(safe-area-inset-top, 0px));
+}
+
+/* A quiet line over the list takes the clock's room, and the list starts under it. */
+html body.is-phone .workspace-leaf-content.is-list-top .rv-locator-glancable:not(.is-map-fullscreen) > .rv-locator-banner {
+	margin-top: var(--rv-hub-top);
+}
+
+html body.is-phone .workspace-leaf .workspace-leaf-content.is-list-top .rv-locator-glancable:not(.is-map-fullscreen) > .rv-locator-banner.is-quiet ~ .rv-locator-stage .rv-locator-scroll {
+	--rv-list-fade: 12px;
+	padding-top: 27px;
+}
+
+/* Something in the note stays over the list. The round buttons must not cover it. */
+html body.is-phone.rv-iphone .workspace-leaf .workspace-leaf-content.is-rv-app.is-note-top {
+	--rv-scroll-top: calc(var(--rv-hub-top) + 44px);
+}
+
+/* Everywhere else the list is under a bar. Its edge is whole at rest and fades in as the list
+   leaves the top. */
+@property --rv-list-edge {
+	syntax: '<number>';
+	inherits: false;
+	initial-value: 1;
+}
+
+@supports (animation-timeline: scroll(self)) {
+	body:not(.is-phone) .rv-locator-glancable:not(.is-map-fullscreen) .rv-locator-scroll,
+	body.is-phone .is-note-top .rv-locator-glancable:not(.is-map-fullscreen) .rv-locator-scroll {
+		-webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--rv-list-edge)) 0%, #000 24px);
+		mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--rv-list-edge)) 0%, #000 24px);
+		animation: rv-list-edge linear both;
+		animation-timeline: scroll(self);
+		animation-range: 0 24px;
+	}
+}
+
+@keyframes rv-list-edge {
+	from { --rv-list-edge: 1; }
+	to { --rv-list-edge: 0; }
+}
+
 /* One tab bar for the hub, bases, and notes. A view swap never detaches it.
    The leaf, tabs, and split trap a descendant z-index, so the bar uses the
    cover layer plus one: above those panes and the map, under the side drawer. */
@@ -7282,12 +7363,6 @@ body.rv-hub-chrome > .popover {
 	padding-right: 0;
 }
 
-.rv-app-bar.is-scroll {
-	overflow-x: auto;
-	overflow-y: hidden;
-	scrollbar-width: none;
-}
-
 .rv-app-bar > .rv-app-slot {
 	box-sizing: border-box;
 	flex: 1 1 0;
@@ -7309,24 +7384,6 @@ body.rv-hub-chrome > .popover {
 	font-size: 10px;
 	font-weight: 500;
 	line-height: 12px;
-}
-
-.rv-app-bar.is-scroll > .rv-app-slot {
-	flex: 0 0 20%;
-	min-width: 20%;
-}
-
-.rv-app-bar.is-scroll > .rv-app-slot.is-filter {
-	flex: 0 0 auto;
-	width: max-content;
-	min-width: 20%;
-	max-width: none;
-	padding-left: 8px;
-	padding-right: 8px;
-}
-
-.rv-app-bar.is-scroll > .rv-app-slot.is-filter .rv-app-label {
-	max-width: none;
 }
 
 .rv-app-bar > .rv-app-slot.is-on,
@@ -7363,14 +7420,6 @@ body.rv-hub-chrome > .popover {
 	height: 6px;
 	border-radius: 999px;
 	background: var(--interactive-accent);
-}
-
-.rv-app-divider {
-	flex: 0 0 1px;
-	width: 1px;
-	align-self: stretch;
-	margin: 10px 0;
-	background: var(--background-modifier-border);
 }
 
 /* Ring menu. Above the bar (cover + 1) and below modals. Not Obsidian's sheet. */
@@ -9922,10 +9971,6 @@ body.is-mobile .workspace-leaf-content :is(.markdown-preview-view, .markdown-sou
   Open sort row. Each pill is one control button wide and does not shrink.
   The track scrolls; the X stays outside it. Padding and gap match the control row.
 */
-.rv-locator-glancable:has(> .rv-locator-sortbar > .rv-sort-close) {
-	overflow-x: visible !important;
-}
-
 .rv-locator-glancable .rv-locator-sortbar:has(> .rv-sort-close) {
 	overflow: visible !important;
 	flex-direction: row !important;
@@ -12654,19 +12699,6 @@ body.rv-iphone .rv-nav button.rv-nav-files:is(:active, .is-pressed) {
 /* iPhone navigation (src/nav-selector.ts). The script sets right, bottom, width, height, and
    --rv-nav-pad from the screen width and the native pill. The layer is the bar's: over the
    map, under drawers and sheets. */
-.rv-nav-scrim {
-	position: fixed;
-	z-index: calc(var(--layer-cover, 5) + 1);
-	inset: 0;
-	display: none;
-	background: transparent;
-	touch-action: none;
-}
-
-.rv-nav.is-open .rv-nav-scrim {
-	display: block;
-}
-
 body.rv-iphone .rv-nav button.rv-nav-selector {
 	position: fixed;
 	z-index: calc(var(--layer-cover, 5) + 1);
@@ -12763,7 +12795,17 @@ body.rv-iphone .rv-nav.is-open .rv-nav-tray {
 	transition: transform 340ms var(--rv-glass-spring), opacity 120ms ease-out, visibility 0s;
 }
 
-body.rv-iphone .rv-nav button.rv-nav-slot {
+/* The tray is giving its place to Filter or Sort. It fades where it is. */
+body.rv-iphone .rv-nav.is-handoff:not(.is-open) .rv-nav-tray {
+	transform: none;
+	transition: opacity 100ms ease-in, visibility 0s linear 100ms;
+}
+
+/* One slot for the tray, the sorts, and the filters: same size, same place, same press. */
+body.rv-iphone .rv-nav button.rv-nav-slot,
+body.rv-phone-nav.is-phone .rv-bar-sort button.rv-app-slot {
+	position: relative;
+	z-index: 0;
 	display: flex;
 	flex: 1 1 0;
 	flex-direction: column;
@@ -12779,30 +12821,219 @@ body.rv-iphone .rv-nav button.rv-nav-slot {
 	border-radius: 24px;
 	background: transparent;
 	box-shadow: none;
-	color: #fff;
+	color: #fff !important;
 	font-size: 10px;
 	font-weight: 500;
 	line-height: 12px;
 	white-space: nowrap;
 	-webkit-tap-highlight-color: transparent;
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
 	touch-action: manipulation;
-	transition: transform 350ms var(--rv-glass-spring), background-color 240ms ease-out;
+	transition: transform 350ms var(--rv-glass-spring);
 }
 
-.rv-nav-slot svg {
+/* What lights up is 95% of the slot both ways, in its middle, so two lit neighbors stay two. The
+   slot itself is still the whole target. */
+body.rv-iphone .rv-nav button.rv-nav-slot::before,
+body.rv-phone-nav.is-phone .rv-bar-sort button.rv-app-slot::before {
+	content: '';
+	position: absolute;
+	z-index: -1;
+	inset: 2.5%;
+	border-radius: 23px;
+	background-color: transparent;
+	transition: background-color 240ms ease-out;
+	pointer-events: none;
+}
+
+.rv-nav-slot > svg,
+body.rv-phone-nav.is-phone .rv-bar-sort .rv-app-slot > svg {
+	flex: 0 0 auto;
 	width: 22px;
 	height: 22px;
 }
 
-body.rv-iphone .rv-nav button.rv-nav-slot.is-on {
+body.rv-iphone .rv-nav button.rv-nav-slot.is-on::before,
+body.rv-phone-nav.is-phone .rv-bar-sort button.rv-app-slot.is-on::before {
 	background-color: color-mix(in srgb, var(--rv-nav-accent, var(--rv-hub-accent)) 22%, transparent);
 }
 
-body.rv-iphone .rv-nav button.rv-nav-slot:is(:active, .is-pressed) {
-	background-color: rgba(255, 255, 255, 0.12);
+body.rv-iphone .rv-nav button.rv-nav-slot:is(:active, .is-pressed),
+body.rv-phone-nav.is-phone .rv-bar-sort button.rv-app-slot:is(:active, .is-pressed) {
 	transform: scale(1.04);
 	transition-duration: 160ms;
 	transition-timing-function: ease-out;
+}
+
+body.rv-iphone .rv-nav button.rv-nav-slot:is(:active, .is-pressed)::before,
+body.rv-phone-nav.is-phone .rv-bar-sort button.rv-app-slot:is(:active, .is-pressed)::before {
+	background-color: rgba(255, 255, 255, 0.12);
+	transition-duration: 160ms;
+}
+
+/* The word is centered under its icon. The arrow hangs beside it, so a word never moves when its
+   arrow comes or turns. */
+.rv-nav-word,
+.rv-bar-sort .rv-app-label,
+.rv-sort-label {
+	position: relative;
+}
+
+.rv-nav-word {
+	display: block;
+	max-width: calc(95% - 6px);
+	overflow-x: clip;
+	overflow-y: visible;
+	text-overflow: ellipsis;
+}
+
+.rv-nav-word:has(> .rv-dock-arrow) {
+	overflow: visible;
+}
+
+.rv-dock-arrow {
+	position: absolute;
+	top: 50%;
+	left: 100%;
+	display: flex;
+	margin-left: 1px;
+	transform: translateY(-50%);
+}
+
+/* A 62px slot has no room to spare beside Urgency. */
+@media (max-width: 400px) {
+	body.rv-iphone :is(.rv-nav-word, .rv-bar-sort .rv-app-label):has(> .rv-dock-arrow) {
+		left: -2px;
+	}
+}
+
+.rv-dock-arrow svg {
+	width: 9px !important;
+	height: 9px !important;
+	stroke-width: 3px;
+}
+
+/* Sort and filter, in the dock's own shell. Close is in the first slot, where Hub was. */
+body.rv-phone-nav.is-phone .rv-bar-shell > .rv-bar-sort {
+	align-items: stretch;
+	height: 64px;
+	min-height: 64px;
+	padding: 4px;
+}
+
+/* The tray grows from its bottom edge, so these do too. */
+body.rv-phone-nav.is-phone .rv-bar-shell {
+	transform-origin: 50% 100%;
+}
+
+.rv-strip-view {
+	position: relative;
+	flex: 6 1 0;
+	min-width: 0;
+}
+
+.rv-strip-scroll {
+	display: flex;
+	width: 100%;
+	overflow-x: auto;
+	overflow-y: hidden;
+	overscroll-behavior-x: contain;
+	scrollbar-width: none;
+}
+
+.rv-strip-scroll::-webkit-scrollbar {
+	display: none;
+}
+
+.rv-strip-scroll > .rv-app-slot {
+	flex: 1 0 max(16.666%, 56px);
+}
+
+.rv-strip-cue {
+	display: none;
+}
+
+/* Four of the six sorts show, each in a dock slot. The chevron and the fade say there are more. */
+body.rv-phone-nav.is-phone .rv-strip-view {
+	flex: 4 1 0;
+}
+
+body.rv-phone-nav.is-phone .rv-strip-scroll {
+	height: 56px;
+	scroll-snap-type: x proximity;
+}
+
+body.rv-phone-nav.is-phone .rv-bar-sort .rv-strip-scroll > button.rv-app-slot {
+	flex: 0 0 25%;
+	scroll-snap-align: start;
+}
+
+body.rv-phone-nav.is-phone .rv-strip-view {
+	--rv-fade-left: #000;
+	--rv-fade-right: #000;
+}
+
+body.rv-phone-nav.is-phone .rv-strip-view.has-left {
+	--rv-fade-left: rgba(0, 0, 0, 0.15);
+}
+
+body.rv-phone-nav.is-phone .rv-strip-view.has-right {
+	--rv-fade-right: rgba(0, 0, 0, 0.15);
+}
+
+body.rv-phone-nav.is-phone .rv-strip-view:is(.has-left, .has-right) > .rv-strip-scroll {
+	-webkit-mask-image: linear-gradient(to right, var(--rv-fade-left), #000 18px, #000 calc(100% - 18px), var(--rv-fade-right));
+	mask-image: linear-gradient(to right, var(--rv-fade-left), #000 18px, #000 calc(100% - 18px), var(--rv-fade-right));
+}
+
+body.rv-phone-nav.is-phone .rv-strip-view.has-left > .rv-strip-cue.is-left,
+body.rv-phone-nav.is-phone .rv-strip-view.has-right > .rv-strip-cue.is-right {
+	position: absolute;
+	top: 15px;
+	display: flex;
+	color: rgba(255, 255, 255, 0.6);
+	pointer-events: none;
+}
+
+.rv-strip-cue.is-left {
+	left: 2px;
+}
+
+.rv-strip-cue.is-right {
+	right: 2px;
+}
+
+.rv-strip-cue svg {
+	width: 11px;
+	height: 11px;
+}
+
+/* A filter with nothing to do, such as Campaign with no campaign on. */
+.rv-bar-sort .rv-app-slot.is-idle {
+	opacity: 0.45;
+}
+
+/* Close is held: it says Reset and fills up to the moment it does. Timed in src/dock-strip.ts. */
+.rv-bar-sort .rv-app-slot.is-holding {
+	position: relative;
+}
+
+.rv-bar-sort .rv-app-slot.is-holding::after {
+	content: '';
+	position: absolute;
+	z-index: -1;
+	inset: 2.5%;
+	border-radius: 23px;
+	background: color-mix(in srgb, currentColor 30%, transparent);
+	animation: rv-hold-fill 420ms linear both;
+	pointer-events: none;
+}
+
+@keyframes rv-hold-fill {
+	from { clip-path: inset(0 100% 0 0); }
+	to { clip-path: inset(0); }
 }
 
 body.rv-iphone .rv-nav button:is(.rv-nav-selector, .rv-nav-files, .rv-nav-slot):focus-visible {
@@ -12861,10 +13092,6 @@ body.rv-phone-nav.rv-nav-open .rv-bar-shell:not(.rv-bar-leaving) {
 body.rv-phone-nav .rv-bar-shell.rv-bar-leaving {
 	transform-origin: 50% 100%;
 	pointer-events: none;
-}
-
-body.rv-phone-nav .rv-bar-shell .rv-app-slot:not(.is-on, .has-dot) {
-	color: rgba(255, 255, 255, 0.8);
 }
 
 /* With no map under the list, cards and notes run to the bottom of the screen behind the glass.
@@ -12976,6 +13203,21 @@ body.rv-phone-nav.rv-map-open {
 	body.rv-iphone .rv-nav.is-open .rv-nav-tray,
 	body.rv-phone-nav.is-phone .rv-bar-shell,
 	.rv-nav-chevron svg {
+		transform: none;
+		transition: none;
+	}
+
+	/* The dock still fades. It only stays in place. */
+	body.rv-iphone .rv-nav .rv-nav-tray {
+		transition: opacity 120ms linear, visibility 0s linear 120ms;
+	}
+
+	body.rv-iphone .rv-nav.is-open .rv-nav-tray {
+		transition: opacity 120ms linear, visibility 0s;
+	}
+
+	body.rv-phone-nav.is-phone .rv-bar-sort button.rv-app-slot,
+	body.rv-phone-nav.is-phone .rv-bar-sort button.rv-app-slot:is(:active, .is-pressed) {
 		transform: none;
 		transition: none;
 	}
@@ -13144,6 +13386,87 @@ body:not(.is-mobile) .workspace-leaf-content.is-rv-note .rv-dashboard .el-div > 
 .rv-card-snippet-hit {
 	color: var(--text-normal);
 	font-weight: 600;
+}
+
+/* The plugin's own search, at the top of the list. It leaves with the list. */
+.rv-list-head {
+	display: flex;
+	gap: 8px;
+	box-sizing: border-box;
+	width: 100%;
+	margin: 0 0 2px;
+}
+
+.rv-list-head > button.rv-list-search,
+.rv-list-head > button.rv-list-add {
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	height: 44px;
+	margin: 0;
+	border: 0;
+	border-radius: 22px;
+	background: color-mix(in srgb, var(--text-normal) 9%, var(--background-primary));
+	box-shadow: none;
+	color: var(--text-muted);
+	-webkit-tap-highlight-color: transparent;
+}
+
+.rv-list-head > button.rv-list-search {
+	flex: 1 1 auto;
+	justify-content: flex-start;
+	gap: 8px;
+	min-width: 0;
+	padding: 0 16px 0 14px;
+	font-size: 17px;
+	font-weight: 400;
+	line-height: 22px;
+	text-align: start;
+	cursor: text;
+}
+
+.rv-list-head > button.rv-list-search:is(:active, .is-pressed),
+.rv-list-head > button.rv-list-add:is(:active, .is-pressed) {
+	background: color-mix(in srgb, var(--text-normal) 16%, var(--background-primary));
+}
+
+.rv-list-search.is-used {
+	color: var(--text-normal);
+}
+
+.rv-list-search > svg {
+	flex: 0 0 auto;
+	width: 20px;
+	height: 20px;
+}
+
+.rv-list-search > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Off the iPhone the open field sits right over the list, in the bar. One is enough. */
+body:not(.rv-iphone) .rv-locator-glancable.is-search-open .rv-list-head {
+	display: none;
+}
+
+/* Only while Obsidian's + menu cannot start a return visit. The dock has no sixth button for it. */
+.rv-list-head > button.rv-list-add {
+	display: none;
+	flex: 0 0 44px;
+	justify-content: center;
+	padding: 0;
+	color: var(--text-normal);
+}
+
+body.rv-list-new .rv-list-head > button.rv-list-add {
+	display: flex;
+}
+
+.rv-list-add > svg {
+	width: 22px;
+	height: 22px;
 }
 
 /* The magnifier belongs to the iPhone pill. The field on a computer names itself. */

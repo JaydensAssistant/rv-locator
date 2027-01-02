@@ -156,7 +156,7 @@ function rowFromFile(file: HubCacheFile, options: HubCacheOptions): RowModel | n
 		status: resolveStatus(readProperty(note, 'Status'), priority),
 		gender: sanitizeGender(readProperty(note, 'Gender')),
 		cells,
-		sortKeys: sortKeysFor(file, note, priority, addressText, cityName),
+		sortKeys: sortKeysFor(file, note, priority),
 	};
 }
 
@@ -192,8 +192,6 @@ function sortKeysFor(
 	file: HubCacheFile,
 	note: Record<string, unknown> | null,
 	priority: number | null,
-	addressText: string,
-	cityName: string,
 ): Record<string, Sortable> {
 	const keys: Record<string, Sortable> = {
 		'file.name': { kind: 'text', value: file.name },
@@ -202,8 +200,6 @@ function sortKeysFor(
 		'note.Successful Visits': numberSort(readProperty(note, 'Successful Visits')),
 	};
 	for (const name of DATE_NAMES) keys[`note.${name}`] = dateSort(readProperty(note, name));
-	const city = displayCity(shown(readProperty(note, cityName)), addressText);
-	keys['note.City'] = city ? { kind: 'text', value: city } : { kind: 'empty' };
 	return keys;
 }
 

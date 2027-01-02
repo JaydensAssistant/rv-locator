@@ -62,7 +62,7 @@ describe('drawer: ours ride with the page, as the native buttons do', () => {
 	it('keeps the capsule on screen, and a capsule made during the drag gets the offset', () => {
 		const { window } = new JSDOM('<body></body>', { pretendToBeVisual: true });
 		const nav = new NavSelector(() => {}, window.document, () => 4);
-		const state = { surface: 'hub', path: '', accent: '', offerNew: false } as const;
+		const state = { surface: 'hub', path: '', accent: '' } as const;
 		nav.setShift(18);
 		nav.show(state);
 		const root = window.document.querySelector('.rv-nav') as HTMLElement;
