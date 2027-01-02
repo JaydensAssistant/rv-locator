@@ -22,8 +22,8 @@ describe('hiding the phone bars does not restyle the page', () => {
 
 	it('gives hidden bars their edge on the elements that draw one, without an inherited value', () => {
 		const hidden = rules.filter((rule) => rule.selector.includes('.is-hidden-nav'));
-		// Obsidian's two, and the hub list's own.
-		assert.equal(hidden.length, 3);
+		// Obsidian's two. Our own pages keep one edge, bars or not.
+		assert.equal(hidden.length, 2);
 		for (const rule of hidden) {
 			assert.match(rule.body, /(^|\s)mask-image: linear-gradient/);
 			assert.match(rule.body, /-webkit-mask-image: linear-gradient/);

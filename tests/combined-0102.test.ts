@@ -7,7 +7,7 @@ import { capsuleFade, CapsuleFade, GLYPH_AWAY_BLUR_PX } from '../src/capsule-fad
 import { NavSelector, fadeStripOut, springStripIn, type NavState } from '../src/nav-selector';
 import { canLeaveStep } from '../src/onboarding';
 import { PRIVACY_FULL, PRIVACY_NOTICE } from '../src/constants';
-import { MAP_FLOOR_PX, TIGHT_MAP_PX, mapFloorRatio } from '../src/map-shell';
+import { MAP_FLOOR_PX, mapFloorRatio } from '../src/map-shell';
 import { RvMapView, spin, wrapBearing } from '../src/map-view';
 import { deltaE00, parseHex } from '../src/color-math';
 import { sanitizeUrgencyPalette, URGENCY_PALETTES } from '../src/urgency-palette';
@@ -290,8 +290,9 @@ describe('The grip', () => {
 		assert.equal(Math.round(mapFloorRatio(930, false, 0.72) * 930), MAP_FLOOR_PX);
 		assert.equal(mapFloorRatio(200, false, 0.72), 0.72);
 		assert.equal(mapFloorRatio(930, true, 0.72), 0);
-		assert.equal(MAP_FLOOR_PX, 210);
-		assert.equal(TIGHT_MAP_PX, 252);
+		// 8px, five 40px buttons, four 8px gaps, and 12px left.
+		assert.equal(MAP_FLOOR_PX, 8 + 5 * 40 + 4 * 8 + 12);
+		assert.doesNotMatch(source('styles.css') + source('src/main.ts') + source('src/map-shell.ts'), /is-tight/, 'the buttons never pack closer');
 	});
 
 	it('writes sizes that no card inherits', () => {
@@ -408,6 +409,20 @@ describe('the sort strip leaves as the tray does', () => {
 		fadeStripOut(bar);
 		assert.equal(frames.length, 2);
 		assert.ok(frames.flat().every((frame) => frame.transform === undefined || frame.transform === 'none'));
+	});
+
+	it('only fades in the place of the tray, so the glass never moves between the two', () => {
+		const { doc, bar } = strip(false);
+		const frames: Keyframe[][] = [];
+		(doc.defaultView as unknown as { HTMLElement: { prototype: { animate: unknown } } }).HTMLElement.prototype.animate = (next: Keyframe[]) => { frames.push(next); return { finished: new Promise(() => {}) }; };
+		springStripIn(bar);
+		assert.equal(frames.length, 2, 'from the capsule it springs');
+		frames.length = 0;
+		const tray = doc.createElement('div');
+		tray.className = 'rv-nav is-handoff';
+		doc.body.append(tray);
+		springStripIn(bar);
+		assert.deepEqual(frames, [[{ opacity: '0' }, { opacity: 1 }]]);
 	});
 });
 

@@ -7,7 +7,8 @@ import { nextPresetSort, SORT_PRESETS } from '../src/active-layout';
 import { DISTANCE_COLUMN_ID, URGENCY_COLUMN_ID } from '../src/constants';
 import { annotateRowScores } from '../src/row-score';
 import { sortRowsBy } from '../src/sort';
-import { FILTERS, filterEcho, filterValue } from '../src/status';
+import { FILTERS, filterEcho, filterIcon, filterValue, type FilterId } from '../src/status';
+import { RESTROOM_MAN, RESTROOM_WOMAN } from '../src/person-meta';
 import { clearGlanceHold, heldGlanceGroups, rememberGlanceGroups } from '../src/glance-hold';
 import { NewRvIdentityModal, type NewRvIdentity } from '../src/new-rv-modal';
 import { clearBadgeStrokeCache, NearbyGlancableView, pinBadgeStroke } from '../src/glancable-view';
@@ -1841,11 +1842,11 @@ describe('RV-B92 map open keeps the hub top', () => {
 		);
 		assert.match(open, /inset:\s*0/);
 		assert.match(open, /\.markdown-preview-view\.rv-locator-full-base \.rv-locator-glancable\.is-hub-map\.is-stacked:not\(\.is-map-fullscreen\)/);
-		assert.match(open, /top:\s*var\(--rv-hub-top\)/);
+		assert.match(open, /top:\s*var\(--rv-scroll-top, var\(--rv-hub-top\)\)/, 'the same pad as the closed list');
 		assert.equal(css.match(/--rv-hub-top:\s*calc\(env\(safe-area-inset-top, 0px\) \+ 6px\)/g)?.length, 1);
 		assert.match(css, /padding-top:\s*var\(--rv-scroll-top, var\(--rv-hub-top\)\) !important/);
 		const standalone = open.slice(0, open.indexOf('.markdown-preview-view.rv-locator-full-base'));
-		assert.doesNotMatch(standalone, /top:\s*var\(--rv-hub-top\)/);
+		assert.doesNotMatch(standalone, /(^|\s)top:/);
 	});
 });
 
@@ -2256,11 +2257,11 @@ describe('RV-273 filter buttons cycle', () => {
 		const words = () => slots().map((slot) => `${slot.textContent}${slot.classList.contains('is-on') ? '*' : ''}`);
 		const press = (id: string) => { bar.querySelector<HTMLButtonElement>(`[data-rv-filter="${id}"]`)?.click(); return words(); };
 		const first = slots();
-		assert.deepEqual(words(), ['Close', 'Status', 'Campaign', 'Snooze', 'Gender']);
+		assert.deepEqual(words(), ['Close', 'Status', 'Snooze', 'Gender', 'Campaign']);
 		assert.deepEqual([press('status')[1], press('status')[1], press('status')[1], press('status')[1]], ['RV*', 'Study*', 'Archive*', 'Status']);
-		assert.deepEqual([press('snooze')[3], press('snooze')[3], press('snooze')[3]], ['Awake*', 'Snoozed*', 'Snooze']);
-		assert.deepEqual([press('gender')[4], press('gender')[4], press('gender')[4]], ['Men*', 'Women*', 'Gender']);
-		assert.deepEqual([press('campaign')[2], press('campaign')[2], press('campaign')[2]], ['Uncovered*', 'Covered*', 'Campaign']);
+		assert.deepEqual([press('snooze')[2], press('snooze')[2], press('snooze')[2]], ['Awake*', 'Snoozed*', 'Snooze']);
+		assert.deepEqual([press('gender')[3], press('gender')[3], press('gender')[3]], ['Men*', 'Women*', 'Gender']);
+		assert.deepEqual([press('campaign')[4], press('campaign')[4], press('campaign')[4]], ['Uncovered*', 'Covered*', 'Campaign']);
 		assert.deepEqual(slots(), first, 'a tap changes the word, never the button');
 		assert.equal(view.openStrip, 'filter', 'it stays open for the next one');
 		assert.equal(bar.querySelector('.has-dot'), null);
@@ -2333,9 +2334,35 @@ describe('RV-274 filter labels name the current value', () => {
 			assert.match(filterValue(filter.id, settings), /^\S+$/);
 		}
 		assert.equal(filterEcho(settings), null, 'the dock says Filter');
-		assert.equal(filterEcho({ ...settings, status: 'archive' }), 'Archive');
-		assert.equal(filterEcho({ ...settings, gender: 'women' }), 'Women');
-		assert.equal(filterEcho({ ...settings, status: 'archive', snooze: 'awake' }), '2 filters');
+		assert.deepEqual(filterEcho({ ...settings, status: 'archive' }), { label: 'Archive', spoken: 'Archive' });
+		assert.deepEqual(filterEcho({ ...settings, gender: 'women' }), { label: 'Women', spoken: 'Women' });
+	});
+
+	it('says the first changed filter in tray order and how many more', () => {
+		const settings = { status: 'active', campaign: 'all', snooze: 'all', gender: 'all' } as const;
+		const label = (values: Partial<Parameters<typeof filterEcho>[0]>): string | undefined => filterEcho({ ...settings, ...values })?.label;
+		assert.deepEqual(FILTERS.map((filter) => filter.id), ['status', 'snooze', 'gender', 'campaign']);
+		assert.equal(label({ status: 'archive', snooze: 'awake' }), 'Archive +1');
+		assert.equal(label({ gender: 'women', snooze: 'awake', status: 'archive' }), 'Archive +2');
+		assert.equal(label({ status: 'archive', campaign: 'uncovered', snooze: 'awake', gender: 'women' }), 'Archive +3');
+		assert.equal(label({ gender: 'women', campaign: 'uncovered' }), 'Women +1');
+		assert.equal(label({ campaign: 'uncovered' }), 'Uncovered');
+		assert.equal(label({ gender: 'women', snooze: 'awake' }), 'Awake +1');
+		assert.equal(filterEcho({ ...settings, status: 'archive', campaign: 'uncovered', snooze: 'awake', gender: 'women' })?.spoken, 'Archive and 3 more');
+	});
+
+	it('has the icon the plugin already uses for each value, and the category icon at the default', () => {
+		const defaults = { status: 'active', campaign: 'all', snooze: 'all', gender: 'all' } as const;
+		for (const filter of FILTERS) assert.equal(filterIcon(filter.id, defaults), filter.icon);
+		const icon = (id: FilterId, value: string): string => filterIcon(id, { ...defaults, [id]: value });
+		assert.deepEqual(['rvs', 'studies', 'archive'].map((value) => icon('status', value)), ['user-round-check', 'book-user', 'archive']);
+		assert.deepEqual(['awake', 'snoozed'].map((value) => icon('snooze', value)), ['sun', 'moon']);
+		assert.deepEqual(['men', 'women'].map((value) => icon('gender', value)), [RESTROOM_MAN, RESTROOM_WOMAN]);
+		assert.deepEqual(['uncovered', 'covered'].map((value) => icon('campaign', value)), ['book-alert', 'book-check']);
+	});
+
+	it('never cuts the count off the dock word', () => {
+		assert.match(source('styles.css'), /\.rv-nav-slot\[data-rv-tab='filter'\] > \.rv-nav-word \{\s*max-width: none;\s*overflow: visible;/);
 	});
 });
 
@@ -2401,8 +2428,10 @@ describe('RV-B99 hub search uses the visible view', () => {
 		assert.equal(sortOpeners.ask(leaf), true);
 		assert.deepEqual(sortOpened, ['live']);
 		assert.equal(sortOpeners.size, 3);
-		assert.equal(liveHost.querySelectorAll('.rv-list-search').length, 1);
-		liveHost.querySelector<HTMLElement>('.rv-list-search')?.click();
+		const top = (): string | undefined => liveHost.querySelector('.rv-locator-scroll')?.firstElementChild?.className;
+		assert.match(top() ?? '', /rv-locator-card/, 'the list starts with a card, no search row');
+		assert.equal(liveHost.querySelector('.rv-list-head, .rv-list-search, .rv-list-add'), null);
+		(live as unknown as { openGlanceSearch(): void }).openGlanceSearch();
 		const input = bar.querySelector('input');
 		assert.ok(input instanceof window.HTMLInputElement);
 		assert.equal(input.closest('.rv-locator-glancable'), null);
@@ -2412,12 +2441,11 @@ describe('RV-B99 hub search uses the visible view', () => {
 		assert.deepEqual(names(staleHost), ['People/Stale.md', 'People/Old.md', 'People/Gone.md']);
 		assert.deepEqual(names(zeroHost), ['People/Zero.md', 'People/Zed.md', 'People/Zip.md']);
 		assert.deepEqual(names(hiddenHost), ['People/Hidden.md', 'People/Hush.md', 'People/Hue.md']);
-		assert.equal(liveHost.querySelector('.rv-list-search')?.textContent, 'Ada', 'the row shows the words in force');
-		assert.equal(liveHost.querySelector('.rv-locator-scroll')?.firstElementChild?.className, 'rv-list-head', 'over the cards, through a repaint');
+		assert.match(top() ?? '', /rv-locator-card/, 'through a repaint');
 		input.value = '';
 		input.dispatchEvent(new window.Event('input', { bubbles: true }));
-		assert.equal(liveHost.querySelector('.rv-list-search')?.textContent, 'Search');
-		assert.equal(liveHost.querySelectorAll('.rv-list-head').length, 1);
+		assert.deepEqual(names(liveHost), ['People/Ada.md', 'People/Ben.md', 'People/Cara.md']);
+		for (const file of ['src/glancable-view.ts', 'src/main.ts', 'styles.css']) assert.doesNotMatch(source(file), /rv-list-head|rv-list-search|rv-list-new|seatSearchRow/, file);
 		live.onunload();
 		void stale;
 		const plain = doc.createElement('div');

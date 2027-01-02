@@ -2,7 +2,7 @@ import { setIcon } from 'obsidian';
 import { SORT_PRESETS, presetOf, sortArrow, sortPresetChipLabel, type SortPreset } from './active-layout';
 import { appendAppSlot } from './app-bar';
 import { horizontalScrollDelta } from './sort-pills';
-import { FILTERS, filterChanged, filterValue, type FilterId, type FilterValues } from './status';
+import { FILTERS, filterChanged, filterIcon, filterValue, type FilterId, type FilterValues } from './status';
 import type { NearbySortPreference } from './types';
 
 /**
@@ -27,7 +27,7 @@ export function sortPresetIcon(id: SortPreset['id']): string {
 	return SORT_ICONS[id];
 }
 
-/** The arrow sits beside the word without moving it. Null takes it away. */
+/** The arrow is the last letter of the word, so the two are centered as one. Null takes it away. */
 export function paintArrow(label: HTMLElement, arrow: 'arrow-up' | 'arrow-down' | null): void {
 	const found = label.querySelector<HTMLElement>(':scope > .rv-dock-arrow');
 	if (found?.dataset.rvArrow === arrow) return;
@@ -85,13 +85,6 @@ export function paintSortStrip(host: HTMLElement, sort: NearbySortPreference, on
 			slot(row, preset.short, SORT_ICONS[preset.id], () => { on.pick(preset); }).dataset.rvSort = preset.id;
 		}
 		view.appendChild(row);
-		for (const [side, icon] of [['left', 'chevron-left'], ['right', 'chevron-right']] as const) {
-			const cue = host.ownerDocument.createElement('span');
-			cue.className = `rv-strip-cue is-${side}`;
-			cue.setAttribute('aria-hidden', 'true');
-			setIcon(cue, icon);
-			view.appendChild(cue);
-		}
 		host.appendChild(view);
 		row.addEventListener('scroll', () => { markMore(view, row); }, { passive: true });
 		row.addEventListener('wheel', (event) => {
@@ -154,6 +147,11 @@ export function paintFilterStrip(host: HTMLElement, values: FilterValues, on: Fi
 		const lit = filterChanged(id, values);
 		changed ||= lit;
 		setWord(button, lit ? filterValue(id, values) : name);
+		const icon = filterIcon(id, values);
+		if (button.dataset.rvIcon !== icon) {
+			button.dataset.rvIcon = icon;
+			swapIcon(button, icon);
+		}
 		button.classList.toggle('is-on', lit);
 		button.classList.toggle('is-idle', on.idle(id));
 		button.setAttribute('aria-label', `${name}, ${filterValue(id, values)}`);

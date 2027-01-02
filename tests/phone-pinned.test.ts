@@ -152,9 +152,10 @@ describe('the card of a full screen pin', () => {
 		m.done();
 	});
 
-	it('goes to the split in the turn the note is ready, in the same tab', () => {
+	it('shows the note by itself in the turn it is ready, in the same tab', () => {
 		const settle = main.slice(main.indexOf('private settleNoteMap'), main.indexOf('private shownNoteLeaf'));
-		assert.match(settle, /if \(!ready && attempt < 90\)[\s\S]*if \(this\.hubMapFullscreen\) \{[^}]*this\.setHubMapFullscreen\(false\);\s*this\.syncNoteMap\(\);\s*\}\s*this\.paintEarthStates\(\);/);
+		assert.match(settle, /if \(!ready && attempt < 90\)/);
+		assert.match(settle, /if \(!this\.shownNoteLeaf\(path\) && attempt < 90\) \{[^}]*\}\s*if \(this\.hubMapFullscreen\) \{[^}]*this\.closeFullMapForNote\(\);\s*return;/);
 		assert.match(main, /if \(this\.hubMapOpen \|\| \(this\.noteMapOpen && this\.hubMapFullscreen\)\) \{\s*this\.keepMapWithNote\(path\);/);
 	});
 

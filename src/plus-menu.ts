@@ -23,8 +23,6 @@ export interface PlusMenuHost {
 	/** `app.nativeChrome`, unchecked. Obsidian 1.16 and later. */
 	nativeChrome(): unknown;
 	createNewRv(): void;
-	/** The answer of `offersCreate` changed after a menu was built. */
-	changed?(): void;
 }
 
 type CreateMenu = (this: unknown, ...args: unknown[]) => unknown;
@@ -63,8 +61,6 @@ export class PlusMenuHook {
 	private state: PlusMenuState = 'off';
 	private refreshers: string[] = [];
 	private lastError = '';
-	/** The last menu came out without our item. */
-	private missed = false;
 	private destroyed = false;
 	/** Shared by every patch, so turning the setting off and on cannot add a second item. */
 	private readonly seen = new WeakSet<object>();
@@ -73,11 +69,6 @@ export class PlusMenuHook {
 
 	status(): PlusMenuStatus {
 		return { state: this.state, refreshers: [...this.refreshers], lastError: this.lastError };
-	}
-
-	/** Obsidian's + menu can start a return visit. When this is false, something else has to. */
-	offersCreate(): boolean {
-		return this.state === 'active' && !this.missed;
 	}
 
 	/** Match the setting. Safe to call on every settings save and layout change. */
@@ -131,7 +122,6 @@ export class PlusMenuHook {
 		}
 		this.release();
 		this.lastError = '';
-		this.missed = false;
 		const original = navbar.createNewMenu;
 		const patch: Patch = {
 			navbar,
@@ -170,7 +160,6 @@ export class PlusMenuHook {
 			if (this.destroyed || !patch.live || !this.host.enabled()) return;
 			if (menu == null || typeof menu !== 'object' || typeof (menu as { addItem?: unknown }).addItem !== 'function') {
 				this.lastError = 'createNewMenu did not return a menu.';
-				this.setMissed(true);
 				return;
 			}
 			if (this.seen.has(menu)) return;
@@ -186,10 +175,8 @@ export class PlusMenuHook {
 				});
 			});
 			if (added) keepOnTop(menu, added, () => this.drawnByApp(menu));
-			this.setMissed(false);
 		} catch (error) {
 			this.lastError = errorText(error);
-			this.setMissed(true);
 		}
 	}
 
@@ -201,12 +188,6 @@ export class PlusMenuHook {
 		} catch {
 			return false;
 		}
-	}
-
-	private setMissed(missed: boolean): void {
-		if (this.missed === missed) return;
-		this.missed = missed;
-		this.host.changed?.();
 	}
 
 	/** Obsidian may keep a built menu. Ask it to build a new one. */

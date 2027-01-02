@@ -14,7 +14,8 @@ import { hostIsHidden } from './hub-surface';
 import { fitDrawn, type FitRoom } from './map-fit';
 import { shellUnderPx } from './map-shell';
 import { LivePosition } from './live-position';
-import { requestLocationFix } from './location-fix';
+import { HeadingSources, arrowAngle, compassOf, easeHeading } from './heading';
+import { requestLocationFix, watchCourse } from './location-fix';
 import type { RVLocatorSettings } from './types';
 
 export const MAP_VIEW_TYPE = 'rv-locator-map';
@@ -72,6 +73,8 @@ const TURN_LOCK_PX = 25;
 const NORTH_SNAP_DEG = 7;
 const NORTH_MS = 250;
 const KEY_TURN_DEG = 15;
+/** How often a still arrow looks whether its compass or GPS went quiet. */
+const HEADING_CHECK_MS = 1000;
 /** A level is placed from a tile near its middle, so its numbers stay small. Past this it starts over. */
 const LEVEL_REACH = 200;
 /** Waits before a failed tile is asked for again. */
@@ -134,6 +137,12 @@ export class RvMapView extends ItemView {
 	/** Pins that are on the map, kept from one paint to the next. */
 	private pinEls = new Map<string, { el: HTMLElement; look: string }>();
 	private userDot: HTMLElement | null = null;
+	private headings = new HeadingSources();
+	/** What the arrow shows, still on its way to the last reading. Null shows the dot alone. */
+	private heading: number | null = null;
+	private headingFrame = 0;
+	private headingTimer = 0;
+	private dropHeadings: (() => void) | null = null;
 	private fanDots: HTMLElement[] = [];
 	private cardShown: { path: string; width: number; shell: HTMLElement; place(point: { x: number; y: number }): void } | null = null;
 	private popupPanned = false;
@@ -194,6 +203,11 @@ export class RvMapView extends ItemView {
 		this.viewedTimer = 0;
 		this.pinEls = new Map();
 		this.userDot = null;
+		this.headings = new HeadingSources();
+		this.heading = null;
+		this.headingFrame = 0;
+		this.headingTimer = 0;
+		this.dropHeadings = null;
 		this.fanDots = [];
 		this.cardShown = null;
 		this.press = null;
@@ -306,6 +320,7 @@ export class RvMapView extends ItemView {
 		this.watchStageSize();
 		this.paint();
 		this.watchLocation();
+		this.watchHeading();
 		this.syncFullscreen();
 		this.detachMap = this.host.attachMap?.({
 			refresh: () => { this.recenter(); },
@@ -327,6 +342,8 @@ export class RvMapView extends ItemView {
 		this.detachPress = null;
 		this.releaseTouches = null;
 		this.stopTurn();
+		this.dropHeadings?.();
+		this.dropHeadings = null;
 		this.saveViewedTiles();
 		this.dropQueuedPaint();
 		for (const timer of this.tileTimers.values()) window.clearTimeout(timer);
@@ -537,6 +554,67 @@ export class RvMapView extends ItemView {
 			if (state.fix) this.applyUserFix(state.fix);
 		}, () => this.stage?.isConnected === true && !hostIsHidden(this.stage) && this.stage.ownerDocument?.hidden !== true);
 		this.position.start();
+	}
+
+	/** Opening a map asks for nothing. The compass joins in once a tap on My location has allowed it. */
+	private watchHeading(): void {
+		const view = this.stage?.ownerDocument.defaultView;
+		if (!view || this.host.settings.distanceTest) return;
+		const turn = (): void => { this.queueHeading(view); };
+		const stops = [
+			compassOf(view).listen((value) => {
+				this.headings.hearCompass(value, Date.now());
+				turn();
+			}),
+			watchCourse((value) => {
+				this.headings.hearCourse(value, Date.now());
+				turn();
+			}),
+		];
+		this.dropHeadings = () => {
+			for (const stop of stops) stop();
+			view.cancelAnimationFrame?.(this.headingFrame);
+			view.clearTimeout(this.headingTimer);
+			this.headingFrame = 0;
+			this.headingTimer = 0;
+		};
+	}
+
+	/** Frames run only while the arrow still has a way to go. */
+	private queueHeading(view: Window): void {
+		if (this.headingFrame || typeof view.requestAnimationFrame !== 'function') return;
+		let last = 0;
+		const step = (now: number): void => {
+			this.headingFrame = 0;
+			const goal = this.headings.read(Date.now())?.value ?? null;
+			if (goal === null || this.heading === null) this.heading = goal;
+			else this.heading = easeHeading(this.heading, goal, last ? Math.min(100, now - last) : 16);
+			last = now;
+			this.paintHeading();
+			if (goal !== null && this.heading !== goal) this.headingFrame = view.requestAnimationFrame(step);
+			else this.awaitStaleHeading(view);
+		};
+		this.headingFrame = view.requestAnimationFrame(step);
+	}
+
+	/** A source that goes quiet says nothing, so the arrow looks again by itself until it is gone. */
+	private awaitStaleHeading(view: Window): void {
+		view.clearTimeout(this.headingTimer);
+		this.headingTimer = this.heading === null ? 0 : view.setTimeout(() => { this.queueHeading(view); }, HEADING_CHECK_MS);
+	}
+
+	/** Only the arrow turns. The dot stays on the place, and the map's own turn is taken off. */
+	private paintHeading(): void {
+		const dot = this.userDot;
+		if (!dot) return;
+		const arrow = dot.querySelector<SVGSVGElement>(':scope > .rv-map-heading');
+		if (this.heading === null) {
+			arrow?.remove();
+			return;
+		}
+		const shown = arrow ?? drawHeading(dot);
+		const turn = `rotate(${arrowAngle(this.heading, this.bearing).toFixed(1)}deg)`;
+		if (shown.style.transform !== turn) shown.style.transform = turn;
 	}
 
 	private applyUserFix(fix: { lat: number; lon: number }): void {
@@ -965,6 +1043,7 @@ export class RvMapView extends ItemView {
 			armHoverTooltip(this.userDot, 'Current location', { touch: true });
 		}
 		placeAt(this.userDot, this.project(this.user.lat, this.user.lon, width, height, cx, cy));
+		this.paintHeading();
 	}
 
 	private paintTiles(stage: HTMLElement, width: number, height: number, below: number): void {
@@ -1688,6 +1767,9 @@ export class RvMapView extends ItemView {
 
 	/** A tap centers on the held position at once, then on a new one when it lands. */
 	private locateMe(): void {
+		const view = this.stage?.ownerDocument.defaultView;
+		// First, while this is still the tap itself. iOS asks for the compass only inside one.
+		if (view && !this.host.settings.distanceTest) compassOf(view).ask();
 		const held = this.user;
 		if (held) this.centerOnUser(held);
 		const geo = typeof navigator === 'undefined' ? undefined : navigator.geolocation;
@@ -1789,6 +1871,20 @@ function drawNeedle(button: HTMLElement): SVGSVGElement {
 		svg.appendChild(path);
 	}
 	button.appendChild(svg);
+	return svg;
+}
+
+/** The arrow outside the dot, pointing north. Its box is centered on the dot, so it turns around the place itself. */
+function drawHeading(dot: HTMLElement): SVGSVGElement {
+	const ns = 'http://www.w3.org/2000/svg';
+	const svg = dot.ownerDocument.createElementNS(ns, 'svg');
+	svg.setAttribute('class', 'rv-map-heading');
+	svg.setAttribute('viewBox', '-32 -32 64 64');
+	svg.setAttribute('aria-hidden', 'true');
+	const path = dot.ownerDocument.createElementNS(ns, 'path');
+	path.setAttribute('d', 'M0 -29.5 L7.5 -15.5 H-7.5 Z');
+	svg.appendChild(path);
+	dot.appendChild(svg);
 	return svg;
 }
 

@@ -1,3 +1,5 @@
+import { RESTROOM_MAN, RESTROOM_WOMAN } from './person-meta';
+
 /** Study, Active, or Inactive. Stored on the note as `Status`. */
 export type RvStatus = 'Study' | 'Active' | 'Inactive';
 
@@ -92,13 +94,31 @@ export interface FilterValues {
 
 export type FilterId = keyof FilterValues;
 
-/** Tray order. The name is on the button until its filter is changed. */
+/** Tray order. The name and its icon are on the button until its filter is changed. Campaign is last: it often has nothing to do. */
 export const FILTERS: readonly { id: FilterId; name: string; icon: string }[] = [
 	{ id: 'status', name: 'Status', icon: 'layers' },
-	{ id: 'campaign', name: 'Campaign', icon: 'flag' },
 	{ id: 'snooze', name: 'Snooze', icon: 'moon' },
 	{ id: 'gender', name: 'Gender', icon: 'user' },
+	{ id: 'campaign', name: 'Campaign', icon: 'flag' },
 ];
+
+/** The icons cards, notes, and buttons already use for these. A default shows its category's own. */
+const FILTER_VALUE_ICONS: {
+	status: Partial<Record<ReturnScope, string>>;
+	campaign: Partial<Record<CampaignListFilter, string>>;
+	snooze: Partial<Record<SnoozeListFilter, string>>;
+	gender: Partial<Record<GenderFilter, string>>;
+} = {
+	status: { rvs: 'user-round-check', studies: 'book-user', archive: 'archive' },
+	campaign: { uncovered: 'book-alert', covered: 'book-check' },
+	snooze: { awake: 'sun', snoozed: 'moon' },
+	gender: { men: RESTROOM_MAN, women: RESTROOM_WOMAN },
+};
+
+export function filterIcon(id: FilterId, values: FilterValues): string {
+	const icons: Partial<Record<string, string>> = FILTER_VALUE_ICONS[id];
+	return icons[values[id]] ?? FILTERS.find((filter) => filter.id === id)?.icon ?? '';
+}
 
 /** The value in one word, also for a default. */
 export function filterValue(id: FilterId, values: FilterValues): string {
@@ -113,14 +133,15 @@ export function filterChanged(id: FilterId, values: FilterValues): boolean {
 }
 
 /**
- * What the dock's Filter button says. One filter says its value, which reads
- * alone. More than one says how many: any one value would pass for all of them.
+ * What the dock's Filter button says: the first changed filter in tray order,
+ * and how many more are changed. Read aloud, "+1" is "and 1 more".
  */
-export function filterEcho(values: FilterValues): string | null {
-	const on = FILTERS.filter((filter) => filterChanged(filter.id, values));
-	const first = on[0];
+export function filterEcho(values: FilterValues): { label: string; spoken: string } | null {
+	const [first, ...more] = FILTERS.filter((filter) => filterChanged(filter.id, values));
 	if (!first) return null;
-	return on.length === 1 ? filterValue(first.id, values) : `${on.length} filters`;
+	const value = filterValue(first.id, values);
+	if (more.length === 0) return { label: value, spoken: value };
+	return { label: `${value} +${more.length}`, spoken: `${value} and ${more.length} more` };
 }
 
 /** True when Status, Campaign, Snooze, or Gender is not the default list. */

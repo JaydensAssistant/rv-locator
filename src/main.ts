@@ -40,7 +40,7 @@ import { HubKeeper, type KeeperLeaf, type ViewMakers } from './hub-keeper';
 import { mountNewRvCover, waitForDashboard } from './new-rv-cover';
 import { activeLeafElement, HubOpenerList } from './hub-openers';
 import { shownHubStage } from './map-handoff';
-import { TIGHT_MAP_PX, copyShellBand, mapFloorRatio, createMapShell, destroyMapShell, ensureMapSpacer, holdShellSize, markShellSide, mapRoomPx, matchShellToSlot, noteNeedsMapSlot, pickNoteMapHost, placeShellOver, removeMapSpacers, shellBandPx, showMapShell, sizeMapSpacer, trackGripDrag, visibleMapSpacer, writeShellBand, writeMapRoom, writeShellUnder } from './map-shell';
+import { copyShellBand, mapFloorRatio, createMapShell, destroyMapShell, ensureMapSpacer, holdShellSize, markShellSide, mapRoomPx, matchShellToSlot, noteNeedsMapSlot, pickNoteMapHost, placeShellOver, removeMapSpacers, shellBandPx, showMapShell, sizeMapSpacer, trackGripDrag, visibleMapSpacer, writeShellBand, writeMapRoom, writeShellUnder } from './map-shell';
 import { hubReturnChoice, paintedHubLeaf } from './hub-open';
 import { householdLinkNames, hubLabel, hubOpenTarget, mergeHouseholdHubs, movedHubNote, moveHubLeft, DEFAULT_RETURN_HUB, RETURN_VISITS_BASE } from './hub-row';
 import { HubFileSuggestModal } from './hub-suggester';
@@ -71,6 +71,8 @@ import { buildMapPins, earthIsOn, heatModeForSort, orderByHubSort, pinLookForHub
 import { shadeHeats } from './map-shade';
 import { EditAttributesModal, NewRvIdentityModal, type NewRvIdentity } from './new-rv-modal';
 import { PrioritySliderModal } from './priority-modal';
+import { guardSideScrollers } from './swipe-guard';
+import { fillStrip } from './strip-fill';
 import { applyStatusPriority, filterEcho, resolveStatus, sanitizeCampaignListFilter, sanitizeGender, sanitizeGenderFilter, sanitizeReturnScope, sanitizeSnoozeListFilter, statusForNewNote, type CampaignListFilter, type GenderFilter, type ReturnScope, type RvStatus, type SnoozeListFilter } from './status';
 import { fitNotesBox, fitNotesBoxes, isNotesBox } from './notes-autosize';
 import { clearVisitNoteCaches, installVisitNoteRelease, mountVisitNotesInSection, noteValuesFromFrontmatter, releaseClosedVisitNotes, releaseVisitNoteCaret, setActiveVisitNote } from './visit-notes-field';
@@ -773,7 +775,6 @@ export default class RVLocatorPlugin extends Plugin {
 			navbar: () => (this.app as App & { mobileNavbar?: unknown }).mobileNavbar,
 			nativeChrome: () => (this.app as App & { nativeChrome?: unknown }).nativeChrome,
 			createNewRv: () => { void this.createNewRv(); },
-			changed: () => { this.syncNav(); },
 		});
 		this.plusMenu.sync();
 		if (!Platform.isIosApp || !Platform.isPhone) return;
@@ -788,6 +789,7 @@ export default class RVLocatorPlugin extends Plugin {
 			return true;
 		}, () => { (this.app.workspace.leftSplit as unknown as { expand?(): void } | null)?.expand?.(); }, () => this.panelYields());
 		this.register(watchGlassPress(document));
+		this.register(guardSideScrollers(document));
 		this.watchListScroll();
 		// No button and no command. Whoever tunes the fade on a phone opens obsidian://rv-fade-timings.
 		this.registerObsidianProtocolHandler('rv-fade-timings', () => { new FadeTimingsModal(this.app, this.fadeLog).open(); });
@@ -813,10 +815,9 @@ export default class RVLocatorPlugin extends Plugin {
 
 	/**
 	 * The capsule shows exactly where the bar would. The dock has five buttons and
-	 * no New: when the + menu cannot start a return visit, the top of the list can.
+	 * no New: that is in Obsidian's + menu and in the command.
 	 */
 	private syncNav(): void {
-		document.body?.classList.toggle('rv-list-new', this.phoneNavOn() && this.plusMenu?.offersCreate() !== true);
 		const nav = this.navSelector;
 		if (!nav) return;
 		const bar = this.appBar;
@@ -862,7 +863,7 @@ export default class RVLocatorPlugin extends Plugin {
 			snooze: this.settings.snoozeListFilter,
 			gender: this.settings.genderFilter,
 		});
-		if (filter) echo.filter = { label: filter };
+		if (filter) echo.filter = filter;
 		const { direction } = this.nearbySort;
 		const preset = presetOf(this.nearbySort);
 		if (preset) echo.sort = { label: preset.short, arrow: sortArrow(preset, direction), spoken: sortPresetChipLabel(preset, direction) };
@@ -888,17 +889,20 @@ export default class RVLocatorPlugin extends Plugin {
 		dispatchNavTab(id, state, {
 			leaveFullMap: () => { this.setHubMapFullscreen(false); },
 			openHub: (path) => { this.openNoteHub(path); },
-			openHubWith: (control, path) => { this.openHubWith(control, path); },
+			openStrip: (control) => { this.openStripHere(control); },
 			toggleMap: (path) => { void this.openMapSoon(path || undefined); },
 			openCampaign: () => { this.openCampaignModal(); },
 		});
 	}
 
-	/** The filters or the sorts on the hub. From a note, this waits until that hub is on screen. */
-	private openHubWith(control: 'filter' | 'sort', path: string): void {
+	/** The filters or the sorts of the page on screen. On a hub this waits for its list. Over a note they open in place. */
+	private openStripHere(control: 'filter' | 'sort'): void {
+		if (this.barSurfaceNow === 'note' && !this.barIsHeld()) {
+			this.openNoteStrip(control);
+			return;
+		}
 		const turn = this.hubControlTurn;
 		const until = Date.now() + HUB_CONTROL_WAIT_MS;
-		if (path) this.openNoteHub(path);
 		const attempt = (): void => {
 			if (this.unloaded || turn !== this.hubControlTurn) return;
 			const landed = this.barSurfaceNow !== 'note' && !this.barIsHeld();
@@ -907,6 +911,31 @@ export default class RVLocatorPlugin extends Plugin {
 			if (Date.now() < until) window.requestAnimationFrame(attempt);
 		};
 		attempt();
+	}
+
+	/** Holds the strip that is open over a note. */
+	private readonly noteStripOwner = {};
+
+	/** The note stays. What is picked here is in force on the hub when it is next on screen. */
+	private openNoteStrip(kind: 'filter' | 'sort'): void {
+		const close = (): void => {
+			this.barPanel.closed(kind, this.noteStripOwner);
+			this.closeBarSort();
+		};
+		const paint = (): void => {
+			const bar = this.sortBarHost(kind);
+			bar.style.setProperty('--rv-nav-accent', this.noteBarAccent(this.barNotePath));
+			fillStrip(bar, kind, this, {
+				sort: () => this.nearbySort,
+				repaint: () => {
+					if (kind === 'filter') this.filtersPicked = true;
+					if (this.barPanel.heldBy(this.noteStripOwner)) paint();
+				},
+				close: () => { this.backToTray(close); },
+			});
+		};
+		this.barPanel.open(kind, this.noteStripOwner, close);
+		paint();
 	}
 
 	private layoutLeft = false;
@@ -1327,6 +1356,8 @@ export default class RVLocatorPlugin extends Plugin {
 		this.scheduleAgeRefresh();
 		this.scheduleNotesFit();
 		this.maskFilenameStamps();
+		// Nothing may keep a full screen map over, or under, the page that took its place.
+		if (file && this.hubMapFullscreen && !this.coversHubOpen(file) && file.path !== this.fullMapNote) this.closeFullMapForNote();
 		if (this.noteMapOpen && file && file.path !== this.mapFocusPath) {
 			if (this.coversHubOpen(file)) {
 				this.parkOpenMap();
@@ -2274,7 +2305,21 @@ export default class RVLocatorPlugin extends Plugin {
 		return model.groups.length > 0 ? model : null;
 	}
 
-	/** Hub filters return to their defaults each time the hub view is created. */
+	/** Picked over a note, and no new hub has opened since. */
+	private filtersPicked = false;
+	/** The open that those filters were for. Its other mode is built in the same open and keeps them too. */
+	private filtersKeptFor = -1;
+
+	/** A new hub view starts with the default filters, except for the first one after a pick over a note. */
+	startHubFilters(): void {
+		if (this.filtersPicked) {
+			this.filtersPicked = false;
+			this.filtersKeptFor = this.hubWorkEpoch;
+		}
+		if (this.filtersKeptFor !== this.hubWorkEpoch) this.resetHubFilters();
+	}
+
+	/** Every filter back to its default. */
 	resetHubFilters(): void {
 		if (this.settings.returnScope === 'active' && this.settings.genderFilter === 'all' && this.settings.campaignListFilter === 'all' && this.settings.snoozeListFilter === 'all') return;
 		this.settings.returnScope = 'active';
@@ -2592,6 +2637,7 @@ export default class RVLocatorPlugin extends Plugin {
 
 	/** Note to hub, and hub to a bases file: the painted map stays on, and the hub earth lights. */
 	private retainMapForHub(): void {
+		if (this.reopenHubMap()) return;
 		if (!this.noteMapOpen && !this.hubMapOpen) return;
 		this.parkOpenMap();
 		this.hubMapOpen = true;
@@ -2639,6 +2685,7 @@ export default class RVLocatorPlugin extends Plugin {
 		if (this.unloaded) return;
 		const file = this.leafFile(leaf);
 		if (!(file instanceof TFile) || !this.coversHubOpen(file)) return;
+		this.reopenHubMap();
 		if (!this.hubMapOpen && !this.noteMapOpen) {
 			// A map left behind by a close is not a map to come back to.
 			this.dropParkedMap();
@@ -3041,8 +3088,32 @@ export default class RVLocatorPlugin extends Plugin {
 		this.noteMapOpen = false;
 		this.noteMapHandoff = false;
 		this.returnParkedMap = false;
+		this.hubMapWaits = false;
 		this.dropParkedMap();
 		this.setHubMapFullscreen(false);
+	}
+
+	/** The note a full screen map was open over. That note coming back to itself closes nothing. */
+	private fullMapNote = '';
+	/** A full screen map gave way to a note. The next hub opens with the split it had under it. */
+	private hubMapWaits = false;
+
+	/** A full screen map is a page of its own. The note that opens from it is one too: no map stays beside it. */
+	private closeFullMapForNote(): void {
+		this.forgetMap();
+		this.hubMapWaits = true;
+		this.syncNoteMap();
+		this.paintEarthStates();
+		for (const callback of this.viewRefreshers) callback();
+	}
+
+	private reopenHubMap(): boolean {
+		if (!this.hubMapWaits || this.hubMapOpen || this.noteMapOpen) return false;
+		this.hubMapWaits = false;
+		this.hubMapOpen = true;
+		this.applyLayoutClasses();
+		this.paintEarthStates();
+		return true;
 	}
 
 	private earthFlags(): EarthFlags {
@@ -3127,6 +3198,11 @@ export default class RVLocatorPlugin extends Plugin {
 			window.requestAnimationFrame(() => this.settleNoteMap(path, attempt + 1));
 			return;
 		}
+		if (this.hubMapFullscreen) {
+			// The full map covered the open. The note is ready under it, so it shows in this one turn, by itself.
+			this.closeFullMapForNote();
+			return;
+		}
 		this.noteMapOpen = true;
 		this.hubMapOpen = false;
 		this.syncNoteMap();
@@ -3136,11 +3212,6 @@ export default class RVLocatorPlugin extends Plugin {
 		if (!ready && attempt < 90) {
 			window.requestAnimationFrame(() => this.settleNoteMap(path, attempt + 1));
 			return;
-		}
-		if (this.hubMapFullscreen) {
-			// The full map covered the open. The note is ready under it, so the split shows in this one turn.
-			this.setHubMapFullscreen(false);
-			this.syncNoteMap();
 		}
 		this.paintEarthStates();
 		for (const callback of this.viewRefreshers) callback();
@@ -3175,6 +3246,7 @@ export default class RVLocatorPlugin extends Plugin {
 	}
 
 	async openMapSoon(path?: string): Promise<void> {
+		this.hubMapWaits = false;
 		this.stopVisitFocus?.();
 		this.stopVisitFocus = null;
 		if (path && this.noteMapOpen && this.mapFocusPath === path) {
@@ -3481,7 +3553,10 @@ export default class RVLocatorPlugin extends Plugin {
 	/** The in-view map only. */
 	setHubMapFullscreen(on: boolean): void {
 		const changed = this.hubMapFullscreen !== on;
-		if (changed && on) this.hubPlace = this.readHubPlace();
+		if (changed && on) {
+			this.hubPlace = this.readHubPlace();
+			this.fullMapNote = this.noteMapOpen ? this.mapFocusPath ?? '' : '';
+		}
 		const restore = changed && !on ? this.holdHubPlace() : null;
 		this.hubMapFullscreen = on;
 		this.hubFullscreenSync?.();
@@ -3731,7 +3806,6 @@ export default class RVLocatorPlugin extends Plugin {
 		if (spacer) this.watchShellSpacer(spacer);
 		if (!placed) return;
 		writeShellUnder(shell, under);
-		shell.classList.toggle('is-tight', Number.parseFloat(shell.style.height) - under < TIGHT_MAP_PX);
 		// A map that only moved shows the same picture. Only a new size needs a repaint.
 		const box = `${shell.style.width}|${shell.style.height}|${under}`;
 		if (box === this.lastShellBox) return;
@@ -3942,6 +4016,7 @@ export default class RVLocatorPlugin extends Plugin {
 			bar.appendChild(sort);
 		}
 		sort.classList.toggle('is-filter', kind === 'filter');
+		sort.style.removeProperty('--rv-nav-accent');
 		bar.classList.add('is-sort-open');
 		if (arriving) this.springStrip(bar);
 		this.syncNav();

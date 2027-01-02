@@ -50,7 +50,7 @@ describe('locked gaps past 678111b', () => {
 		assert.match(main, /openSplitNote\(path: string\)/);
 		assert.match(main, /this\.hubArrivalPath = sourcePath/);
 		assert.match(main, /void this\.linkHousehold\(null, file\)/);
-		assert.match(css, /mask-image: none !important/);
+		assert.match(css, /\.is-rv-app > \.view-content \{[^}]*mask-image: linear-gradient\([^;]*!important;/);
 		assert.match(css, /\.rv-new-rv-cover/);
 		assert.match(css, /\.modal\.rv-locator-modal \.modal-header \{\s*border-bottom: 1px solid/);
 		assert.match(css, /padding-bottom: 16px !important/);

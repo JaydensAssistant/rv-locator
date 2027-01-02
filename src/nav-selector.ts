@@ -1,5 +1,5 @@
 import { setIcon, type IconName } from 'obsidian';
-import { FILTER_ICON, SORT_ICON } from './app-bar';
+import { FILTER_ICON, MAP_ICON, SORT_ICON } from './app-bar';
 import { CAPSULE_HIDE, CapsuleFade, type FadeCue } from './capsule-fade';
 import { NATIVE_ROW_TOP_PX } from './chrome-inset';
 import { paintArrow } from './dock-strip';
@@ -44,8 +44,8 @@ export interface NavTabHost {
 	leaveFullMap(): void;
 	/** The path is the note this came from. Empty means a hub or a base is already on screen. */
 	openHub(path: string): void;
-	/** Show the filters or the sorts on the hub. A path means the hub has to open first. */
-	openHubWith(control: 'filter' | 'sort', path: string): void;
+	/** Show the filters or the sorts in the dock's place. The page under them stays. */
+	openStrip(control: 'filter' | 'sort'): void;
 	toggleMap(path: string): void;
 	openCampaign(): void;
 }
@@ -58,13 +58,13 @@ export const NAV_TABS: readonly NavTab[] = [
 	{ id: 'filter', label: 'Filter', icon: FILTER_ICON },
 	{ id: 'sort', label: 'Sort', icon: SORT_ICON },
 	{ id: 'campaign', label: 'Campaign', icon: 'flag' },
-	{ id: 'map', label: 'Map', icon: 'earth' },
+	{ id: 'map', label: 'Map', icon: MAP_ICON },
 ];
 
 const FACE: Record<NavSurface, { label: string; icon: IconName }> = {
 	hub: { label: 'Hub', icon: 'house' },
 	visit: { label: 'Visit', icon: 'user' },
-	map: { label: 'Map', icon: 'earth' },
+	map: { label: 'Map', icon: MAP_ICON },
 };
 
 /** Where you are, plus the map while one is open. A visit is not one of the slots. */
@@ -82,7 +82,7 @@ export function dispatchNavTab(id: NavTabId, state: Pick<NavState, 'surface' | '
 	if (surface === 'map') host.leaveFullMap();
 	if (id === 'map') host.toggleMap(path);
 	else if (id === 'hub') host.openHub(path);
-	else host.openHubWith(id, path);
+	else host.openStrip(id);
 }
 
 export interface NavGeometry {
@@ -287,17 +287,19 @@ function stripNow(el: HTMLElement): { transform: string; opacity: string } {
 /**
  * Search, sort, and filter arrive as the tray does. It is the glass itself that
  * moves, so the blur behind it stays. It takes taps from the first frame. One
- * that is still leaving turns around where it is.
+ * that is still leaving turns around where it is. In the place of the tray it
+ * only fades: the two are the same size, and a move would show both edges.
  */
 export function springStripIn(bar: HTMLElement): void {
 	const { ownerDocument: doc } = bar;
 	const leaving = doc.querySelector<HTMLElement>(`.${PICTURE_CLASS}`);
-	const from = leaving ? stripNow(leaving) : { transform: STRIP_IN.from, opacity: '0' };
+	const inPlace = doc.querySelector(`.rv-nav.${HANDOFF_CLASS}`) !== null;
+	const from = leaving ? stripNow(leaving) : { transform: inPlace ? 'none' : STRIP_IN.from, opacity: '0' };
 	dropStripPicture(doc);
 	if (typeof bar.animate !== 'function') return;
 	for (const old of bar.getAnimations?.() ?? []) if (old.id === STRIP_ANIMATION) old.cancel();
 	bar.animate([{ opacity: from.opacity }, { opacity: 1 }], { id: STRIP_ANIMATION, duration: STRIP_IN.show, easing: 'ease-out' });
-	if (stillMotion(doc)) return;
+	if (from.transform === 'none' || stillMotion(doc)) return;
 	bar.animate([{ transform: from.transform }, { transform: 'none' }], { id: STRIP_ANIMATION, duration: STRIP_IN.move, easing: STRIP_IN.spring });
 }
 
@@ -494,9 +496,16 @@ export class NavSelector {
 		return this.placed?.width ?? null;
 	}
 
-	/** The sort strip was closed with its X. The tray it came from is back. */
+	/** Back in the place of a strip, so it fades in where it will stay. */
 	showTray(): void {
+		const root = this.parts?.root;
+		if (root && !this.open) {
+			root.classList.add(HANDOFF_CLASS);
+			// The closed tray waits lower and smaller. It moves up now, while nothing of it shows.
+			void root.offsetHeight;
+		}
 		this.openTray();
+		if (!this.open) root?.classList.remove(HANDOFF_CLASS);
 	}
 
 	private handOff(root: HTMLElement): void {

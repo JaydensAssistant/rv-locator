@@ -508,7 +508,7 @@ describe('the hub, bases, and note bars share one geometry', () => {
 		assert.equal(bar.querySelector('.rv-bar-tab-hub')?.getAttribute('aria-label'), 'Sort');
 		paintBarLead(bar, 'hub');
 		assert.equal(leadTab('hub').label, 'Sort');
-		assert.equal(leadTab('hub').icon, 'arrow-up-down');
+		assert.equal(leadTab('hub').icon, 'list-filter');
 		assert.equal(bar.querySelector('.rv-bar-tab-hub .rv-app-label')?.textContent, 'Sort');
 		assert.equal(bar.querySelector('.rv-bar-tab-hub')?.getAttribute('aria-label'), 'Sort');
 		const rest = [...bar.querySelectorAll('.rv-app-slot')].slice(1).map((slot) => slot.getAttribute('aria-label'));

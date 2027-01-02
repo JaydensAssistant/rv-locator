@@ -32,6 +32,22 @@ describe('one slot for the tray and both strips', () => {
 		assert.equal(arrows.length, 1);
 		assert.equal(arrows[0]?.closest('.rv-app-slot')?.textContent, 'Near');
 		assert.equal(arrows[0]?.dataset.rvArrow, 'arrow-down');
+		assert.equal(arrows[0]?.previousSibling?.nodeValue, 'Near', 'right after the word, in the same label');
+	});
+
+	it('centers a word and its arrow as one run: the arrow takes its own width', () => {
+		const arrow = /\n\.rv-dock-arrow \{([^}]*)\}/.exec(css)?.[1] ?? '';
+		assert.match(arrow, /display: inline-block;/);
+		assert.doesNotMatch(arrow, /(^|\s)(position|left|transform):/);
+		assert.doesNotMatch(css, /:has\(> \.rv-dock-arrow\) \{[^}]*left:/);
+	});
+
+	it('says there are more sorts with a fade alone', () => {
+		const bar = host();
+		paintSortStrip(bar, { property: SORT_PRESETS[0]!.property, direction: 'DESC' }, { pick: () => {}, close: () => {} });
+		assert.equal(bar.querySelector('.rv-strip-view')?.childElementCount, 1, 'the row, and nothing over it');
+		assert.doesNotMatch(readFileSync('src/dock-strip.ts', 'utf8') + css, /rv-strip-cue|chevron-(?:left|right)'/);
+		assert.match(css, /\.rv-strip-view:is\(\.has-left, \.has-right\) > \.rv-strip-scroll \{\s*-webkit-mask-image: linear-gradient\(to right, var\(--rv-fade-left\), #000 15%, #000 85%, var\(--rv-fade-right\)\);/);
 	});
 });
 

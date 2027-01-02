@@ -4,10 +4,12 @@ export const MAP_SHELL_CLASS = 'rv-map-shell';
 export const MAP_SPACER_CLASS = 'rv-map-spacer';
 
 const GRIP_PX = 3;
-/** Five 40px buttons with their usual gaps. Less map than this above the phone navigation packs them closer. */
-export const TIGHT_MAP_PX = 252;
-/** Five buttons packed closer. A map under the page is never less than this above the phone navigation. */
-export const MAP_FLOOR_PX = 210;
+/**
+ * A map under the page is never less than this above the phone navigation. It is
+ * five 40px buttons, 8px apart and 8px under the grip, with 12px left below them.
+ * The buttons never shrink or move closer.
+ */
+export const MAP_FLOOR_PX = 252;
 const MIN_BOX = 2;
 
 export interface MapShell {

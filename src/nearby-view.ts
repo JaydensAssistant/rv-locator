@@ -2,8 +2,9 @@ import { BasesView, HoverPopover, Keymap, Platform, setIcon, type BasesQueryResu
 import { nextPresetSort, sortArrow, sortPresetChipLabel, sortPresetShortLabel, SORT_PRESETS, type NearbyScope } from './active-layout';
 import { refillKeepingFocus } from './keep-focus';
 import { equalizeSortPills } from './sort-pills';
-import { nextCampaignListFilter, nextGenderFilter, nextReturnScope, nextSnoozeListFilter, type CampaignListFilter, type FilterId, type ReturnScope } from './status';
-import { paintArrow, paintFilterStrip, paintSortStrip, sortPresetIcon, type StripKind } from './dock-strip';
+import { type CampaignListFilter, type ReturnScope } from './status';
+import { paintArrow, sortPresetIcon, type StripKind } from './dock-strip';
+import { fillStrip } from './strip-fill';
 import { DISTANCE_COLUMN_ID, GEOAPIFY_ATTRIBUTION, HOVER_SOURCE, NON_AFFILIATION_NOTICE, OSM_ATTRIBUTION } from './constants';
 import { formatGlanceableCounter } from './dates';
 import { Notice } from 'obsidian';
@@ -108,7 +109,7 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 		const deferOpenBookkeeping = (): void => {
 			if (!this.root?.isConnected) return;
 			this.plugin.nudgeIncompleteSetup();
-			if (this.mode === 'glancable') this.plugin.resetHubFilters();
+			if (this.mode === 'glancable') this.plugin.startHubFilters?.();
 		};
 		if (typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(deferOpenBookkeeping);
 		else deferOpenBookkeeping();
@@ -821,32 +822,13 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 		const kind = this.openStrip;
 		if (kind && sortHere) {
 			const bar = this.plugin.sortBarHost(kind);
-			const close = (): void => { this.plugin.backToTray(() => { this.closeStrip(); }); };
-			if (kind === 'sort') {
-				this.sortButtonsEl = paintSortStrip(bar, this.localSort, {
-					pick: (preset) => {
-						this.plugin.setNearbySort(nextPresetSort(this.localSort, preset));
-						this.paintSortPresets();
-					},
-					close,
-				});
-				return;
-			}
-			this.sortButtonsEl = bar;
-			const settings = this.plugin.settings;
-			paintFilterStrip(bar, {
-				status: settings.returnScope,
-				campaign: this.campaignFilter(),
-				snooze: settings.snoozeListFilter,
-				gender: settings.genderFilter,
-			}, {
-				cycle: (id) => { this.cycleFilter(id); },
-				idle: (id) => id === 'campaign' && this.plugin.campaignOn?.() === false,
-				reset: () => {
-					this.plugin.resetHubFilters();
+			this.sortButtonsEl = fillStrip(bar, kind, this.plugin, {
+				sort: () => this.localSort,
+				repaint: () => {
+					dismissOpenMenus(this.root.ownerDocument);
 					this.paintSortPresets();
 				},
-				close,
+				close: () => { this.plugin.backToTray(() => { this.closeStrip(); }); },
 			});
 			return;
 		}
@@ -855,21 +837,6 @@ export abstract class NearbyBasesView extends BasesView implements HoverParent {
 			this.plugin.barPanel?.closed(kind, this);
 		}
 		this.plugin.closeBarSort(this);
-	}
-
-	/** One tap moves that filter to its next value. */
-	private cycleFilter(id: FilterId): void {
-		const { plugin } = this;
-		const { settings } = plugin;
-		dismissOpenMenus(this.root.ownerDocument);
-		if (id === 'status') void plugin.setReturnScope(nextReturnScope(settings.returnScope));
-		else if (id === 'snooze') void plugin.setSnoozeListFilter(nextSnoozeListFilter(settings.snoozeListFilter));
-		else if (id === 'gender') void plugin.setGenderFilter(nextGenderFilter(settings.genderFilter));
-		else if (plugin.campaignOn?.() === false) {
-			new Notice('No campaign is on. Start one with Campaign, then filter by it.');
-			return;
-		} else void plugin.setCampaignListFilter(nextCampaignListFilter(settings.campaignListFilter));
-		this.paintSortPresets();
 	}
 
 	private syncPositionSource(): void {

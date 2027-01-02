@@ -38,6 +38,8 @@ export function createBarShell(container: HTMLElement): HTMLElement {
 	if (found instanceof HTMLElement) return found;
 	const bar = doc.createElement('div');
 	bar.className = BAR_SHELL_CLASS;
+	// A drag along the sorts is never Obsidian's drawer, at either end of them.
+	bar.dataset.ignoreSwipe = 'true';
 	bar.style.minHeight = `${BAR_MIN_PX}px`;
 	const row = doc.createElement('div');
 	row.className = 'rv-bar-row rv-app-bar';
@@ -63,7 +65,7 @@ export function paintBarLead(bar: HTMLElement, surface: BarSurface): void {
 	const lead = leadTab(surface);
 	const slot = bar.querySelector('.rv-bar-tab-hub');
 	if (slot instanceof HTMLElement) paintBarSlot(slot, lead.label, lead.icon);
-	// A list has its search at its own top, so the bar has the filters. In a note this is still Find.
+	// Lists have no search for now, so there the second button is the filters. In a note it is still Find.
 	const second = bar.querySelector('.rv-bar-tab-search');
 	const find = APP_TABS.find((tab) => tab.id === 'search');
 	if (second instanceof HTMLElement && find) {

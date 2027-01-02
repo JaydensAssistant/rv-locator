@@ -409,18 +409,18 @@ describe('distance and dates', () => {
 		]);
 		assert.deepEqual(
 			SORT_PRESETS.map((preset) => sortPresetChipLabel(preset, null)),
-			['Urgency, most urgent first', 'Near, nearest first', 'Priority, highest first', 'Spoke, longest ago first', 'Attempt, longest ago first', 'Met, most recent first'],
+			['Urgency, most urgent first', 'Near, nearest first', 'Priority, highest first', 'Spoke, longest ago first', 'Attempt, longest ago first', 'Met, longest ago first'],
 		);
 		assert.deepEqual(
 			SORT_PRESETS.map((preset) => sortPresetChipLabel(preset, preset.defaultDirection === 'ASC' ? 'DESC' : 'ASC')),
-			['Urgency, least urgent first', 'Near, farthest first', 'Priority, lowest first', 'Spoke, most recent first', 'Attempt, most recent first', 'Met, longest ago first'],
+			['Urgency, least urgent first', 'Near, farthest first', 'Priority, lowest first', 'Spoke, most recent first', 'Attempt, most recent first', 'Met, most recent first'],
 		);
 		assert.deepEqual(
 			SORT_PRESETS.map((preset) => sortPresetShortLabel(preset)),
 			['Urgency', 'Near', 'Priority', 'Spoke', 'Attempt', 'Met'],
 		);
 		// Up is always the most of the word: most urgent, nearest, highest, most recent.
-		assert.deepEqual(SORT_PRESETS.map((preset) => sortArrow(preset, preset.defaultDirection)), ['arrow-up', 'arrow-up', 'arrow-up', 'arrow-down', 'arrow-down', 'arrow-up']);
+		assert.deepEqual(SORT_PRESETS.map((preset) => sortArrow(preset, preset.defaultDirection)), ['arrow-up', 'arrow-up', 'arrow-up', 'arrow-down', 'arrow-down', 'arrow-down']);
 		for (const preset of SORT_PRESETS) assert.notEqual(sortArrow(preset, 'ASC'), sortArrow(preset, 'DESC'));
 		const cased = resolveNearbyOrder([], ['note.priority', 'note.address']);
 		assert.ok(cased.includes('note.priority'));
@@ -433,7 +433,7 @@ describe('distance and dates', () => {
 		assert.equal(preferredSortDirection('note.Priority'), 'DESC');
 		assert.equal(preferredSortDirection('note.Last Spoke'), 'ASC');
 		assert.equal(preferredSortDirection('note.Last Attempted'), 'ASC');
-		assert.equal(preferredSortDirection('note.Met'), 'DESC');
+		assert.equal(preferredSortDirection('note.Met'), 'ASC');
 		assert.equal(preferredSortDirection(DISTANCE_COLUMN_ID), 'ASC');
 		const nearest = SORT_PRESETS.find((preset) => preset.id === 'distance');
 		const spoke = SORT_PRESETS.find((preset) => preset.id === 'spoke');
@@ -518,18 +518,18 @@ describe('distance and dates', () => {
 		assert.equal(visiblePropertyText('Person 1'), 'Person 1');
 	});
 
-	it('sorts Met newest first, flips to oldest, and keeps a missing Met last', () => {
+	it('sorts Met oldest first like Spoke and Attempt, flips to newest, and keeps a missing Met last', () => {
 		const met = SORT_PRESETS.find((preset) => preset.property === 'note.Met');
 		const spoke = SORT_PRESETS.find((preset) => preset.property === 'note.Last Spoke');
 		const attempted = SORT_PRESETS.find((preset) => preset.property === 'note.Last Attempted');
 		assert.ok(met && spoke && attempted);
-		assert.equal(met.defaultDirection, 'DESC');
+		assert.equal(met.defaultDirection, 'ASC');
 		assert.equal(spoke.defaultDirection, 'ASC');
 		assert.equal(attempted.defaultDirection, 'ASC');
-		assert.equal(sortPresetChipLabel(met, null), 'Met, most recent first');
+		assert.equal(sortPresetChipLabel(met, null), 'Met, longest ago first');
 		assert.equal(sortPresetChipLabel(met, 'DESC'), 'Met, most recent first');
 		assert.equal(sortPresetChipLabel(met, 'ASC'), 'Met, longest ago first');
-		assert.deepEqual(nextPresetSort(null, met), { property: 'note.Met', direction: 'DESC' });
+		assert.deepEqual(nextPresetSort(null, met), { property: 'note.Met', direction: 'ASC' });
 		assert.deepEqual(
 			nextPresetSort({ property: 'note.Met', direction: 'DESC' }, met),
 			{ property: 'note.Met', direction: 'ASC' },
@@ -552,10 +552,10 @@ describe('distance and dates', () => {
 			row('new', Date.parse('2026-09-01T00:00:00')),
 			row('old', Date.parse('2026-01-01T00:00:00')),
 		];
-		const newest = sortRows(rows, nextPresetSort(null, met), null, DISTANCE_COLUMN_ID);
-		assert.deepEqual(newest.map((item) => item.id), ['new', 'mid', 'old', 'none']);
-		const oldest = sortRows(rows, nextPresetSort({ property: 'note.Met', direction: 'DESC' }, met), null, DISTANCE_COLUMN_ID);
-		assert.deepEqual(oldest.map((item) => item.id), ['old', 'mid', 'new', 'none']);
+		const first = sortRows(rows, nextPresetSort(null, met), null, DISTANCE_COLUMN_ID);
+		assert.deepEqual(first.map((item) => item.id), ['old', 'mid', 'new', 'none']);
+		const again = sortRows(rows, nextPresetSort({ property: 'note.Met', direction: 'ASC' }, met), null, DISTANCE_COLUMN_ID);
+		assert.deepEqual(again.map((item) => item.id), ['new', 'mid', 'old', 'none']);
 	});
 
 	it('sorts like Active RVs before any distance override', () => {

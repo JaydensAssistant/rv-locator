@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { describe, it } from 'node:test';
-import { APP_TABS } from '../src/app-bar';
+import { APP_TABS, FILTER_ICON, MAP_ICON, SORT_ICON } from '../src/app-bar';
 import { contentBottom, measureBottomChrome } from '../src/chrome-inset';
 import { revealHubCard } from '../src/hub-layout';
 import { applyListPlace, readListPlace } from '../src/list-place';
@@ -236,33 +236,9 @@ describe('plus menu hook', () => {
 });
 
 describe('New has exactly one home', () => {
-	it('leaves the dock at five, and says when the + menu cannot create', () => {
+	it('leaves the dock at five, with New in the + menu and in the command', () => {
 		assert.deepEqual(NAV_TABS.map((tab) => tab.id), ['hub', 'filter', 'sort', 'campaign', 'map']);
-		const bar = inheritedBar();
-		const { hook, state } = setup(bar);
-		assert.equal(hook.offersCreate(), false);
-		hook.sync();
-		assert.equal(hook.offersCreate(), true);
-		state.on = false;
-		hook.sync();
-		assert.equal(hook.offersCreate(), false);
-		const missing = setup(undefined).hook;
-		missing.sync();
-		assert.equal(missing.offersCreate(), false);
-	});
-
-	it('gives New back to the list when a menu comes out without the item, and takes it again later', () => {
-		let menu: unknown = undefined;
-		let changes = 0;
-		const bar = inheritedBar(() => menu);
-		const hook = new PlusMenuHook({ ios: () => true, enabled: () => true, navbar: () => bar, nativeChrome: () => null, createNewRv: () => {}, changed: () => { changes += 1; } });
-		hook.sync();
-		bar.createNewMenu();
-		assert.equal(hook.offersCreate(), false);
-		menu = new FakeMenu();
-		bar.createNewMenu();
-		assert.equal(hook.offersCreate(), true);
-		assert.equal(changes, 2);
+		assert.match(readFileSync('src/main.ts', 'utf8'), /id: 'new-rv',\s*name: 'New return visit',/);
 	});
 
 	it('keeps New on the old bar, which covers the +', () => {
@@ -276,27 +252,27 @@ describe('navigation tray actions', () => {
 		dispatchNavTab(id, { surface, path }, {
 			leaveFullMap: () => { calls.push('leave'); },
 			openHub: (note) => { calls.push(`hub ${note}`); },
-			openHubWith: (control, note) => { calls.push(`${control} ${note}`); },
+			openStrip: (control) => { calls.push(control); },
 			toggleMap: (note) => { calls.push(`map ${note}`); },
 			openCampaign: () => { calls.push('campaign'); },
 		});
 		return calls;
 	};
 
-	it('acts in place on the hub and goes through the hub from a visit', () => {
+	it('acts in place on the hub, and opens filters and sorts in place over a visit', () => {
 		assert.deepEqual(run('hub', 'hub'), ['hub ']);
-		assert.deepEqual(run('filter', 'hub'), ['filter ']);
+		assert.deepEqual(run('filter', 'hub'), ['filter']);
 		assert.deepEqual(run('map', 'hub'), ['map ']);
 		assert.deepEqual(run('hub', 'visit', 'A.md'), ['hub A.md']);
-		assert.deepEqual(run('filter', 'visit', 'A.md'), ['filter A.md']);
-		assert.deepEqual(run('sort', 'visit', 'A.md'), ['sort A.md']);
+		assert.deepEqual(run('filter', 'visit', 'A.md'), ['filter'], 'no hub opens');
+		assert.deepEqual(run('sort', 'visit', 'A.md'), ['sort'], 'no hub opens');
 		assert.deepEqual(run('map', 'visit', 'A.md'), ['map A.md']);
 	});
 
 	it('leaves a full screen map first, except for the sheets that open over it', () => {
 		assert.deepEqual(run('hub', 'map'), ['leave', 'hub ']);
 		assert.deepEqual(run('hub', 'map', 'A.md'), ['leave', 'hub A.md']);
-		assert.deepEqual(run('sort', 'map'), ['leave', 'sort ']);
+		assert.deepEqual(run('sort', 'map'), ['leave', 'sort']);
 		assert.deepEqual(run('map', 'map', 'A.md'), ['leave', 'map A.md']);
 		assert.deepEqual(run('campaign', 'map'), ['campaign']);
 	});
@@ -580,8 +556,9 @@ describe('navigation capsule and tray', () => {
 		const words = (): string[] => [...document.querySelectorAll('.rv-nav-slot')].map((slot) => slot.textContent ?? '');
 		const slots = [...document.querySelectorAll('.rv-nav-slot')];
 		assert.deepEqual(words(), ['Hub', 'Filter', 'Sort', 'Campaign', 'Map']);
-		nav.show({ ...hub, echo: { filter: { label: 'Archive' }, sort: { label: 'Urgency', arrow: 'arrow-up', spoken: 'Urgency, most urgent first' } } });
-		assert.deepEqual(words(), ['Hub', 'Archive', 'Urgency', 'Campaign', 'Map']);
+		nav.show({ ...hub, echo: { filter: { label: 'Archive +1', spoken: 'Archive and 1 more' }, sort: { label: 'Urgency', arrow: 'arrow-up', spoken: 'Urgency, most urgent first' } } });
+		assert.deepEqual(words(), ['Hub', 'Archive +1', 'Urgency', 'Campaign', 'Map']);
+		assert.equal(slots[1]?.getAttribute('aria-label'), 'Filter, Archive and 1 more');
 		assert.equal(slots[2]?.getAttribute('aria-label'), 'Sort, Urgency, most urgent first');
 		assert.equal(document.querySelectorAll('.rv-nav-slot .rv-dock-arrow').length, 1);
 		nav.show(hub);
@@ -590,6 +567,13 @@ describe('navigation capsule and tray', () => {
 		assert.equal(document.querySelector('.rv-dock-arrow'), null);
 		nav.destroy();
 		window.close();
+	});
+
+	it('draws a funnel, shrinking lines, and a folded map on the tray and on the bar', () => {
+		assert.deepEqual([FILTER_ICON, SORT_ICON, MAP_ICON], ['funnel', 'list-filter', 'map']);
+		assert.deepEqual(NAV_TABS.map((tab) => tab.icon), ['house', 'funnel', 'list-filter', 'flag', 'map']);
+		assert.equal(APP_TABS.find((tab) => tab.id === 'map')?.icon, 'map');
+		assert.match(readFileSync('src/nav-selector.ts', 'utf8'), /map: \{ label: 'Map', icon: MAP_ICON \}/);
 	});
 
 	it('marks a pressed glass button and lets go after the tap', async () => {

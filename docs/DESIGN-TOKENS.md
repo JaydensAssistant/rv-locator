@@ -42,9 +42,16 @@ On an iPhone a capsule and a tray take the place of the bar's tabs (`src/nav-sel
 | Capsule content | 22px icon, 6px gap, 15px label at weight 500, and a 10px chevron at 60% white on the right. From 96px all three, from 78px no chevron, below that the icon alone in the middle. Side padding 16px, easing to 10px |
 | Capsule motion | the right edge stays, the left one moves. Shrinks at once in 180ms. Grows after 60ms, in 300ms. Slows to a stop, no bounce. Label and chevron fade in 100ms, first out and last in. None on first appearance, on a new screen size, or with Reduce Motion |
 | Hide and show | opacity and a scale of 1.10 when away, no blur. Hide: 105ms hold, 120ms linear. Show: 75ms hold, 240ms ease-in-out. In a note both holds are 30ms. Obsidian's own bars are told once the fade is on screen. The fade is the same on the hub, the base, and a note. No motion with Reduce Motion (`src/capsule-fade.ts`) |
-| Map button stack | 12px from the right, the hub card's margin, in a split and full screen (`--rv-map-stack-gap`). Full screen: 44px buttons 12px apart from the top safe area. Split: 40px buttons |
+| Map button stack | 12px from the right, the hub card's margin, in a split and full screen (`--rv-map-stack-gap`). Full screen: 44px buttons 12px apart from the top safe area. Split: 40px buttons, 8px apart. They never shrink or move closer: the map is at least 252px above the phone navigation (`MAP_FLOOR_PX`), which leaves 12px under the last one |
 | Tray | 64px tall, 28px radius, 28px from each side, 88px from the bottom |
-| Lit slot | 4px inset, 24px radius, the hub color at 22%, white text. A visit lights none, and Map never lights |
+| Lit slot | 95% of the slot, in its middle, 23px radius, the hub color at 22%, white text. A visit lights none. Map lights while a map is open |
+| Dock icons | `house`, `funnel`, `list-filter`, `flag`, `map`. The computer's bar uses the same ones. `earth` marks one place |
+| Dock words | Filter: the first changed value, then +n for the rest. A word and its arrow are centered as one run |
+| More sorts | a fade over 15% of the row at an edge with more past it, down to 15%. No chevron |
+| Dock motion | capsule to tray: 10px up and from 94%, 340ms spring, fade 120ms. Away: 180ms, fade 140ms. Tray, Sort, and Filter change places without moving: in 120ms, out 100ms. All turn around mid-flight. Reduce Motion: fades only |
+| Filter icons | the default shows its category: `layers`, `moon`, `user`, `flag`. RV `user-round-check`, Study `book-user`, Archive `archive`, Awake `sun`, Snoozed `moon`, Men and Women the card's own figures, Uncovered `book-alert`, Covered `book-check` |
+| Top of every page | iPhone: a fade from 25% at the top of the screen to whole 12px under the round buttons (`--rv-top-fade`), on the page's own frame. The same on a hub, a base, and a note, at rest or scrolled, bars shown or away. A list rests where it ends. On a computer: 24px under the bar, once scrolled |
+| You are here | a 26px dot in the accent with a 3px white ring, its center on the place. An arrow outside it, 15px wide and 14px tall, from 15.5px to 29.5px off the center, with a 1px line: white in light mode, near black in dark. No heading, no arrow. Compass first, then the GPS course while moving (`src/heading.ts`) |
 | Glass A | `rgba(38, 38, 38, 0.74)`, 20px blur, 140% saturation. Everything glass, in light mode |
 | Glass E | `rgba(60, 60, 60, 0.49)`, 17px blur, 180% saturation. The capsule, the tray, the search and sort strip, and the map buttons, in dark mode. Jayden's pick, 2026-12-30 |
 | Glass, light mode | Glass A on all of them. White text on E over a white page is 2.7:1, under the 4.5:1 floor. Jayden's decision, 2026-12-30 |
@@ -53,7 +60,7 @@ On an iPhone a capsule and a tray take the place of the bar's tabs (`src/nav-sel
 | Glass, all | pressed `rgba(70, 70, 75, 0.78)`, shadow `0 4px 16px` at 22%, white text |
 | Rim, map buttons | 1px, white: 35% on top, 12% at the middle, 8% at the bottom |
 | Rim, Glass E | 1px, white, the same from the top and from the bottom: 31% at the edge, 14% at 1px, 13% at 4px, 5% at 12px, 2% from 20px in. Fitted to the native pill in Jayden's screenshots of 2026-12-30 |
-| Search pill | 44px tall, 22px radius, 28px from the left. With the keyboard up it ends 12px short of the app's round X (44px, 8px from the edge) and sits 8px over the keyboard. 20px magnifier, 17px text, no X of its own. Variant A, Jayden's pick, 2026-12-30 |
+| Search pill | Nothing opens it for now: the hub's search row was taken out 2027-01-02. 44px tall, 22px radius, 28px from the left. With the keyboard up it ends 12px short of the app's round X (44px, 8px from the edge) and sits 8px over the keyboard. 20px magnifier, 17px text, no X of its own. Variant A, Jayden's pick, 2026-12-30 |
 | Credit and scale | iPhone: bare 8px text on an 11.2px line, 8.4px from the bottom, 24px from the sides, white at 88% with a black halo. Light mode: black at 82% with a white one. The scale line is at most 38.4px |
 | Press | capsule 1.06, map button 1.10, tray slot 1.04. Grows in 160ms, settles in 350ms with a small overshoot. Still with Reduce Motion |
 | Split map | runs to the bottom of the screen. The credit, the scale, and the map's center stay above the lowest 88px |

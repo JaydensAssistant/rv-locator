@@ -94,7 +94,7 @@ export const SORT_PRESETS = [
 	{
 		id: 'met',
 		property: 'note.Met',
-		defaultDirection: 'DESC',
+		defaultDirection: 'ASC',
 		up: 'DESC',
 		short: 'Met',
 		labels: { ASC: 'Met, longest ago first', DESC: 'Met, most recent first' },
@@ -283,7 +283,7 @@ export function shouldUseActiveSort(sorts: readonly { property: string }[]): boo
 	});
 }
 
-/** Toolbar defaults first (Spoke and Attempted: oldest; Met: newest). Then the Active RVs keys. */
+/** Toolbar defaults first (Spoke, Attempt, and Met: longest ago). Then the Active RVs keys. */
 export function preferredSortDirection(property: string): 'ASC' | 'DESC' {
 	const preset = SORT_PRESETS.find((item) => item.property === property);
 	if (preset) return preset.defaultDirection;

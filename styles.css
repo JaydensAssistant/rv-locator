@@ -3672,15 +3672,41 @@ button.rv-suggest-chevron {
 	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
 }
 
+/* You are here: a green dot with a white ring, 26px across, centered on the place. */
 .rv-map-user {
 	position: absolute;
-	width: 14px;
-	height: 14px;
-	border: 2px solid var(--background-primary);
+	box-sizing: border-box;
+	width: 26px;
+	height: 26px;
+	border: 3px solid #fff;
 	border-radius: 999px;
 	background: var(--interactive-accent);
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
 	transform: translate(-50%, -50%);
 	pointer-events: none;
+}
+
+/* Which way you face. Its box is centered on the dot, so a turn never moves the dot. */
+.rv-map-heading {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 64px;
+	height: 64px;
+	margin: -32px 0 0 -32px;
+	overflow: visible;
+	transform-origin: 50% 50%;
+}
+
+.rv-map-heading path {
+	fill: var(--interactive-accent);
+	stroke: #fff;
+	stroke-width: 1px;
+	stroke-linejoin: round;
+}
+
+.theme-dark .rv-map-heading path {
+	stroke: #16161a;
 }
 
 .rv-map-card {
@@ -4519,10 +4545,11 @@ body.rv-wide-hubs .rv-dashboard .callout[data-callout="quote"]:not(.rv-locator-r
 
 /* The closed hub sits under the full-base preview's top pad. The open map is
    absolute, so it has to take that same offset or the cards jump. A base
-   opened on its own has no pad and stays at inset 0. */
+   opened on its own has no pad and stays at inset 0. On a phone the list that
+   reaches the top of the screen has none either: --rv-scroll-top is then 0. */
 .markdown-preview-view.rv-locator-full-base .rv-locator-glancable.is-hub-map.is-stacked:not(.is-map-fullscreen),
 .markdown-reading-view.rv-locator-full-base .rv-locator-glancable.is-hub-map.is-stacked:not(.is-map-fullscreen) {
-	top: var(--rv-hub-top);
+	top: var(--rv-scroll-top, var(--rv-hub-top));
 }
 
 .rv-locator-glancable.is-hub-map.is-stacked:not(.is-map-fullscreen) > .rv-locator-stage {
@@ -7149,30 +7176,31 @@ body.rv-iphone .rv-locator-view.is-under-lead:not(.is-map-fullscreen) .rv-locato
 	padding-top: 6px;
 }
 
-/* The list runs up to the top of the screen and fades there, as a note does in Obsidian: a quarter
-   at the edge, whole 12px under the round buttons, which is where the list rests. The room for the
-   clock and the buttons is inside the list, so it leaves with it. */
+/* One top edge for every page of ours: hub, base, and note, with or without a map, at rest or
+   scrolled, bars shown or away. The page runs up to the top of the screen and fades there, a quarter
+   at the edge and whole 12px under the round buttons. Only this rule draws it. It has to win over
+   Obsidian's own edges, which change with the bars. */
+html body.is-phone {
+	--rv-top-fade: calc(var(--rv-hub-top) + 6px);
+}
+
+html body.is-phone.rv-iphone {
+	--rv-top-fade: calc(var(--rv-hub-top) + 50px);
+}
+
+html body.is-phone .workspace-leaf > .workspace-leaf-content.is-rv-app > .view-content {
+	-webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 0%, #000 var(--rv-top-fade)) !important;
+	mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 0%, #000 var(--rv-top-fade)) !important;
+}
+
+/* A list rests where the fade ends. The room for the clock and the buttons is inside it, so it leaves with it. */
 html body.is-phone .workspace-leaf .workspace-leaf-content.is-rv-app.is-list-top {
 	--rv-scroll-top: 0px;
-	--rv-list-fade: calc(var(--rv-hub-top) + 6px);
 }
 
-html body.is-phone .workspace-leaf > .workspace-leaf-content.is-rv-app.is-list-top::before {
-	content: none;
-}
-
-html body.is-phone .workspace-leaf-content.is-list-top .rv-locator-glancable:not(.is-map-fullscreen) .rv-locator-scroll {
-	padding-top: calc(var(--rv-hub-top) + 6px);
-	-webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--view-top-fade-opacity, 0.25)) 0%, #000 var(--rv-list-fade));
-	mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--view-top-fade-opacity, 0.25)) 0%, #000 var(--rv-list-fade));
-}
-
-html body.is-phone.rv-iphone .workspace-leaf .workspace-leaf-content.is-rv-app.is-list-top {
-	--rv-list-fade: calc(var(--rv-hub-top) + 50px);
-}
-
+html body.is-phone .workspace-leaf-content.is-list-top .rv-locator-glancable:not(.is-map-fullscreen) .rv-locator-scroll,
 html body.is-phone.rv-iphone .workspace-leaf-content.is-list-top .rv-locator-glancable:not(.is-map-fullscreen) .rv-locator-scroll {
-	padding-top: calc(var(--rv-hub-top) + 50px);
+	padding-top: var(--rv-top-fade);
 }
 
 /* The paragraph that holds the list keeps its margin once the row above it has moved into the list. */
@@ -7180,25 +7208,20 @@ html body.is-phone .workspace-leaf-content.is-list-top .rv-locator-full-base p:h
 	margin-top: 0;
 }
 
-/* The editor keeps the note's first empty line over the list, so there the fade starts from nothing. */
-html body.is-phone .workspace-leaf .workspace-leaf-content.is-list-top .cm-editor .rv-locator-glancable {
-	--view-top-fade-opacity: 0;
+/* The editor keeps an empty line over the list. The list goes over it, or the cards would be cut off under it. */
+html body.is-phone .workspace-leaf-content.is-list-top .cm-content > .cm-line:has(> br:only-child) + .bases-embed {
+	margin-top: calc(-1 * var(--line-height-normal, 1.5) * var(--font-text-size, 16px)) !important;
 }
 
-/* With the bars away Obsidian fades a note over the clock only. */
-html body.is-phone.rv-iphone.is-hidden-nav .workspace-leaf-content.is-list-top .rv-locator-glancable:not(.is-map-fullscreen) .rv-locator-scroll {
-	-webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--view-top-fade-opacity, 0.25)) 0%, #000 env(safe-area-inset-top, 0px));
-	mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--view-top-fade-opacity, 0.25)) 0%, #000 env(safe-area-inset-top, 0px));
-}
-
-/* A quiet line over the list takes the clock's room, and the list starts under it. */
+/* A quiet line over the list takes that room, and the list fades in under the line. */
 html body.is-phone .workspace-leaf-content.is-list-top .rv-locator-glancable:not(.is-map-fullscreen) > .rv-locator-banner {
-	margin-top: var(--rv-hub-top);
+	margin-top: var(--rv-top-fade);
 }
 
 html body.is-phone .workspace-leaf .workspace-leaf-content.is-list-top .rv-locator-glancable:not(.is-map-fullscreen) > .rv-locator-banner.is-quiet ~ .rv-locator-stage .rv-locator-scroll {
-	--rv-list-fade: 12px;
-	padding-top: 27px;
+	padding-top: 12px;
+	-webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 0%, #000 12px);
+	mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 0%, #000 12px);
 }
 
 /* Something in the note stays over the list. The round buttons must not cover it. */
@@ -7216,6 +7239,8 @@ html body.is-phone.rv-iphone .workspace-leaf .workspace-leaf-content.is-rv-app.i
 
 @supports (animation-timeline: scroll(self)) {
 	body:not(.is-phone) .rv-locator-glancable:not(.is-map-fullscreen) .rv-locator-scroll,
+	body:not(.is-phone) .is-rv-note .markdown-preview-view:not(.rv-locator-full-base),
+	body:not(.is-phone) .is-rv-note .cm-scroller,
 	body.is-phone .is-note-top .rv-locator-glancable:not(.is-map-fullscreen) .rv-locator-scroll {
 		-webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--rv-list-edge)) 0%, #000 24px);
 		mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--rv-list-edge)) 0%, #000 24px);
@@ -11567,20 +11592,9 @@ html body.is-mobile .workspace-leaf .workspace-leaf-content.is-rv-app > .view-he
 }
 
 /* RV-B121. Phone: every header control is hidden, so the band is an empty
-   forehead. Content scrolls under the island; the scrim keeps
-   the clock readable. */
+   forehead. The page scrolls under the island and fades there. */
 html body.is-phone .workspace-leaf > .workspace-leaf-content.is-rv-app > .view-header {
 	display: none !important;
-}
-
-html body.is-phone .workspace-leaf > .workspace-leaf-content.is-rv-app::before {
-	content: "";
-	position: absolute;
-	inset: 0 0 auto 0;
-	height: env(safe-area-inset-top, 0px);
-	background: linear-gradient(var(--background-primary) 75%, transparent);
-	pointer-events: none;
-	z-index: 2;
 }
 
 .workspace-leaf-content.is-rv-app > .view-header :is(.view-header-title, .view-header-title-container) {
@@ -12065,12 +12079,6 @@ body.is-phone .workspace-leaf-content:has(.rv-locator-full-base) > .view-header 
 	scrollbar-color: #373737 #1e1e1e;
 }
 
-body.is-phone .workspace-leaf-content:has(.rv-dashboard) > .view-content,
-body.is-phone .workspace-leaf-content:has(.rv-locator-full-base) > .view-content {
-	-webkit-mask-image: none !important;
-	mask-image: none !important;
-}
-
 .rv-new-rv-cover {
 	position: fixed;
 	inset: 0;
@@ -12482,13 +12490,6 @@ body.rv-iphone .rv-map-bar button {
 	color: #fff;
 }
 
-/* The smallest split. Five buttons only just clear Obsidian's own + below them. */
-body .rv-map-shell.is-tight:not(.is-side) .rv-map:not(.is-fullscreen) .rv-map-bar,
-body .rv-map-shell.is-tight:not(.is-side) .rv-hub-map:not(.is-fullscreen) > .rv-map-bar {
-	top: 4px;
-	gap: 2px;
-}
-
 body.rv-iphone .rv-map-bar button svg {
 	width: 22px;
 	height: 22px;
@@ -12873,14 +12874,7 @@ body.rv-phone-nav.is-phone .rv-bar-sort button.rv-app-slot:is(:active, .is-press
 	transition-duration: 160ms;
 }
 
-/* The word is centered under its icon. The arrow hangs beside it, so a word never moves when its
-   arrow comes or turns. */
-.rv-nav-word,
-.rv-bar-sort .rv-app-label,
-.rv-sort-label {
-	position: relative;
-}
-
+/* A word and its arrow are one run of text, centered together under the icon. */
 .rv-nav-word {
 	display: block;
 	max-width: calc(95% - 6px);
@@ -12893,20 +12887,19 @@ body.rv-phone-nav.is-phone .rv-bar-sort button.rv-app-slot:is(:active, .is-press
 	overflow: visible;
 }
 
-.rv-dock-arrow {
-	position: absolute;
-	top: 50%;
-	left: 100%;
-	display: flex;
-	margin-left: 1px;
-	transform: translateY(-50%);
+/* The +1 is the point of this word, so it is never cut. Uncovered +1 is a little wider than its slot on
+   a 375px phone and hangs over both sides evenly. */
+.rv-nav-slot[data-rv-tab='filter'] > .rv-nav-word {
+	max-width: none;
+	overflow: visible;
 }
 
-/* A 62px slot has no room to spare beside Urgency. */
-@media (max-width: 400px) {
-	body.rv-iphone :is(.rv-nav-word, .rv-bar-sort .rv-app-label):has(> .rv-dock-arrow) {
-		left: -2px;
-	}
+.rv-dock-arrow {
+	display: inline-block;
+	height: 9px;
+	margin-left: 1px;
+	line-height: 0;
+	vertical-align: -1px;
 }
 
 .rv-dock-arrow svg {
@@ -12951,11 +12944,8 @@ body.rv-phone-nav.is-phone .rv-bar-shell {
 	flex: 1 0 max(16.666%, 56px);
 }
 
-.rv-strip-cue {
-	display: none;
-}
-
-/* Four of the six sorts show, each in a dock slot. The chevron and the fade say there are more. */
+/* Four of the six sorts show, each in a dock slot. The fade alone says there are more. Nothing is cut
+   at rest, so it reaches over most of the last slot, where it dims the icon and the word. */
 body.rv-phone-nav.is-phone .rv-strip-view {
 	flex: 4 1 0;
 }
@@ -12984,30 +12974,8 @@ body.rv-phone-nav.is-phone .rv-strip-view.has-right {
 }
 
 body.rv-phone-nav.is-phone .rv-strip-view:is(.has-left, .has-right) > .rv-strip-scroll {
-	-webkit-mask-image: linear-gradient(to right, var(--rv-fade-left), #000 18px, #000 calc(100% - 18px), var(--rv-fade-right));
-	mask-image: linear-gradient(to right, var(--rv-fade-left), #000 18px, #000 calc(100% - 18px), var(--rv-fade-right));
-}
-
-body.rv-phone-nav.is-phone .rv-strip-view.has-left > .rv-strip-cue.is-left,
-body.rv-phone-nav.is-phone .rv-strip-view.has-right > .rv-strip-cue.is-right {
-	position: absolute;
-	top: 15px;
-	display: flex;
-	color: rgba(255, 255, 255, 0.6);
-	pointer-events: none;
-}
-
-.rv-strip-cue.is-left {
-	left: 2px;
-}
-
-.rv-strip-cue.is-right {
-	right: 2px;
-}
-
-.rv-strip-cue svg {
-	width: 11px;
-	height: 11px;
+	-webkit-mask-image: linear-gradient(to right, var(--rv-fade-left), #000 15%, #000 85%, var(--rv-fade-right));
+	mask-image: linear-gradient(to right, var(--rv-fade-left), #000 15%, #000 85%, var(--rv-fade-right));
 }
 
 /* A filter with nothing to do, such as Campaign with no campaign on. */
@@ -13386,87 +13354,6 @@ body:not(.is-mobile) .workspace-leaf-content.is-rv-note .rv-dashboard .el-div > 
 .rv-card-snippet-hit {
 	color: var(--text-normal);
 	font-weight: 600;
-}
-
-/* The plugin's own search, at the top of the list. It leaves with the list. */
-.rv-list-head {
-	display: flex;
-	gap: 8px;
-	box-sizing: border-box;
-	width: 100%;
-	margin: 0 0 2px;
-}
-
-.rv-list-head > button.rv-list-search,
-.rv-list-head > button.rv-list-add {
-	display: flex;
-	align-items: center;
-	box-sizing: border-box;
-	height: 44px;
-	margin: 0;
-	border: 0;
-	border-radius: 22px;
-	background: color-mix(in srgb, var(--text-normal) 9%, var(--background-primary));
-	box-shadow: none;
-	color: var(--text-muted);
-	-webkit-tap-highlight-color: transparent;
-}
-
-.rv-list-head > button.rv-list-search {
-	flex: 1 1 auto;
-	justify-content: flex-start;
-	gap: 8px;
-	min-width: 0;
-	padding: 0 16px 0 14px;
-	font-size: 17px;
-	font-weight: 400;
-	line-height: 22px;
-	text-align: start;
-	cursor: text;
-}
-
-.rv-list-head > button.rv-list-search:is(:active, .is-pressed),
-.rv-list-head > button.rv-list-add:is(:active, .is-pressed) {
-	background: color-mix(in srgb, var(--text-normal) 16%, var(--background-primary));
-}
-
-.rv-list-search.is-used {
-	color: var(--text-normal);
-}
-
-.rv-list-search > svg {
-	flex: 0 0 auto;
-	width: 20px;
-	height: 20px;
-}
-
-.rv-list-search > span {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-/* Off the iPhone the open field sits right over the list, in the bar. One is enough. */
-body:not(.rv-iphone) .rv-locator-glancable.is-search-open .rv-list-head {
-	display: none;
-}
-
-/* Only while Obsidian's + menu cannot start a return visit. The dock has no sixth button for it. */
-.rv-list-head > button.rv-list-add {
-	display: none;
-	flex: 0 0 44px;
-	justify-content: center;
-	padding: 0;
-	color: var(--text-normal);
-}
-
-body.rv-list-new .rv-list-head > button.rv-list-add {
-	display: flex;
-}
-
-.rv-list-add > svg {
-	width: 22px;
-	height: 22px;
 }
 
 /* The magnifier belongs to the iPhone pill. The field on a computer names itself. */

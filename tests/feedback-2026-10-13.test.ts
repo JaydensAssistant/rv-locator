@@ -62,9 +62,10 @@ describe('2026-10-13 feedback', () => {
 	it('keeps the sort row open until the close button', () => {
 		const view = source('src/nearby-view.ts');
 		const paint = view.slice(view.indexOf('private paintGlancableTabs'), view.indexOf('private barSlot'));
-		const sorts = paint.slice(paint.indexOf('pick:'), paint.indexOf('close,'));
+		const fill = source('src/strip-fill.ts');
+		const sorts = fill.slice(fill.indexOf('pick:'), fill.indexOf('close: ()'));
 		assert.match(sorts, /setNearbySort/);
-		assert.doesNotMatch(sorts, /closeStrip|openStrip = null/);
+		assert.doesNotMatch(sorts, /close|openStrip = null/);
 		assert.match(source('src/dock-strip.ts'), /'Close', 'x'/);
 		assert.match(paint, /backToTray\(\(\) => \{ this\.closeStrip\(\); \}\)/);
 	});

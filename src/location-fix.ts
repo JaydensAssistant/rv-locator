@@ -1,3 +1,4 @@
+import { readCourse } from './heading';
 import type { LatLon } from './types';
 
 /** How long a GPS fix is reused. Base, map, and Nearby share this one window. */
@@ -18,6 +19,7 @@ let failed: { kind: LocationFailure; at: number } | null = null;
 let inflight: Promise<LatLon | null> | null = null;
 let watch: { geo: Geolocation; id: number; startedAt: number } | null = null;
 const watchers = new Set<() => void>();
+const courseWatchers = new Set<(course: number | null) => void>();
 
 /** A shown view with no word from the watch for this long starts it again. iOS can drop one without an error. */
 export const LOCATION_WATCH_STALE_MS = 30 * 1000;
@@ -111,6 +113,8 @@ function startWatch(geo: Geolocation, now: number): void {
 			const fix = { lat: position.coords.latitude, lon: position.coords.longitude };
 			if (!usable(fix)) return;
 			rememberLocationFix(fix);
+			const course = readCourse(position.coords);
+			for (const heard of [...courseWatchers]) heard(course);
 			tellWatchers();
 		},
 		(error) => {
@@ -145,6 +149,12 @@ export function watchLocation(geo: Geolocation, heard: () => void): () => void {
 	};
 }
 
+/** The direction of travel with each position of the watch above, or null standing still. Starts no watch of its own. */
+export function watchCourse(heard: (course: number | null) => void): () => void {
+	courseWatchers.add(heard);
+	return () => { courseWatchers.delete(heard); };
+}
+
 /** Start a watch that has gone quiet again. A refusal is left alone. */
 export function reviveLocationWatch(geo: Geolocation, force = false, now = Date.now()): void {
 	if (watchers.size === 0 || failed?.kind === 'denied') return;
@@ -159,4 +169,5 @@ export function clearLocationFixForTests(): void {
 	inflight = null;
 	watch = null;
 	watchers.clear();
+	courseWatchers.clear();
 }

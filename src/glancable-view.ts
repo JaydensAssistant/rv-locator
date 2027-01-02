@@ -46,6 +46,8 @@ const LATE_EDIT_MS = 3000;
 /** Obsidian's round button ends 44px under the safe area, where the list starts. */
 const EMBED_CLEAR_PX = 100;
 const LIST_TOP_CLASS = 'is-list-top';
+/** About a second. The page is usually back in a frame or two. */
+const PAGE_WAIT_FRAMES = 60;
 const NOTE_TOP_CLASS = 'is-note-top';
 /** The same number is in styles.css. */
 const NOTE_TOP_ROOM_PX = 44;
@@ -83,6 +85,8 @@ export class NearbyGlancableView extends NearbyBasesView {
 	/** The cards on screen when the list was set aside, and how far down each one was. */
 	private leftInView: ReadonlyMap<string, number> = new Map();
 	private leftAt = 0;
+	private pageTurn = 0;
+	private pageFrames = 0;
 	/** Back on screen, but where the list goes is not decided yet. */
 	private landingHeld = false;
 	/** The visit just left, and where its card is now. Its edit may reach the list a moment later. */
@@ -203,46 +207,13 @@ export class NearbyGlancableView extends NearbyBasesView {
 	protected override afterChrome(): void {
 		this.ensureStage();
 		this.ensureHubScroller();
-		this.seatSearchRow();
 		this.syncHubMapMount();
 	}
 
-	private searchRow: HTMLElement | null = null;
-
+	/** The note's own rows over the list stay through every repaint. */
 	protected override listHead(): HTMLElement[] {
 		const lead = this.scrollEl ? this.lead.head(this.scrollEl) : null;
-		const row = this.searchRow;
-		return [lead, row].filter((node): node is HTMLElement => node != null);
-	}
-
-	/** The way into search, over the first card. While there are words in the search it shows them. */
-	private seatSearchRow(): void {
-		const list = this.scrollEl;
-		if (!list || typeof list.prepend !== 'function' || !list.ownerDocument) return;
-		if (!this.searchRow) {
-			const head = list.ownerDocument.createElement('div');
-			head.className = 'rv-list-head';
-			const open = head.createEl('button', { cls: 'rv-list-search', attr: { type: 'button' } });
-			setIcon(open, 'search');
-			open.createSpan({ text: 'Search' });
-			open.addEventListener('click', () => { this.openGlanceSearch(); });
-			const add = head.createEl('button', { cls: 'rv-list-add', attr: { type: 'button', 'aria-label': 'New return visit' } });
-			setIcon(add, 'user-plus');
-			add.addEventListener('click', () => { void this.plugin.createNewRv(); });
-			this.searchRow = head;
-		}
-		const row = this.searchRow;
-		if (row.parentElement !== list) {
-			const lead = this.lead.head(list);
-			if (lead) lead.after(row);
-			else list.prepend(row);
-		}
-		const words = this.glanceQuery.trim();
-		const open = row.querySelector<HTMLElement>('.rv-list-search');
-		const text = open?.querySelector('span');
-		if (text && text.textContent !== (words || 'Search')) text.textContent = words || 'Search';
-		open?.classList.toggle('is-used', words !== '');
-		open?.setAttribute('aria-label', words ? `Search return visits, ${words}` : 'Search return visits');
+		return lead ? [lead] : [];
 	}
 
 	protected override paintListTail(): void {
@@ -250,6 +221,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 		note.setText(NON_AFFILIATION_NOTICE);
 	}
 
+	/** Nothing on a hub or a base calls this for now: its row at the top of the list was taken out 2027-01-02. */
 	protected override openGlanceSearch(): void {
 		this.closeStrip();
 		this.searchReplacesBar(true);
@@ -502,6 +474,9 @@ export class NearbyGlancableView extends NearbyBasesView {
 	 * keeps its cards and its box. Only what it holds outside itself is given back.
 	 */
 	private restSurface(): void {
+		// Also ends a return that was still waiting for its page.
+		this.pageTurn += 1;
+		this.pageFrames = 0;
 		if (this.resting) return;
 		this.rememberPlace();
 		this.leftInView = this.cardsInView();
@@ -517,6 +492,7 @@ export class NearbyGlancableView extends NearbyBasesView {
 	/** The same view, on screen again. Everything here happens before the browser draws it. */
 	private backOnSurface(touched: ReadonlySet<string>): void {
 		if (!this.resting) return;
+		if (!this.root.isConnected && this.awaitPage(touched)) return;
 		this.resting = false;
 		if (hostIsHidden(this.root)) {
 			// The mode of the hub's note that is not showing. It has no list on screen.
@@ -545,6 +521,28 @@ export class NearbyGlancableView extends NearbyBasesView {
 		else if (lands) this.landArrival();
 		const y = visit && was !== undefined ? this.cardsInView().get(visit) : undefined;
 		if (visit && y !== undefined) this.lateVisit = { path: visit, y, scroll: this.scrollEl.scrollTop, until: Date.now() + LATE_EDIT_MS };
+	}
+
+	/**
+	 * Obsidian can take the note's text, and this list in it, off the page while
+	 * another note is open, and puts it back a little after the return. The list
+	 * is still resting then, and comes back with its page. False once it is not
+	 * worth waiting longer, as for a mode that is not showing.
+	 */
+	private awaitPage(touched: ReadonlySet<string>): boolean {
+		const view = this.root.ownerDocument?.defaultView;
+		if (!view || typeof view.requestAnimationFrame !== 'function' || this.pageFrames >= PAGE_WAIT_FRAMES) {
+			this.pageFrames = 0;
+			return false;
+		}
+		const turn = this.pageTurn;
+		this.pageFrames += 1;
+		view.requestAnimationFrame(() => {
+			if (turn !== this.pageTurn) return;
+			if (this.root.isConnected) this.pageFrames = 0;
+			this.backOnSurface(touched);
+		});
+		return true;
 	}
 
 	private sits(path: string, y: number): boolean {
@@ -845,7 +843,6 @@ export class NearbyGlancableView extends NearbyBasesView {
 
 	/** Cards are in the live scroller. Measuring and pin rings wait for the next frame. */
 	protected override afterListSwap(): void {
-		this.seatSearchRow();
 		this.watchLayout();
 		this.scheduleGlanceFrame();
 		this.landArrival();
@@ -1109,7 +1106,6 @@ export class NearbyGlancableView extends NearbyBasesView {
 			this.glanceQuery = input.value;
 			this.warmSearch();
 			this.renderBody();
-			this.seatSearchRow();
 		});
 		input.addEventListener('keydown', (event) => {
 			if (event.key !== 'Escape') return;
@@ -1130,7 +1126,6 @@ export class NearbyGlancableView extends NearbyBasesView {
 			this.glanceQuery = '';
 			input.value = '';
 			this.renderBody();
-			this.seatSearchRow();
 			input.focus();
 		});
 	}
@@ -1139,7 +1134,6 @@ export class NearbyGlancableView extends NearbyBasesView {
 		this.glanceQuery = '';
 		if (this.searchInput) this.searchInput.value = '';
 		this.renderBody();
-		this.seatSearchRow();
 	}
 
 	/** Name, Gender, Status, Age, campaign coverage, and snooze. The note's own words are searched after these. */
